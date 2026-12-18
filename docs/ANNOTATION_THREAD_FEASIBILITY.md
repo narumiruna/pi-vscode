@@ -3,13 +3,8 @@
 ## Current outcome
 
 Production `vscode_annotate` adds read-only native comment threads below marked passages.
-`pi.annotations.initialState` accepts `collapsed` (default) or `expanded`, exposed as **Pi Settings → Editor → Annotation initial state**.
-`collapsed` leaves `CommentThread.collapsibleState` unset, using the API's collapsed default; `expanded` explicitly sets `CommentThreadCollapsibleState.Expanded`.
-This applies only to newly created or replaced annotations, not existing thread handles or user state on redraw.
-No global VS Code comments settings are written.
-Whole-line highlights and literal hovers remain available.
-Messages with the same end line share one thread in input order.
-Tool parameters, limits and `{ count, visible }` results are unchanged.
+The `visible` result refers to the text editor, not the thread.
+VS Code comment visibility settings can hide the widget.
 
 The user explicitly accepted native Comments panel opening and editor layout, visible-range and scroll changes during expansion, replacement and removal.
 These effects are no longer a feasibility failure.
@@ -19,21 +14,6 @@ Native controls follow VS Code behavior; a removed Comments panel row cannot ret
 The production fixture verifies the collapsed default and the initial-state setting on Linux x64 with VS Code **1.140.0** and **1.143.0**.
 Earlier expanded-thread and prototype results remain recorded separately below.
 These checks do not establish macOS, Windows, remote-host, accessibility or live-provider behavior.
-
-## Production implementation
-
-`src/editorAnnotations.ts` owns one lazy stable-API `pi.annotations` controller and retains its thread handles with decoration state.
-Threads have the label **Pi annotation**, author **Pi**, preview-mode literal bodies and `canReply = false`.
-No commenting-range provider, reaction handler or mutation commands are registered.
-
-The controller validates complete lines, trust, workspace/file identity, document versions, request revisions, foreground authorization and retention limits before preparing native threads.
-A failed partial replacement disposes its new handles and keeps the earlier accepted state.
-Final authorization/content checks and the state commit are synchronous.
-Existing edit, close, clear and runtime invalidation paths now dispose threads as well as remove decorations.
-Save-only events and ordinary visible-editor changes retain handles and user collapse state.
-
-`count` counts accepted input annotations, not grouped threads.
-`visible` means that the document has a visible text editor; user comment visibility settings can hide its native widgets.
 
 ## Initial-state setting validation
 
@@ -84,14 +64,11 @@ They also check source editor focus/selection/tab/buffer/file preservation, forg
 
 The separate test-owned prototype also checks native collapse/reopen, replacement/removal, Chinese wrapping in a narrow editor and controller disposal.
 It does not validate production authorization or runtime lifecycle handling.
-Prototype code remains under `src/test/`; tests and scripts are excluded from the VSIX.
 
 Fixture state comparisons retain source tabs, active editor, selections, versions, dirty state and full buffer/file text.
 They deliberately do not compare visible ranges or pixel geometry.
 Source editor snapshots exclude VS Code-owned `comment://` input editors.
 Explicit fixture navigation represents user inspection, not production annotation behavior.
-Narrow Markdown geometry uses the last wrapped source segment.
-Comments panel assertions normalize native non-breaking spaces.
 Disposal focus is checked from the source editor, not from the panel row being removed.
 
 Logs for this run are local, outside source control, under `/tmp/pi-annotation-revised-*.log`.

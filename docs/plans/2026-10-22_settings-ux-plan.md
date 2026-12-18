@@ -39,35 +39,17 @@ Newer documentation can describe behavior beyond the minimum supported VS Code v
 
 ### Repository findings
 
-- `package.json` already contributes all 11 `pi.*` settings to native Settings.
-  - They currently belong to one `Pi` category.
-  - The minimum VS Code version is 1.140.0, and the extension runs on the workspace Extension Host.
-- `src/settingsPanel.ts` registers `pi.openSettings` and opens a custom panel.
-  - Its existing `openNative` handler already opens `workbench.action.openSettings` with `@ext:narumi.narumi-pi`.
-- `src/webview/settings.mts` repeats VS Code configuration controls.
-  - Checkboxes and selects already save on change.
-  - Text, number, and list controls have explicit Save.
-  - Reset and Reload row appear on every row.
-- `src/webview/nativeSettings.mts` edits eight common Pi settings and MCP enabled/exposure metadata.
-  - All native fields use explicit Save, including checkboxes and selects.
-  - Every row shows Save, Reset override, and Reload row, even without a draft.
-- `resources/settings.css` uses large bordered cards, generous padding, and reserved status space on each row.
-- `src/settingsHtml.ts` and the native form show several long introductory paragraphs before the controls.
-- `docs/SECURITY.md` and `docs/NATIVE_CONFIGURATION.md` require guarded Pi file writes and separate runtime actions.
-  - Native file controls are not interchangeable with VS Code configuration writes.
-- `scripts/test-settings.mjs` covers browser interaction, drafts, scopes, conflicts, themes, layout, and CSP.
-  - Native UI fixtures also depend on the current custom Settings controls.
+Pi file controls are not interchangeable with VS Code configuration writes.
+Keep the guarded file writes and separate runtime actions required by `docs/SECURITY.md` and `docs/NATIVE_CONFIGURATION.md`.
 
 ## Recommended design
 
 ### VS Code extension settings
 
-Use the real native Settings editor for General, Permissions, and Editor settings.
-
 - Keep the public command ID `pi.openSettings` and the existing sidebar gear.
   - Route both to `workbench.action.openSettings` with `@ext:narumi.narumi-pi`.
   - Do not open a custom panel or start Pi.
-- Organize the existing settings into General, Permissions, and Editor categories through `contributes.configuration`.
+- Group the existing settings under General, Permissions, and Editor in native Settings.
   - Preserve all setting IDs, defaults, types, bounds, configuration scopes, and runtime behavior.
   - Do not introduce new settings or copy Pi file values into VS Code configuration.
 - Use native save-on-edit, scope selection, search, configured-value indicators, and Reset menus.
@@ -123,35 +105,35 @@ The existing row protocol has revision checks and partial-failure behavior; a ba
 - [x] Verify the native route on VS Code 1.140.0 before removing custom controls.
   - Check all 11 settings, native array controls, category labels, User/Workspace selection, and available remote-user handling.
   - Check Restricted Mode and virtual-workspace behavior, especially `pi.approveProjectResources`.
-  - Native Settings already exists as a route; distinguish native editor behavior from custom-form-only validation and trust checks.
+  - Distinguish native editor behavior from custom-form-only validation and trust checks.
   - Confirm that runtime trust checks still prevent process launch and resource activation independently of where a value was edited.
   - Record any required security adjustment before implementation proceeds; do not silently remove a runtime guard.
-- [x] Change the command routing and native configuration presentation in `package.json` and `src/settingsPanel.ts`.
+- [x] Change the command routing and native Settings presentation.
   - Verify that the gear and `pi.openSettings` open filtered native Settings without creating the Pi panel.
   - Verify that `pi.openPiConfiguration` opens one dedicated panel and repeated invocation reveals it.
   - Verify that existing native management command IDs retain their behavior.
-- [x] Restrict the webview shell to Pi file editing in `src/settingsHtml.ts` and `src/webview/settings.mts`.
+- [x] Restrict the webview to Pi file editing.
   - Remove duplicated VS Code editing controls and their unused save/reset message handling.
-  - Retain the host availability and invalidation signals needed by `NativeSettingsForm`.
+  - Retain host availability and invalidation signals for the Pi file form.
   - Keep shared bounds and serialization helpers still required by native code; remove only proven-unused code.
   - Ignore obsolete General/Permissions/Editor recovery data without writing configuration or replaying old drafts.
   - Preserve valid bounded native common-setting drafts; MCP drafts remain memory-only.
-- [x] Implement draft-dependent Save and the compact actions menu in `src/webview/nativeSettings.mts`.
-  - Editing alone must send no `nativeSave` or `nativeReset` request.
+- [x] Implement draft-dependent Save and the compact actions menu.
+  - Editing alone must not send a save or reset request.
   - Reset, reload, retry, and conflicts must retain their selected-scope and revision checks.
   - Opening actions must work by mouse and keyboard, expose expanded state, and support Escape and focus return.
   - Clicking outside must dismiss the menu without losing field data.
   - Pointer hover must not be the only way to find or activate actions.
-- [x] Reduce row and introductory spacing in `resources/settings.css`.
+- [x] Reduce row and introductory spacing.
   - Use VS Code theme tokens and visible focus indicators.
   - Verify no horizontal overflow at widths of 280, 400, 650, and 1100 pixels.
   - Verify light, dark, high-contrast, and reduced-motion presentation.
   - Compare the same clean native form before and after; all clean rows must lose the visible three-button action strip.
 - [x] Update regression tests for the new surface boundaries.
-  - Update `src/test/settings.test.ts` and `src/test/manifest.test.ts` for native routing and configuration category arrays.
-  - Preserve `src/test/nativePiForm.test.ts` coverage for guarded writes, stale revisions, scope inheritance, secret exclusion, and missing-file behavior.
-  - Update `scripts/test-settings.mjs` for clean/dirty/pending/error/stale states, actions-menu interaction, draft recovery, focus return, and layout.
-  - Update `src/test/nativeSettings.ts`, `scripts/test-native-ui.mjs`, and `scripts/annotation-native-fixture.mjs` where they assume custom `pi.*` controls.
+  - Check native routing and configuration categories in the settings and manifest tests.
+  - Preserve Pi file tests for guarded writes, stale revisions, scope inheritance, secret exclusion, and missing-file behavior.
+  - Test clean, dirty, pending, failed, and stale rows, menu interaction, draft recovery, focus return, and layout in the browser.
+  - Update Extension Host, native UI, and annotation fixtures that assume custom `pi.*` controls.
   - Keep equivalent native setting, scope, reset, annotation, and no-Pi-side-effect assertions instead of deleting that coverage.
 - [x] Update `README.md`, `docs/USER_GUIDE.md`, `docs/FEATURE_MATRIX.md`, and `docs/NATIVE_CONFIGURATION.md`.
   - Explain the two entry points, the native Settings save model, and the retained explicit Pi file save model.
@@ -185,7 +167,7 @@ Pre-existing `AGENTS.md` and skill-reference edits are preserved but excluded fr
 All checks below used macOS arm64 and locked dependencies installed with `npm ci`, without a live model.
 Baseline native Settings UI on VS Code 1.140.0 passed before the custom controls were removed.
 It verified all 11 controls, native arrays, User/Workspace saving and scoped model Reset, with no Pi launch or Pi file creation.
-Native Settings now shows General (4), Permissions (2), and Editor (5); the property-contract regression checks all existing types, defaults, enums, bounds, and scopes.
+Native Settings showed General (4), Permissions (2), and Editor (5).
 Native Settings validation and incomplete-input behavior replace the former custom-form edit limits; runtime trust and native file guards remain unchanged.
 
 | Check | Result |

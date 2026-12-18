@@ -8,23 +8,23 @@ Native file controls implement the documented strict JSON format, not an indepen
 
 ## Targets and effects
 
-| Control | Read source | Write target | Active effect |
-| --- | --- | --- | --- |
-| Pi: Extension Settings / Pi view title ⋯ → Extension Settings | Native VS Code Settings filtered to `@ext:narumi.narumi-pi`; General, Permissions, Editor group the existing 11 keys | Native configuration target allowed by each setting's declared scope | Native save-on-edit and validation; existing launch/editor behavior; no Pi process |
-| Pi: Pi Configuration / Pi view title ⋯ → Pi Configuration | Validated common settings and safe MCP metadata at its Global Pi/Project Pi selector | Selected allowlisted `settings.json` or `mcp.json` member through shared guarded writes | Explicit row save/reset only; no live apply, new configuration keys or duplicate schema |
-| Native startup provider/model/thinking | Global Pi/Project Pi `settings.json` | Selected Global Pi/Project Pi member | Next controlled restart; launch overrides and resumed session state can take precedence |
-| Ordered `enabledModels` | Global Pi/Project Pi `settings.json` | Selected file member | Startup/cycling preferences, not model access control; no supported live setter |
-| Queue grouping files | Global Pi/Project Pi `settings.json` | Selected file member | Later restart; runtime controls are separate |
-| Compaction/retry files | Nested `enabled` member | Selected file member | Later restart; sibling tuning members remain unchanged |
-| Native runtime controls (requires an already running Pi; opening never cold-starts it) | `get_state` for queue modes/compaction; retry read unavailable | Public `set_steering_mode`, `set_follow_up_mode`, `set_auto_compaction`, `set_auto_retry` | Idle foreground runtime plus a Global Pi persistence request; not session-only |
-| MCP configuration | Global Pi/Project Pi `mcp.json` | Selected server/metadata member | Save alone does not connect; explicit resource reload is separate |
-| MCP CLI diagnostic | Explicit `pi mcp list --json` | No extension-owned persistent result | Separate temporary connections; not evidence of current-session connections |
+Choose a command in the Command Palette.
+**Extension Settings** and **Pi Configuration** are also in the Pi view title's **⋯** menu.
+
+1. **Pi: Extension Settings** opens VS Code Settings for `pi.*`.
+   VS Code owns validation, scopes, incomplete input, array controls, and save-on-edit.
+   The former custom page's string and list limits do not apply.
+   Editing a setting does not bypass runtime trust or project-resource checks.
+2. **Pi: Pi Configuration** edits Pi's `settings.json` and `mcp.json` files.
+   Choose **Global Pi** or **Project Pi** under **Save to** and save each override explicitly.
+   Saving does not change running sessions or connect MCP servers.
+3. **Pi: Native Runtime Controls (Global Save)** changes queue grouping, automatic compaction, or retry in an already running, idle foreground session.
+   It also requests a Global Pi save, so this is not a session-only change.
 
 Pi queues Global Pi settings persistence separately.
 An RPC setter acknowledgment does not prove that the disk write succeeded.
 Pi 1.3.0 has no public flush/error-drain RPC and no authoritative retry-enabled state read.
-The UI reports the acknowledgment and unverified persistence, not a verified durable save.
-It does not reorder or clear queued messages.
+Changing queue grouping does not reorder or clear pending messages.
 
 ## Resolution and approval
 
@@ -32,19 +32,19 @@ The Global Pi agent directory is `PI_CODING_AGENT_DIR` from the Extension Host e
 A leading `~/` expands to that home directory; a relative override resolves against Pi's launch directory.
 In remote windows these are remote host paths, not browser/client paths.
 
-Project Pi files live in the current launch workspace's `.pi`, using the existing first workspace folder behavior.
-There is no multi-root folder selector.
-Pi loads project resources only under the existing project-resource approval policy.
-Passive inspection marks unapproved saved Project overrides inactive, not inherited Global values.
-The Project Pi form has one warning above the sections and a **Review project approval setting** button.
-That button only opens native Settings filtered to `pi.approveProjectResources`; it changes no approval, trust, or runtime state.
-The form and native dialogs include inactive project settings and MCP entries even when approval is off; editing does not activate them.
-Saving does not change VS Code trust, native Pi trust, project-resource approval, runtime settings, packages or installed extensions.
+Project Pi uses `.pi` in the first workspace folder, even in a multi-root workspace.
+You can inspect and edit inactive Project Pi settings and MCP entries without approving them.
+Without project-resource approval, saved Project overrides are inactive.
+This restriction does not apply to inherited Global values.
+**Review project approval setting** opens `pi.approveProjectResources` in VS Code Settings.
+Neither opening the setting nor saving an override grants trust, approves project resources, or installs packages or extensions.
 
 Common settings use project-over-global inheritance; nested objects merge.
 Resource lists have different combination semantics and are not edited by common controls.
-`enabledModels` retains order and Pi pattern syntax (exact/fuzzy/provider/glob/thinking suffix).
-No model catalog is fetched, no zero-match result is invented, and no match is represented as an access restriction.
+Use one `enabledModels` pattern per line, in order.
+Pi applies its own matching rules (exact, fuzzy, provider, glob, and thinking suffix).
+These patterns are startup and cycling preferences, not access control.
+The form does not check for matching models, and Pi 1.3.0 has no supported live setter for the list.
 
 MCP project transport entries replace global entries.
 A project entry without `command`, `url` or `type` overrides only `enabled`, `exposure` and `toolExposure` and inherits the global transport/credentials.
@@ -53,110 +53,50 @@ Server names differing only in `-` and `_` cannot be added in the same file.
 
 ## Editing boundaries
 
-The Pi view title's native **⋯** overflow menu lists **Extension Settings** then **Pi Configuration**, directly in the same configuration group.
-There is no standalone settings gear or settings submenu.
-Composer **More…** retains session and work actions without duplicate entries for these commands.
-**Pi: Extension Settings** (`pi.openSettings`) opens real native Settings, not a custom `pi.*` form.
-VS Code owns validation, configuration scopes, incomplete-input behavior, array controls, and save-on-edit.
-The former custom page's 4,096-character string, 100-item list, and 16 KiB serialized-list edit limits do not apply to native Settings.
-Runtime trust and project-resource guards remain independent of native Settings editability.
+Native Pi controls require a trusted, file-backed workspace, even for Global Pi.
+Enter **Provider ID** and **Model ID** manually.
+See the [manual-entry decision](#current-change-implementation-evidence).
 
-**Pi: Pi Configuration** (`pi.openPiConfiguration`) opens one dedicated panel; repeated invocation reveals it.
-It is also available directly in the Pi view title's native overflow menu.
-The panel's **Save to** selector has **Global Pi / Project Pi** scopes, with no General/Permissions/Editor form or User/Workspace selector.
-Project Pi shows **First workspace folder · .pi**.
-One **Open Extension Settings** action opens extension settings.
-The **Model**, **Behavior**, and **MCP** sections use level-two headings.
-Model contains provider, model, thinking level, and ordered patterns; Behavior contains steering, follow-up, compaction, and retry.
-The secondary **Advanced** menu contains **Open Pi settings dialog…** and **Manage MCP servers…**, not direct JSON editor actions.
-**Pi: Open Native Pi Settings** (`pi.openNativeSettings`) and **Pi: Manage Native MCP Configuration** (`pi.openNativeMcp`) retain their command IDs and existing native dialog behavior.
-The Pi Configuration form uses the eight existing `nativeSettingControls` descriptors and their validation:
+1. Choose **Set global override** or **Set project override** to edit an inherited value.
+   Changes are drafts until you choose **Save**, including checkbox, select, and MCP changes.
+   Saving the same value as the inherited one still creates an explicit override.
+2. Use **Discard changes** to drop only the local draft.
+   Use **Remove global override** or **Remove project override** in the row menu to restore inheritance without copying the inherited value.
+3. Drafts stay separate by scope and setting and survive scope changes and failed saves.
+   If a draft conflicts with a saved value, **Reload row** discards that draft and reads the current value before you try again.
+   **Reload saved values** preserves unrelated drafts and does not reload Pi resources.
 
-| Setting | Control |
-| --- | --- |
-| `defaultProvider` | Manual Provider ID text input for startup |
-| `defaultModel` | Manual Model ID text input for startup |
-| `defaultThinkingLevel` | Startup thinking level select with existing supported values |
-| `enabledModels` | Ordered multiline patterns, one pattern per line |
-| `steeringMode` | Select: `one-at-a-time`, `all` |
-| `followUpMode` | Select: `one-at-a-time`, `all` |
-| `compaction.enabled` | Automatic compaction checkbox |
-| `retry.enabled` | Automatic retry checkbox |
+Neither a saved value nor a draft verifies what is active in the current session.
 
-Provider and model inputs are explicitly manual; no cached choices, catalog fetch, model-discovery RPC, helper, or credential read is added.
-See the manual-entry decision in [Current-change implementation evidence](#current-change-implementation-evidence).
-An inherited row shows a read-only value and one source label in `.meta`: **Inherited from Global** or **Pi default**.
-**Set global override** or **Set project override** opens a local draft initialized from the displayed value without writing a file or creating directories.
-A saved override remains editable with **Global override** or **Project override** metadata, separate from the unsaved-draft indicator.
-Only an unapproved saved Project override has inactive source metadata; inherited Global values are not flagged inactive.
-**Save** stays visible in editable rows and is disabled without a draft, while pending, or when stale.
-After a successful override save it stays visible but disabled until another edit.
-Select, checkbox, and MCP metadata changes only create drafts; editing alone sends no save or reset.
-A value equal to an inherited value can still represent an explicit selected-scope override.
-**Discard changes** clears only the local draft, without a file operation or removal of a saved override.
+The form edits MCP enabled state and server exposure, not transport or credentials.
+Use **Advanced** to open the native Pi settings or MCP management dialogs, including server setup and diagnostics.
+These dialogs are also available in the Command Palette.
 
-The row actions menu contains **Remove global override** or **Remove project override**, and **Reload row**.
-Removal resets only the saved selected-scope member and preserves inherited values; it does not write a copy of the inherited value.
-It is disabled without a selected-scope override, or while pending or stale.
-Reload discards the row's draft and reads current values when no operation blocks it.
-Opening or closing the menu never discards drafts; keyboard access and Escape are supported.
-Drafts are separate by scope and key and remain on failed saves and scope changes.
-Conflicting drafts show an inline **Reload row** recovery action and require explicit reload before another save.
-Secondary **Reload saved values** reads saved values and preserves unrelated drafts; it does not reload Pi resources.
-There is no Save All or Reset All.
-One shared save/restart explanation replaces repeated row text; expandable help retains file locations and detailed precedence.
-Configured and draft values are never labelled as verified active-session values.
+Only validated common settings and safe MCP metadata may appear in the webview.
+Keep raw files, unlisted settings, transport commands, URLs, arguments, environment and header values, OAuth data, credentials, invalid values, and raw errors in the Extension Host.
+Do not read `auth.json` or `mcp-auth.json` for configuration management.
+The host, not the webview, determines which files, members, and commands are allowed.
+Recovery may retain bounded, validated common-setting drafts, never full snapshots, MCP data, or restart authority.
 
-The configured MCP list exposes validated name, transport type, source, enabled state, and exposure metadata, with connection state **unknown**.
-Enabled and server exposure edits and resets use the selected native scope and explicit save/reset actions.
-Project metadata overrides preserve inherited transport and credentials.
-Server creation, transport editing, credentials, authentication, diagnostics, and advanced editing remain in existing explicit native interfaces.
-Command Palette native management remains available.
-Native controls require a trusted, file-backed workspace, including for Global Pi.
-
-The browser receives only validated allowlisted common-setting values, safe MCP metadata, opaque revision tokens, and a host-owned restart action token.
-Invalid existing common-setting values produce fixed diagnostics without the raw value.
-Raw native file text, unlisted settings, URLs, commands, arguments, environment/header values, OAuth objects, credentials, and raw errors remain host-only.
-Full native snapshots are kept only in Extension Host memory.
-Native draft persistence is limited to bounded validated common-setting drafts, not complete snapshots or MCP data.
-Webview state also keeps one bounded restart request ID and fixed outcome status, never action authority.
-The panel retains its latest bounded restart result in host memory and repeats the result on webview readiness; recovery never dispatches a restart.
-Panel disposal clears this retained result and suppresses late posts; an already accepted restart can still finish.
-Native projections load only when the Pi Configuration panel opens or is explicitly refreshed, not when native VS Code Settings opens.
-The Pi Configuration webview has no VS Code configuration save/reset protocol.
-The browser cannot select filesystem paths, JSON member paths, command identifiers, or complete native objects.
-The host resolves targets and member paths from its allowlists.
-No `auth.json` or `mcp-auth.json` is read by management code.
-
-Opening, reading, refreshing, switching Pi file scopes, entering edit mode, or discarding drafts never creates files or directories.
-Only the first explicit override save creates the required `settings.json` or `mcp.json` and missing Pi directories under the validated ancestor.
-Reset of an absent override creates nothing; saving one file does not create the other.
+Only an explicit override save may create the selected file and missing Pi directories.
+Inspection, editing a draft, and resetting an absent override must create nothing.
 
 Each file is limited to 128 KiB, UTF-8, a strict JSON object, maximum depth 32.
-Known controls have type/enum bounds; model patterns allow 100 entries of 256 characters.
-Duplicate object keys and unsafe keys are rejected in edited object paths.
-Unknown keys remain unchanged.
-Existing member replacements/resets preserve unrelated member bytes and ordering.
-Insertions use the existing newline/indent convention where detected.
-JSONC comments and invalid syntax are not rewritten.
+Model patterns are limited to 100 entries of 256 characters each.
+Duplicate and unsafe keys are not supported in edited object paths.
+Preserve unrelated members, including unknown settings and sibling tuning values.
+Do not rewrite JSONC or invalid JSON.
 
-The form and native dialogs reuse the same guarded file operations and member-level patches.
-Edits bind to the captured workspace, agent directory, native scope, approval/environment state, and relevant file revisions, including inheritance sources.
-Common edits reject known unsafe or stale writes.
-They do not provide filesystem-wide atomicity against external processes or other VS Code windows.
+Guarded edits must reject unsafe or stale writes, including changes to the inherited values, workspace, approval, or agent directory.
+They cannot guarantee atomicity against other VS Code windows or external processes.
 
-- Regular single-link files and canonical directories are required.
-  Workspace-root aliases resolve to the canonical root; nested links and agent-directory links are rejected.
-- Reads bind descriptors to named paths and ancestor identities.
-- Writes recheck content hashes, file identity, byte limits, dirty buffers, writable mode, origin, trust and launch policy.
-- Shared editor guards capture up to 1,000 file-backed editor URI, version and dirty-state snapshots for native operations.
-  - Canonical identities are resolved and rechecked before writing, including supported workspace aliases and later-opened buffers.
-  - Retargeted aliases, unverifiable editor paths and changed or dirty matching documents fail closed.
-  - No hidden canonical editor bypasses an aliased dirty buffer.
-- The runtime workspace gate and canonical configuration-file gate serialize extension-owned operations.
-- Known external edits require **Reload row** in the form or reopening native dialogs; no old file is restored over newer content.
-- Workspace, approval, or agent-directory changes invalidate retained snapshots.
-  Replaced loads, stale origins and disposed panels cannot accept late results.
+- Use regular, single-link files and canonical directories.
+  Workspace-root aliases are supported, but nested links and agent-directory links are not.
+- The editor check covers at most 1,000 open file-backed editors.
+  Dirty or changed target buffers, retargeted aliases, and unverifiable editor paths block writes.
+  This includes edits made through another alias.
+- After an external edit, choose **Reload row** or reopen the native dialog.
+  Do not restore an old file over newer content.
 - An I/O error can leave a partial write or newly created file.
   Inspect the file before retrying.
 
@@ -167,15 +107,14 @@ Create a common override first if the file does not exist.
 
 ## MCP execution and authentication
 
-Opening the form or native dialogs starts zero Pi processes and connections.
-A saved stdio executable, resource, package, header command or environment command is not executed by saving.
+Opening the form or native dialogs starts no Pi process or connection.
+Saving does not execute servers, resources, packages, or commands in headers and environment values.
 
-The explicit connection diagnostic requires modal approval for ALL enabled file-configured servers, credential commands and network access.
-It uses an argument array with no credentials, a 30-second deadline, cancellation, a combined 128 KiB stdout/stderr bound and bounded process cleanup.
-Raw transport/error/stderr text is not retained or displayed.
-Diagnostic metadata is memory-only and bound to the captured canonical workspace, agent directory, approval and file revisions.
-A file change during the check rejects its result; a later workspace/configuration change marks the retained result stale.
-It remains distinct from configured state; active-session connection state is unknown.
+The explicit `pi mcp list --json` diagnostic needs approval for **all** enabled file-configured servers, credential commands, and network access.
+It uses separate temporary connections, not the current session's connections.
+The check supports cancellation and has a 30-second deadline and a 128 KiB combined output limit.
+Do not retain or display raw transport or error output.
+Treat results as stale if the workspace, approval, agent directory, or configuration files change.
 POSIX group cleanup cannot establish that escaped descendants or remote effects stopped; Windows descendant cleanup is not guaranteed.
 
 Pi 1.3.0's MCP CLI consults saved native Pi project trust, not the VS Code project-resource switch.
@@ -184,10 +123,8 @@ It blocks diagnostics if a project MCP file exists while project-resource approv
 With approval on, the CLI can still skip a project not trusted in native Pi; the diagnostic is not proof that every configured project entry was checked.
 CLI operations do not load replacement extensions.
 
-Before offering terminal management, the active command catalog must contain exactly one extension command `mcp` with `sourceInfo.path` equal to `builtin:mcp`.
-Missing, duplicate or third-party ownership is not verified native support.
-The action uses the controlled Pi terminal handoff; no `/mcp` text is injected.
-The user performs sign-in, sign-out and reconnect in Pi.
+A missing, duplicate, or third-party `/mcp` command does not establish native support.
+After the controlled terminal handoff, type `/mcp` in Pi to sign in, sign out, or reconnect.
 Pi owns URLs, remote redirects, token storage and cancellation.
 Signing out deletes Pi's stored auth, not provider-side revocation.
 Returning from the terminal does not prove authentication succeeded.
@@ -204,46 +141,33 @@ Focused read-only enforcement remains unchanged.
 
 ## Apply and recovery
 
-**Apply Saved Native Configuration (Reload Resources)** is a separate explicit idle foreground action.
-It rechecks trust, canonical workspace, active generation and launch policy through the shared runtime control gate.
-Saved resources and MCP servers can execute/connect when applied.
-Save does not invoke Apply.
-Background agents are unchanged.
-A failed reload retains saved files and reports saved-versus-active uncertainty; retry is deliberate.
-Startup defaults/scoped models are not claimed live-applied.
-The separate **Restart Pi…** button (`native-restart-pi`) routes to **Pi: Restart Pi (Current Launch Policy)** (`pi.restartResources`) to restart the same session and load startup preferences.
-Resumed-session values and VS Code launch overrides can still take precedence.
-Restart approval and cleanup inspection belong to the existing shared runtime lifecycle; saving or removing an override never calls it.
-Cancellation or failure retains saved files and drafts, without rollback or automatic retry.
-Failure reports runtime uncertainty rather than successful application.
-No private scoped-model mutation or second session writer is added.
+Use **Apply Saved Native Configuration (Reload Resources)** as a separate, explicit action on an idle foreground session.
+Approved resources can execute code and MCP servers can connect.
+This does not apply startup defaults or scoped models and does not change background agents.
+If reload fails, saved files remain but the active configuration is uncertain.
+Retry only after checking the runtime.
 
-The approval route accepts exactly `{ type: "openProjectApproval" }` and opens the host-owned native Settings filter `pi.approveProjectResources`.
-The restart route accepts exactly `{ type: "restartPi", id, actionToken }`, using the snapshot's opaque `restartActionToken`.
-The token is short-lived host action authority bound to the panel's runtime, workspace, and policy origin, not a browser-selected command.
-The host rejects invalid, unavailable, stale, or disposed actions and consumes accepted restart authority before dispatch.
-The fixed `{ type: "restartResult", id, status }` response uses a bounded request ID and only `completed`, `cancelled`, `failed`, or `rejected` status.
-Existing restart confirmation, trust, canonical workspace, launch-policy, session, ownership, queue, dialog, and cleanup checks remain required.
-The sidebar restart command returns an internal Boolean result for this route without changing its existing user behavior.
+Choose **Restart Pi…** to restart the same session with the current launch policy and load startup preferences.
+Resumed-session values and VS Code launch overrides can still take precedence.
+Saving or removing an override never authorizes a restart.
+Restart authorization is valid once, for the current workspace, runtime, and launch policy only.
+Keep the separate confirmation, trust, session, ownership, queue, dialog, and cleanup checks.
+Do not create a second session writer.
+
+Cancellation or failure retains saved files and drafts without rollback or automatic retry.
+If restart fails, inspect the runtime before retrying.
+Closing the panel does not cancel an already accepted restart.
+Restoring restart feedback must never repeat the action.
 
 ## Current-change implementation evidence
 
-The configuration usability change keeps native setting descriptors and the guarded member-level writer unchanged.
-`src/settingsHtml.ts` owns the shared save/restart explanation, separate restart button, and expandable file help.
-`src/webview/nativeSettings.mts` owns Save to, grouped sections, inherited/override/draft states, local discard, saved-override removal, and secondary actions.
-`src/settingsPanel.ts`, `src/settingsModel.ts`, and `src/webview/settings.mts` own the fixed approval/restart messages, opaque action authority, and bounded results.
-`src/sidebar.ts` returns the existing restart outcome internally; `src/piRuntimeControl.ts` retains the confirmed lifecycle path.
+Manual **Provider ID** and **Model ID** entry is the approved fallback.
+The runtime can retain model choices after disconnect without proof of which workspace supplied them.
+A safe cached picker would require a new ownership contract, outside the scope of this change.
+Do not fetch a catalog, start a helper, or read credentials to populate these fields.
 
-The approved fallback is manual **Provider ID** and **Model ID** entry.
-Source verification found that `PiRuntime.refreshState()` assigns `availableModels` without an independent catalog workspace/origin token.
-`stopClient()` and disconnect retain the `availableModels` cache, and `currentCwd` reads current invocation settings rather than a captured catalog origin.
-A safe owned cached picker would require a new runtime ownership contract, which is outside this change.
-No cached catalog projection, catalog fetch, helper, credential read, model-discovery call, or second model registry is added.
-Ordered model patterns keep their existing Pi semantics.
 Independent diff review found lost restart feedback on webview recreation and an incorrect fallback-value diagnostic.
 The fixes add bounded feedback recovery/result replay and distinguish invalid saved/inherited values from the value displayed in a draft.
-Regression tests cover both findings, Advanced popup bounds, and invalid launch settings that must disable restart without blocking Settings navigation.
-This source evidence explains the implementation choices; test-run evidence follows below.
 
 ## Validation and support limits
 

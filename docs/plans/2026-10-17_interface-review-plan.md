@@ -13,49 +13,21 @@ Final acceptance remains blocked on the untested platform, remote, and assistive
 The screenshots cover an empty conversation, an attachment draft, a long response, and a running request.
 Screenshot observations are not proof of runtime defects.
 
-Repository evidence:
+Review decisions:
 
-- **Layout and controls**
-  - **Current implementation:** `src/sidebarHtml.ts` owns sidebar CSS, markup, and browser interaction.
-  - **Consequence for the plan:** Keep tightly coupled layout changes here; do not introduce a new UI framework.
-
-- **Model selection**
-  - **Current implementation:** The picker has a 132px maximum width, an existing provider/model tooltip, and a generic accessible label.
-  - **Consequence for the plan:** Improve visible identification and accessible value; preserve the existing full-identifier tooltip.
-
-- **Thinking selection**
-  - **Current implementation:** The select already has `aria-label="Pi thinking level"` and a matching title.
-  - **Consequence for the plan:** Improve visible context and current-value description; do not describe accessibility labels as absent.
-
-- **Attachment estimates**
-  - **Current implementation:** The summary reads `state.attachmentEstimate`, not the composer input.
-  - **Consequence for the plan:** Treat the zero-character observation as ambiguous labeling unless tests prove a counting defect.
-
-- **Image previews**
-  - **Current implementation:** Composer and transcript images use `object-fit: cover`; transcript images can grow across the grid.
-    A full-image dialog already exists.
-  - **Consequence for the plan:** Fix thumbnail layout and discovery rather than add a second preview mechanism.
-
-- **Toolbar**
-  - **Current implementation:** Delete is already hidden when no deletable session exists.
-  - **Consequence for the plan:** Check actual session state before changing visibility rules.
-    A new-looking session can still have a persistent file.
-
-- **Runtime notices**
-  - **Current implementation:** `src/sidebar.ts` uses generic warning summaries with bounded details.
-  - **Consequence for the plan:** Improve known-event summaries without exposing raw diagnostics in the primary notice.
-
-- **Running requests**
-  - **Current implementation:** Status, Stop, input locks, and hints already use foreground state.
-  - **Consequence for the plan:** Check visibility and wording across states; do not add a separate progress state machine.
-
-- **Queue semantics**
-  - **Current implementation:** Enter submits Next after the current tool; the platform-specific alternate shortcut submits After this when the response finishes.
-  - **Consequence for the plan:** Preserve both behaviors and use the existing platform shortcut selection.
-
-- **Tests**
-  - **Current implementation:** `src/test/sidebarHtml.test.ts`, `scripts/test-rich-content.mjs`, `scripts/test-thinking-picker.mjs`, and native fixture tests cover relevant surfaces.
-  - **Consequence for the plan:** Extend these checks instead of relying on screenshots alone.
+- Keep tightly coupled layout changes in `src/sidebarHtml.ts`.
+  Do not introduce a UI framework.
+- Improve visible and accessible model identification without losing the full-identifier tooltip.
+- Make the thinking level and its current value clearer.
+  Do not mistake limited visible context for missing accessibility labels.
+- Treat the zero-character observation as ambiguous labeling unless tests prove a counting defect.
+- Improve thumbnail layout and preview discovery rather than add a second preview mechanism.
+- Check session state before changing Delete visibility.
+  A new-looking session can still have a persistent file.
+- Improve known-event summaries without exposing raw diagnostics in the primary notice.
+- Check progress visibility and wording across foreground states rather than add a separate progress state machine.
+- Preserve both queue actions and their platform-specific shortcuts.
+- Extend automated checks rather than rely on screenshots alone.
 
 The apparent inner scrollbar in the final screenshot may be pixels in the attached image.
 Do not classify it as nested interactive scrolling without a browser reproduction.
@@ -177,14 +149,14 @@ Do not classify it as nested interactive scrolling without a browser reproductio
 ### 7. Validate and document the complete change
 
 - [x] Extend unit and browser regression tests for all implemented findings.
-  - Primary files: `src/test/sidebarHtml.test.ts`, applicable host lifecycle tests, `src/test/imageAssets.test.ts`, `src/test/attachmentUtils.test.ts`, `scripts/test-rich-content.mjs`, and `scripts/test-thinking-picker.mjs`.
+  - Cover the sidebar, host lifecycle, image assets, attachment handling, rich content, and thinking picker.
   - Use real browser geometry for layout claims; string snapshots alone are not sufficient.
   - Acceptance evidence: each resolved finding has an automated assertion or an explicit manual review record.
 - [x] Run the local code and browser checks with Node.js 22.19 or newer and locked dependencies.
   - Use `npm ci` if dependencies need installation.
     Browser checks require local Playwright Chromium.
   - Run `npm test` and `npm exec --yes --package=@biomejs/biome@2.5.13 -- biome check src resources`.
-  - Run `npm run test:rich-content` and `npm run test:thinking-picker`; both compile first.
+  - Run `npm run test:rich-content` and `npm run test:thinking-picker`.
   - Acceptance evidence: record commands, results, and any unavailable prerequisite.
     Do not mark missing browser checks passed.
 - [x] Run isolated native checks for minimum and current VS Code versions.
@@ -209,37 +181,29 @@ Do not classify it as nested interactive scrolling without a browser reproductio
 ### Finding dispositions
 
 - Attachment counts were attachment-only by design, not a prompt-counting defect.
-  Unit tests now prove that typing does not change them.
-  Image-only drafts show image counts; text counts say `attachment text characters`.
-  Detailed estimates remain in Attach → View attachments and exclude image tokens.
-- Model names come directly from Pi (`name`, then `id`); no aliases were added.
-  The full provider/model tooltip remains.
-  Browser geometry proves a representative name is uncut at 600px and 960px; long-name controls remain usable at narrow widths.
+  Unit tests confirmed that typing did not change them.
+  Detailed estimates in Attach → View attachments excluded image tokens.
+- Model names came from Pi without aliases.
+  Browser checks showed a representative name uncut at 600px and 960px.
+  Controls with long names remained usable at narrow widths.
 - Both thinking controls already had accessible labels.
-  The change adds visible Thinking context, current-value/unavailable descriptions, and lock explanations without replacing those labels.
 - Delete visibility already depended on a persistent session file.
   Empty and persisted-empty fixtures confirm that rule; it was retained.
   Only resting destructive emphasis changed.
   Native modal cancellation keeps the session file; existing Trash/permanent-fallback tests pass.
 - Image cropping came from `object-fit: cover`; the filename side column came from the shared horizontal button layout.
-  Thumbnails now use containment, bounded columns, vertical transcript cards, and separate removal controls.
   The apparent screenshot scrollbar was not reproduced as an interactive image scrollbar; no speculative nested-scroll removal was made.
 - Full-image preview already existed.
   It was retained, given an explicit accessible action, and tested with Escape/focus restoration.
   A rapid close/reopen fixture found a deferred-close race; stale close events now leave a newer preview intact.
-- Foreground state already supplied cancellable phases and operation labels.
-  No progress state machine was added.
-  Equal status text no longer mutates the live region during streaming.
-  Fallback active status is Working, not Ready.
-- Queue semantics remain native: Next uses `steer`, After this uses `followUp`, with the same attachment capture and acceptance path.
-  Both visible controls and shortcuts are tested.
-  Slash commands, full queues, disconnected/unsupported states, duplicate acceptance, and image gates remain blocked; the host retains authoritative limits and recovery checks.
+- No separate progress state machine was needed.
+  Repeated status text did not cause live-region mutations during streaming.
+- Tests covered both queue buttons and their shortcuts, including attachment handling.
+  Blocking checks covered slash commands, full queues, disconnected or unsupported states, duplicate submission, and image restrictions.
+  The host remained responsible for limits and recovery.
 - Native 200% zoom exposed inherited VS Code body padding and short-panel composer clipping.
-  The sidebar now owns its outer padding and bounds shrinkable attachment/queue areas while keeping primary controls visible.
-  Native assertions check both viewport and composer clipping bounds.
-- Long prose is limited to 78ch.
-  Code, tables, math, and diagrams keep their existing local overflow.
-  Resize/stream/image cases preserve bottom-following readers and readers viewing older content.
+  Native checks passed for both viewport and composer bounds.
+- Resize, streaming, and image checks confirmed that readers at the bottom followed new content while readers of older messages kept their position.
 
 ### Verification results
 

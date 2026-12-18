@@ -12,18 +12,10 @@ A text-only tab also meets the request if it is the supported extension-local op
 
 ## Context
 
-- `src/conversationHistoryHtml.ts` places `#history-status` outside `#history-search-bar`.
-  Its `onState()` handler adds the unavailable message whenever history is absent or unavailable, unless history is loading.
-  `syncSurface()` then exposes the parent section even when search is closed.
-- `historyAvailable` starts as `false` and is reset during session transitions.
-  It is not a specific error code.
-  Do not use it to claim that a session file is missing or damaged.
-- `src/sidebar.ts` already reports history synchronization errors through status, notices, diagnostics, and guarded recovery actions.
-  These paths do not need a second generic banner.
-- `src/test/sidebarHtml.test.ts` and `scripts/history-fixture.mjs` currently expect unavailable feedback above the transcript.
-  Both expectations must change.
-- `README.md` and `docs/COMPOSER_UX.md` currently describe failure feedback outside search.
-  Update the current behavior contract without rewriting historical validation evidence.
+- History can be unavailable during a session transition.
+  Do not interpret that state as evidence of a missing or damaged session file.
+- Do not duplicate synchronization errors with a generic banner.
+- Update the current behavior contract without rewriting historical validation evidence.
 
 ## Display contract
 
@@ -56,7 +48,6 @@ A text-only tab also meets the request if it is the supported extension-local op
 ## Native Pi tab constraint
 
 The screenshot shows the VS Code-owned sidebar tab, not the welcome mark inside the webview.
-`package.json` contributes the `pi` view container with both `title: "Pi"` and `icon: "resources/pi.svg"`; `src/test/manifest.test.ts` checks its identity and title.
 Confirm the supported native presentation options before choosing the change.
 Do not use an empty or whitespace-only title, remove an accessible name, inject workbench CSS, or silently change shared workbench settings.
 If the current VS Code API cannot remove one visible element for this tab alone, record that limit and ask the user before proposing a shared display-setting change.
@@ -120,16 +111,16 @@ No answer is recorded.
 - [ ] Apply the supported Pi tab presentation change and update relevant manifest/native UI assertions.
   Keep container/view IDs, command names, the welcome mark, and editor-title icons unchanged.
   Evidence: the native tab has only one visible brand element, its tooltip and accessible name identify Pi, and opening Sessions still works.
-- [x] Update `src/conversationHistoryHtml.ts` to remove generic unavailable feedback from `#history-status` and place the conditional note inside `#history-search-bar`.
+- [x] Move the history-unavailable note from the header into the search bar.
   Use one shared presentation update for open, close, and host state changes.
   Evidence: the display contract passes without requiring an extra state event after opening or closing search.
 - [x] Preserve accessibility in the search bar.
   Associate its visible scope and conditional note with the search field, avoid duplicate announcements, and keep Escape/Close focus return.
   Evidence: DOM and keyboard assertions verify descriptions, visibility, and focus.
-- [x] Update `src/test/sidebarHtml.test.ts` with closed/open/closed search cases for absent and unavailable history, loading-to-unavailable and unavailable-to-available transitions, empty conversations, and actual failure notices.
+- [x] Add sidebar unit tests for closed/open/closed search with absent and unavailable history, loading-to-unavailable and unavailable-to-available transitions, empty conversations, and actual failure notices.
   Retain navigation guard, earlier-window, and truncation assertions.
   Evidence: regression tests pass and verify that no extra RPC or model request is sent by the note.
-- [x] Update `scripts/history-fixture.mjs` with real-browser visibility and layout checks.
+- [x] Add real-browser visibility and layout checks.
   Verify no header strip when search is closed, immediate open/close behavior without host updates, keyboard focus, and narrow layouts across the existing theme fixtures.
   Confirm existing error notices and recovery controls remain visible when applicable.
   Evidence: the rich-content suite passes with the new assertions.
@@ -137,8 +128,7 @@ No answer is recorded.
   Add a patch changeset for `narumi-pi`.
   Evidence: documentation matches the display contract and does not claim new validation results before checks run.
 - [x] Run `npm test`, the documented Biome check, and `npm run test:rich-content` sequentially.
-  `npm test` compiles host and browser code first.
-  Run the relevant native UI fixture for the Pi tab on the minimum supported VS Code version (currently 1.140.0).
+  Run the native Pi tab fixture on the minimum VS Code version for this plan (1.140.0).
   Record browser and native results separately, including unavailable prerequisites.
   Do not claim remote, real screen-reader, other-platform, or live-provider coverage.
 - [ ] Review the final diff and show the native Pi tab, empty-conversation, and expanded-search states for user acceptance.

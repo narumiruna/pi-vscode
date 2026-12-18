@@ -14,11 +14,6 @@ The supplied plan was the only pre-existing untracked file; preserve it until co
 
 - Pi reference: https://sharex.narumi.dev/2026/10/19/znw83F4a2402GdNm.png
 - Codex reference: https://sharex.narumi.dev/2026/10/19/Fy5vUE5d90d95sDW.png
-- `src/sidebarHtml.ts` owns composer markup, model/thinking controls, submission hints, extension UI rendering, and runtime status.
-- `src/sidebar.ts` owns native model/thinking pickers and the More action picker.
-- `src/composerDraftHtml.ts` creates the persistent draft-recovery disclosure and its controls.
-- Existing browser and native fixtures expect the current footer, separate thinking selector, and visible empty-draft hint.
-  They must change with the interface.
 - Keep VS Code 1.106 compatibility and the existing Node Extension Host/browser boundary.
   No new dependency is required.
 
@@ -64,23 +59,25 @@ The supplied plan was the only pre-existing untracked file; preserve it until co
   Evidence: the user explicitly authorized this plan, implementation, commit, push, and pull request.
   No design changes are approved.
   Automated checks and diff review have passed; human visual acceptance remains pending.
-- [x] Add target-state assertions to `src/test/sidebarHtml.test.ts`, `scripts/interface-fixture.mjs`, and `scripts/test-thinking-picker.mjs`; cover the idle surface, compact action row, long model names, and keyboard access.
+- [x] Add sidebar unit tests and browser assertions for the idle surface, compact action row, long model names, and keyboard access.
   Acceptance: the assertions distinguish the proposed layout from the existing footer.
-- [x] Combine model/thinking controls in `src/sidebarHtml.ts` and `src/sidebar.ts`; preserve available-level handling, operation locks, and origin checks after asynchronous choices.
+- [x] Combine model and thinking controls.
+  Preserve available-level handling, operation locks, and origin checks after asynchronous choices.
   Acceptance: host and browser tests cover model changes, thinking changes, cancellation, unavailable levels, and stale-session rejection without submission or draft loss.
-- [x] Move low-frequency controls into Conversation details and update `src/composerDraftHtml.ts`; retain accessible submission instructions without a visible idle hint.
+- [x] Move low-frequency controls, including text draft recovery, into Conversation details.
+  Retain accessible submission instructions without a visible idle hint.
   Acceptance: tests cover More routing, dialog close/focus behavior, explicit retention consent, manual recovery, session changes, and no automatic send.
-- [x] Consolidate status rendering in `src/sidebarHtml.ts`; move extension status entries into details while preserving widget placement and sanitization.
+- [x] Consolidate status rendering and move extension status entries into details while preserving widget placement and sanitization.
   Acceptance: fixtures cover idle, working, disconnected, queueable, submission-blocked, retry, history-recovery, extension-reset, and cleanup-warning states without duplicate progress lines.
 - [x] Update affected browser and native fixtures for the new controls.
-  Inspect `scripts/interface-fixture.mjs`, `scripts/discovery-wrap-fixture.mjs`, `scripts/draft-fixture.mjs`, `scripts/extension-ui-fixture.mjs`, `scripts/composer-navigation-fixture.mjs`, and native draft/session/authentication fixtures.
+  Inspect the interface, discovery and wrapping, draft, extension UI, and composer navigation fixtures, plus native draft, session, and authentication fixtures.
   Acceptance: assertions use the new user paths and do not depend on a visible Ready footer.
 - [x] Update `README.md`, `docs/FEATURE_MATRIX.md`, and a patch `.changeset/*.md` entry.
   Acceptance: documented control locations match the interface and validation claims match actual runs.
 
 ## Completion Checklist
 
-- [x] `npm test` passes; this includes host/browser TypeScript compilation and renderer asset builds.
+- [x] `npm test` passes.
 - [x] `npm exec --yes --package=@biomejs/biome@2.5.13 -- biome check src resources` passes.
 - [x] `npm run test:rich-content` and `npm run test:thinking-picker` pass with local Playwright Chromium.
   Include narrow panels, short windows, light/dark/high-contrast themes, and keyboard-only dialog use in the affected fixtures.

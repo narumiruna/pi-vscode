@@ -9,7 +9,6 @@ Counts and pending items below are historical, not current integration status.
 
 The external Pi reference is `@earendil-works/pi-coding-agent` 1.3.0.
 The Extension Host does not import Pi or depend on a second runtime.
-Runtime resources use public `ExtensionAPI`, `ExtensionCommandContext.reload()`, `navigateTree()`, read-only session APIs, and the documented input/UI protocols.
 Public declaration and implementation discovery confirmed:
 
 - Extension commands run before input handlers.
@@ -17,27 +16,16 @@ Public declaration and implementation discovery confirmed:
 - Command exceptions can produce `extension_error` with a successful handled response.
   Handled alone is insufficient.
 - `get_commands` provides canonical resource-path ownership metadata.
-  Missing, duplicate, and shadowed commands are not dispatched.
-- An independent packaged input policy consumes the reserved control prefix when the command disappears.
-  It does not send control data to a model.
 - Pi 1.3.0 fork discovery and execution include abandoned user entries, despite the RPC reference's active-branch wording.
 - Clone copies the selected active position.
-  A null active leaf is rejected before mutation.
 - Navigation of a user entry selects its parent and returns the user text for a draft.
-  The packaged command requests no summary.
 - Unsummarized navigation alone does not persist its selected leaf across process restart.
   Fork/clone create separate sessions.
 - An empty Pi session has an assigned path but no saved header.
   Resource reload works without a model call.
   Pi can reopen that path, but its pre-save session ID is not durable.
-  Ownership records bind an unsaved session to its path/root, and bind saved sessions to path/root plus ID.
 - RPC does not transport arbitrary terminal components, renderer callbacks, terminal input, overlays, or Pi theme changes.
   This task explicitly accepts terminal fallback rather than a PTY or new component protocol.
-
-Required ownership checks compare the actual client object, session ID/file, a transition generation, canonical workspace binding, trust, idle/queue/dialog state, and launch policy.
-Native approval callbacks hold the canonical operation gate and revalidate after UI.
-Branch Quick Picks hold the foreground owner for their full interaction.
-Cold file/configuration operations use the same guard without starting Pi.
 
 ## Deterministic checks
 
@@ -45,9 +33,7 @@ Run from the control worktree with Node.js 26.8.2 and the main checkout's locked
 No dependency installation was performed.
 
 1. `npm test`
-   - Compiles host/browser code and builds renderer assets.
    - Passed: 51 files, 451 tests passed and 3 skipped.
-     The commit hook reruns the complete suite.
    - Control tests cover discovery conflicts, handled/error/timeout/disconnect, missing-policy refresh, stale approval, busy/queue/dialog/trust/virtual guards, branch identity/cancellation, canonical lock retention, restart, and uncertain terminal cleanup.
 2. `npm exec --yes --package=@biomejs/biome@2.5.13 -- biome check src resources`
    - Passed: no errors, 474 warnings and 17 informational diagnostics.
@@ -67,17 +53,12 @@ No dependency installation was performed.
    - A separate empty-session fixture confirms reload without a saved header and safe reopening of the assigned unsaved path with a new, non-durable ID.
    - Reference result: `reloads=3`, `forkAbandoned=true`, `firstTurnFork=true`, `clone=true`, `emptyCloneRejected=true`, `navigationDurableWithoutNewEntry=false`, `missingControlBlocked=true`, `modelCalls=0`.
 
-The reference script requires an explicit external CLI path and checks its package version.
-It is not a new installed runtime dependency or an automatic capability probe.
+The reference script is not an installed runtime dependency or an automatic capability probe.
 
 ## Native and packaged checks still open at branch handoff
 
-Native fixtures were extended, but were not run in this worktree:
-
-- `nativePiControl.ts`: real native command registrations, trust, file URI/canonical ownership, dialog and busy guards using an inert client.
-- Native UI fixture: repeated reload modals, clone, no-summary navigation, fork, draft preservation and separation from ordinary prompt records.
-  Terminal handoff then reloads the Extension Host and asserts that no second RPC process starts until the fixture terminal is stopped and explicit Return is confirmed.
-- Main integration must run minimum/current native host/UI, untrusted, alias, package inspection and packaged native UI variants after merging shared runtime/sidebar changes.
+Native fixtures were extended, but were not run in this worktree.
+Main integration must run minimum/current native host/UI, untrusted, alias, package inspection and packaged native UI variants after merging shared runtime/sidebar changes.
 
 Remote, Windows/macOS terminal behavior, assistive technology, terminal descendant inspection, real provider requests, real MCP servers, and authentication were not tested.
 No live model, authentication, upload, installation, release, or external service was used.

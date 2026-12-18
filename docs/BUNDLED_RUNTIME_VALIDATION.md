@@ -5,20 +5,12 @@ The completed plan was removed after the local acceptance checks passed.
 
 ## Contract and evidence status
 
-The default runtime is the exact production dependency `@earendil-works/pi-coding-agent@1.5.2`.
-An unset, empty, or whitespace-only `pi.executablePath` selects it; a nonempty value, including saved `pi`, selects external Pi without configuration rewrites.
-Reset removes only the chosen target override and selection uses the resulting effective value.
-The workspace Extension Host's `process.execPath` starts an absolute pinned npm `dist/bundle/cli.js` entry through `resources/pi-runtime-bootstrap.cjs`.
-Desktop Electron receives `ELECTRON_RUN_AS_NODE=1` only for entry; the bootstrap removes it before Pi and its tools run.
-Bundled launches suppress automatic version checks, clear `PI_PACKAGE_DIR` and `PI_MANAGED_INSTALL_ROOT`, and reject initial CLI `update` before upstream import, including a configured `npmCommand`.
 Pi 1.5.2 has no built-in TUI `/update` route.
 Extension releases own bundled updates.
 External Pi behavior and ordinary terminals are unchanged.
 
 Ordinary launches reuse user configuration, credentials, provider environment, resources and sessions without migration or a separate store.
-Isolated helpers retain disposable stores and their environment allowlist.
 Missing or invalid assets fail without PATH fallback, replacement sessions or automatic replay.
-Settings opening does not start or validate Pi.
 Trust, permissions, read-only policy, Preview/Apply, stale-content checks, credential separation and process ownership remain required.
 See [Runtime selection and recovery](USER_GUIDE.md#runtime-selection-and-recovery) and [Security](SECURITY.md#runtime-selection-and-update-ownership).
 
@@ -31,9 +23,8 @@ No universal-platform, remote, or live-provider validation is claimed.
 PR #141 updates bundled Pi to 1.5.2 and the minimum VS Code version to 1.146.0.
 The production closure contains 124 packages, including the new Pi MCP and schema packages.
 The original three-platform CI run failed because the smoke fixture still expected Pi 1.3.0.
-The fixture now compares the CLI, public import, helper handshake, and policy marker with the pinned bundled version and checks the manifest dependency.
+The smoke fixture now checks against the pinned version.
 The package-count assertion and exact-source license supplements match the new closure and embedded marked 18.0.11.
-Isolated helpers and direct-shell discovery accept exactly Pi 1.3.0 or 1.5.2; unknown versions remain rejected.
 
 Local Linux x64 validation used Node.js 26.8.2:
 
@@ -139,8 +130,6 @@ No model call or provider login was required.
 
 An earlier GUI probe with temporary HOME triggered a macOS login Keychain prompt.
 It was stopped without a Keychain reset or repair command.
-The new runner preserves real GUI HOME while isolating Pi stores and VS Code profiles.
-Before GUI launch, it verifies the installed build's `--use-inmemory-secretstorage` flag and encryption-service bypass, and disables built-in authentication/Copilot extensions.
 Stop on any credential-store prompt; do not reset or repair the user's Keychain for validation.
 All four final safer-runner checks passed with GUI and Extension Host HOME unchanged, disposable Pi stores, and no credential prompt observed.
 No owned native test processes remained afterward.
@@ -203,8 +192,6 @@ Regression tests cover aliases/junctions, both runtime-selection transitions, un
 The first extracted smoke used CommonJS resolution for import-only public exports and failed.
 It now reads each public ESM entry from the extracted package's export metadata.
 Sequential extraction also exceeded an early command deadline; bounded parallel extraction/snapshot reads and a whole-run deadline replace that implementation.
-Malformed and oversized child output rejects through the smoke cleanup path, which kills and waits for its known live roots with a bounded deadline.
-The outer verifier owns a POSIX process group and uses an absolute Windows tree-cleanup command for deadlines and interruption.
 Windows or escaped-descendant cleanup remains unverified; no general descendant-termination guarantee is made.
 
 Negative artifact checks replaced only the CLI in disposable archive copies with malformed-RPC and hanging-version fixtures.
@@ -214,7 +201,7 @@ No malformed archive or binary fixture is committed.
 
 The final extracted smoke passed exact version, public imports, RPC initialization/shutdown, command ownership, real read-only denial, helper discovery, branch export/import, required workers/WASM/native assets, harmless shell, updater refusal and missing-asset rejection.
 It recorded zero guarded network attempts or model/login/live-MCP calls and unchanged extension, credentials, source and source-session bytes.
-Release publication now waits for three-platform same-artifact verification; GitHub release creation and Marketplace publication remain separate jobs so a failed Marketplace retry does not recreate the release.
+Separate GitHub release and Marketplace jobs let maintainers retry Marketplace publication without recreating the release.
 
 ## Release gates and external handoff
 
