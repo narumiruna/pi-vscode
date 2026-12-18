@@ -85,7 +85,7 @@ An extension downgrade does not roll back shared credentials or session formats;
 
 Remote SSH, WSL, and container windows resolve the package and stores on the remote workspace Extension Host, not the local UI computer.
 A universal asset layout is not proof that every platform or remote topology has been tested.
-See [Bundled runtime validation](BUNDLED_RUNTIME_VALIDATION.md#pi-1100-regression-checks) for current evidence, historical checks, and platform release gates.
+See [Bundled runtime validation](bundled-runtime-validation.md#pi-1100-regression-checks) for current evidence, historical checks, and platform release gates.
 
 ## Windows process launches
 
@@ -202,8 +202,8 @@ Other sessions show fewer actions in **More…**.
 Ordinary requests can overlap.
 Direct shell, session and resource changes, Apply, import, and checkpoint restore require exclusive workspace access.
 
-See [Security and Privacy](SECURITY.md#concurrent-sidebar-sessions) for origin and writer checks.
-Offline unit, browser, and VS Code 1.146.0 native checks passed; see [current validation and limits](FEATURE_MATRIX.md#concurrent-sidebar-sessions).
+See [Security and Privacy](security.md#concurrent-sidebar-sessions) for origin and writer checks.
+Offline unit, browser, and VS Code 1.146.0 native checks passed; see [current validation and limits](feature-matrix.md#concurrent-sidebar-sessions).
 
 ### Concurrent editor sessions
 
@@ -240,8 +240,8 @@ See [Primary-only integrations](#primary-only-integrations) for actions that do 
 A background task needs exclusive workspace access.
 Overlapping requests and later operations from another owner can make checkpoints non-restorable, even if file contents still match.
 Failed-restore recovery snapshots are not discarded by that invalidation.
-See [text draft recovery](#text-draft-recovery) for the shared optional retention store and [Security and Privacy](SECURITY.md#concurrent-editor-sessions) for ownership limits.
-See [earlier editor-session validation](FEATURE_MATRIX.md#concurrent-interactive-editor-sessions) for retained offline and focused macOS evidence.
+See [text draft recovery](#text-draft-recovery) for the shared optional retention store and [Security and Privacy](security.md#concurrent-editor-sessions) for ownership limits.
+See [earlier editor-session validation](feature-matrix.md#concurrent-interactive-editor-sessions) for retained offline and focused macOS evidence.
 Those results do not establish final Sidebar-concurrency or shared-pool verification; native, remote, platform, reload, and live-provider limits remain separate.
 
 ### Switch sessions
@@ -310,7 +310,7 @@ Follow uncertainty instructions before repeating commands.
 
 VS Code owns log-file storage and retention.
 Files can outlive the window; review them before sharing.
-See [Operational logging](SECURITY.md#operational-logging) for the metadata and volume limits.
+See [Operational logging](security.md#operational-logging) for the metadata and volume limits.
 
 #### Text draft recovery
 
@@ -334,7 +334,7 @@ Attachments, pins, image bytes, extension dialogs, and queued-message recovery p
 Recent edits can be lost before storage completes.
 A session change preserves newer text rather than silently assigning it to another session; verify the session and clear that kept text before sending again.
 
-See [Composer behavior and validation](COMPOSER_UX.md) for state priorities, history bounds, and validation limits.
+See [Composer behavior and validation](composer-ux.md) for state priorities, history bounds, and validation limits.
 
 ### Pi extension dialogs
 
@@ -597,7 +597,7 @@ A terminal process can receive the foreground bridge token; independent backgrou
 
 The controlled terminal and selected Pi runtime run in the workspace Extension Host.
 Remote SSH, WSL, and container windows use that host's bundled package or explicit external executable and filesystem.
-See [Bundled runtime validation](BUNDLED_RUNTIME_VALIDATION.md) for historical native results and unverified remote/platform handoff paths.
+See [Bundled runtime validation](bundled-runtime-validation.md) for historical native results and unverified remote/platform handoff paths.
 
 ### Extension-author compatibility
 
@@ -805,7 +805,7 @@ Common edits require a trusted file-backed workspace, bounded regular canonical 
 Both existing `settings.json` and `mcp.json` files have an explicit advanced native editor action with a warning.
 It uses normal VS Code Save and backups, not the bounded control workflow.
 For an absent file, save an override through the common controls first.
-See [Native configuration contract](NATIVE_CONFIGURATION.md) for persistence, CLI trust differences, safe-write limits and upstream API gaps.
+See [Native configuration contract](native-configuration.md) for persistence, CLI trust differences, safe-write limits and upstream API gaps.
 Native MCP tools can already be inherited from Pi; this management surface does not replace Pi's MCP client or add a permission policy.
 
 ## Security and limits
@@ -852,8 +852,8 @@ Key operational limits:
   Pending and recovered attachment snapshots stay in memory only, up to 30 MiB.
 - Debug capture supports paused `node` and `pwa-node` js-debug sessions only; it does not evaluate expressions or mutate debugger state.
 
-Read [Security and Privacy](SECURITY.md) for trust boundaries and safeguards.
-[Workflow Validation](WORKFLOW_VALIDATION.md) records historical validation evidence and deferred checks; it is not the source for current commands.
+Read [Security and Privacy](security.md) for trust boundaries and safeguards.
+[Workflow Validation](workflow-validation.md) records historical validation evidence and deferred checks; it is not the source for current commands.
 
 ## Extension bridge
 

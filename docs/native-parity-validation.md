@@ -173,7 +173,7 @@ The existing dependency advisories below are unchanged.
 ## Pi core naming alignment
 
 Names were compared with installed Pi 1.3.0 public SDK/RPC/auth declarations and documentation.
-[Pi terminology](PI_TERMINOLOGY.md) records the mapping and the extension-only boundaries.
+[Pi terminology](pi-terminology.md) records the mapping and the extension-only boundaries.
 
 A literal inventory check confirms that protected command IDs, configuration, markers, protocol values and scopes are unchanged across 27 changed code files.
 The manifest and permission/read-only policy files are unchanged.

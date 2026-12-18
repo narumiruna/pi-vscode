@@ -12,7 +12,7 @@ External Pi behavior and ordinary terminals are unchanged.
 Ordinary launches reuse user configuration, credentials, provider environment, resources and sessions without migration or a separate store.
 Missing or invalid assets fail without PATH fallback, replacement sessions or automatic replay.
 Trust, permissions, read-only policy, Preview/Apply, stale-content checks, credential separation and process ownership remain required.
-See [Runtime selection and recovery](USER_GUIDE.md#runtime-selection-and-recovery) and [Security](SECURITY.md#runtime-selection-and-update-ownership).
+See [Runtime selection and recovery](user-guide.md#runtime-selection-and-recovery) and [Security](security.md#runtime-selection-and-update-ownership).
 
 The evidence below separates pre-change discovery from final implementation checks.
 Pending results are not passing evidence.

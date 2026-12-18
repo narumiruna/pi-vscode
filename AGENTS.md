@@ -19,9 +19,9 @@
 
 ## Documentation
 
-- Read `README.md` for development commands and `docs/SECURITY.md` before changing process, trust, context, or edit workflows.
-- Update `README.md` and `docs/FEATURE_MATRIX.md` when user-visible capabilities change.
-- Treat `docs/WORKFLOW_VALIDATION.md` as historical evidence, not the source for current commands or test counts.
+- Read `README.md` for development commands and `docs/security.md` before changing process, trust, context, or edit workflows.
+- Update `README.md` and `docs/feature-matrix.md` when user-visible capabilities change.
+- Treat `docs/workflow-validation.md` as historical evidence, not the source for current commands or test counts.
 - When consulting official VS Code guidance, update `.pi/skills/developing-vscode-extensions/` with verified, relevant information that the skill lacks or describes incorrectly.
   - Update the relevant reference file and include official source links and applicable version limits.
   - Keep project-specific design decisions and task history out of the skill, and distinguish official guidance from project-specific exceptions.
@@ -48,7 +48,7 @@
 
 ## Security
 
-- Preserve the trust, permission, read-only, Preview/Apply, and stale-content checks documented in `docs/SECURITY.md` when changing affected workflows.
+- Preserve the trust, permission, read-only, Preview/Apply, and stale-content checks documented in `docs/security.md` when changing affected workflows.
 - Keep prompts and context on Pi stdin rather than process arguments, and keep bridge access authenticated and restricted to loopback.
 - Keep renderer assets bundled locally and preserve the webview CSP and content sanitization boundaries.
 

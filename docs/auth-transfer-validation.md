@@ -1,8 +1,8 @@
 # Provider authentication and session transfer validation
 
 This record describes the feature worktree at handoff.
-Completed integrated checks are recorded as historical evidence in [Native parity validation](NATIVE_PARITY_VALIDATION.md).
-For current guidance, see [requirements](../README.md#requirements), [development commands](DEVELOPMENT.md), and [security limits](SECURITY.md).
+Completed integrated checks are recorded as historical evidence in [Native parity validation](native-parity-validation.md).
+For current guidance, see [requirements](../README.md#requirements), [development commands](development.md), and [security limits](security.md).
 Counts and pending items below are historical, not current integration status.
 
 ## Contract

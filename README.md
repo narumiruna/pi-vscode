@@ -40,11 +40,11 @@ Extension releases update bundled Pi, not your external installation.
 
 To use bundled Pi after an upgrade, check for `pi.executablePath` overrides, including a saved `pi` command.
 Reset removes only the selected scope's override.
-See [Runtime selection and recovery](docs/USER_GUIDE.md#runtime-selection-and-recovery) and [Windows process launches](docs/USER_GUIDE.md#windows-process-launches).
+See [Runtime selection and recovery](docs/user-guide.md#runtime-selection-and-recovery) and [Windows process launches](docs/user-guide.md#windows-process-launches).
 
 No external Pi version range has been verified for chat or focused edits.
-If your version does not support the [authentication helper](docs/USER_GUIDE.md#provider-authentication), use Pi's own authentication flow.
-For resource reload and session-tree controls, see the [Pi 1.10.0 checks, earlier runtime evidence, and platform limits](docs/BUNDLED_RUNTIME_VALIDATION.md).
+If your version does not support the [authentication helper](docs/user-guide.md#provider-authentication), use Pi's own authentication flow.
+For resource reload and session-tree controls, see the [Pi 1.10.0 checks, earlier runtime evidence, and platform limits](docs/bundled-runtime-validation.md).
 
 ## Install
 
@@ -61,7 +61,7 @@ code --install-extension narumi.narumi-pi
 ```
 
 Marketplace installation does not require `curl` or a POSIX shell.
-For manual VSIX installation or the optional release script, see [installation alternatives](docs/USER_GUIDE.md#installation-alternatives).
+For manual VSIX installation or the optional release script, see [installation alternatives](docs/user-guide.md#installation-alternatives).
 
 ## Get started
 
@@ -72,7 +72,7 @@ For manual VSIX installation or the optional release script, see [installation a
 3. Choose a model and thinking level, enter your request, and send it.
 
 To review changes before applying them, [request a focused edit](#review-a-focused-edit).
-For shortcuts, see [slash commands](docs/USER_GUIDE.md#focused-workflows), [editor actions](docs/USER_GUIDE.md#editor-actions), and [session switching](docs/USER_GUIDE.md#switch-sessions).
+For shortcuts, see [slash commands](docs/user-guide.md#focused-workflows), [editor actions](docs/user-guide.md#editor-actions), and [session switching](docs/user-guide.md#switch-sessions).
 
 ### Concurrent Sidebar sessions
 
@@ -80,9 +80,9 @@ Use **Pi: Switch Session** to work in another conversation while a request runs.
 Editor actions, review, repair, and terminal handoff still target the **Primary** Sidebar session, not the selected conversation.
 If Pi blocks a draft after replacing the session, verify the session and clear the retained text before sending.
 
-See the [status icon legend](docs/USER_GUIDE.md#concurrent-sidebar-sessions) or use a screen reader to hear a session's status.
+See the [status icon legend](docs/user-guide.md#concurrent-sidebar-sessions) or use a screen reader to hear a session's status.
 **Completed** means the request finished, not that the answer or file changes are correct.
-[Sidebar validation](docs/FEATURE_MATRIX.md#concurrent-sidebar-sessions) records passing offline unit, browser, and VS Code 1.146.0 native checks, with platform, remote, and screen-reader limits.
+[Sidebar validation](docs/feature-matrix.md#concurrent-sidebar-sessions) records passing offline unit, browser, and VS Code 1.146.0 native checks, with platform, remote, and screen-reader limits.
 
 ### Concurrent editor sessions
 
@@ -93,9 +93,9 @@ Concurrent changes can prevent checkpoint restoration.
 
 If Pi cannot verify cleanup, inspect and stop remaining processes before reloading the window.
 After closing a panel and verifying cleanup, resume its saved session through the Sidebar.
-See [concurrent editor sessions](docs/USER_GUIDE.md#concurrent-editor-sessions) for ownership and recovery limits.
+See [concurrent editor sessions](docs/user-guide.md#concurrent-editor-sessions) for ownership and recovery limits.
 
-[Earlier editor-session checks](docs/FEATURE_MATRIX.md#earlier-editor-session-validation) included offline host and Chromium tests.
+[Earlier editor-session checks](docs/feature-matrix.md#earlier-editor-session-validation) included offline host and Chromium tests.
 A focused VS Code 1.146.0 test on macOS stopped one session while another continued.
 Those checks did not cover concurrent Sidebar sessions or the shared session limit.
 Other platforms, remote hosts, reload, and live providers require separate checks.
@@ -113,16 +113,16 @@ Other platforms, remote hosts, reload, and live providers require separate check
 | Import isolated-agent results | **Review Results → Apply Selected** on an inactive worktree agent. |
 | Recover files without rewinding Git | **More… → Request Checkpoints** (memory only). |
 
-See [workflow instructions and limits](docs/USER_GUIDE.md#focused-workflows) and the [feature matrix](docs/FEATURE_MATRIX.md).
+See [workflow instructions and limits](docs/user-guide.md#focused-workflows) and the [feature matrix](docs/feature-matrix.md).
 
-[Temporary passage annotations](docs/USER_GUIDE.md#temporary-passage-annotations) do not change source files.
+[Temporary passage annotations](docs/user-guide.md#temporary-passage-annotations) do not change source files.
 VS Code may open the Comments panel and change the editor layout or scroll position.
 
 ## Settings
 
-1. Use **Pi: Extension Settings** for [VS Code settings](docs/USER_GUIDE.md#settings).
+1. Use **Pi: Extension Settings** for [VS Code settings](docs/user-guide.md#settings).
    Enable `pi.approveProjectResources` only for project-local Pi resources you trust.
-2. Use **Pi: Pi Configuration** for [native Pi settings and MCP servers](docs/USER_GUIDE.md#native-pi-settings-and-mcp).
+2. Use **Pi: Pi Configuration** for [native Pi settings and MCP servers](docs/user-guide.md#native-pi-settings-and-mcp).
    In a multi-root workspace, **Project Pi** refers to the first workspace folder.
 
 **Save** changes Pi files, not running sessions.
@@ -140,7 +140,7 @@ The selected provider receives prompts and approved context under its own data p
 Inspect attachments before sending.
 Sensitive-filename warnings are best-effort.
 
-[JSONL export](docs/USER_GUIDE.md#session-transfer-and-sharing) saves only the active branch.
+[JSONL export](docs/user-guide.md#session-transfer-and-sharing) saves only the active branch.
 Do not rely on it to back up the entire session tree.
 
 **Stop** or process exit does not prove that every detached process stopped.
@@ -153,21 +153,21 @@ Review them before sharing.
 
 Decoding and parsing large history responses can increase memory use and pause the Extension Host.
 
-Read [Security and Privacy](docs/SECURITY.md) for trust and logging boundaries, and [operational limits](docs/USER_GUIDE.md#security-and-limits) for attachment, review, repair, and history bounds.
+Read [Security and Privacy](docs/security.md) for trust and logging boundaries, and [operational limits](docs/user-guide.md#security-and-limits) for attachment, review, repair, and history bounds.
 
 ## Upgrade from the old extension ID
 
 Do not keep both extension IDs installed.
 Stop old work and preserve sessions and worktree results before removing the old extension.
-Follow the [complete migration instructions](docs/USER_GUIDE.md#upgrade-from-the-old-extension-id), including settings and bridge identifier changes.
+Follow the [complete migration instructions](docs/user-guide.md#upgrade-from-the-old-extension-id), including settings and bridge identifier changes.
 Persistent Pi session files remain separate from VS Code extension state.
 
 ## Documentation
 
-1. [User guide](docs/USER_GUIDE.md): conversation controls, session transfer, authentication, rendering, and operational limits.
-2. [Extension bridge](docs/USER_GUIDE.md#extension-bridge): editor tools in sidebar sessions, concurrent editor sessions, and sidebar terminal handoffs.
-3. [Pi terminology](docs/PI_TERMINOLOGY.md): Pi core and extension naming boundaries.
-4. [Development and release](docs/DEVELOPMENT.md): builds, tests, screenshot capture, validation limits, and publishing.
+1. [User guide](docs/user-guide.md): conversation controls, session transfer, authentication, rendering, and operational limits.
+2. [Extension bridge](docs/user-guide.md#extension-bridge): editor tools in sidebar sessions, concurrent editor sessions, and sidebar terminal handoffs.
+3. [Pi terminology](docs/pi-terminology.md): Pi core and extension naming boundaries.
+4. [Development and release](docs/development.md): builds, tests, screenshot capture, validation limits, and publishing.
    You can run the offline tests without installing or publishing the extension.
 5. [Issues](https://github.com/narumiruna/pi-vscode/issues): report defects and request changes.
 

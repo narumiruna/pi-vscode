@@ -1,8 +1,8 @@
 # Foreground Control Validation
 
 This record describes the feature worktree at handoff.
-Completed integrated checks are recorded as historical evidence in [Native parity validation](NATIVE_PARITY_VALIDATION.md).
-For current guidance, see [requirements](../README.md#requirements), [development commands](DEVELOPMENT.md), and [security limits](SECURITY.md).
+Completed integrated checks are recorded as historical evidence in [Native parity validation](native-parity-validation.md).
+For current guidance, see [requirements](../README.md#requirements), [development commands](development.md), and [security limits](security.md).
 Counts and pending items below are historical, not current integration status.
 
 ## Checked contract
@@ -76,6 +76,6 @@ Terminal cleanup uncertainty remains an explicit inspection/ownership decision, 
   Unit reconstruction tests verify that Return confirmation is required and corrupt metadata does not resume an unknown session.
 - Host methods at the original handoff: `initializeControlOwnership`, `withWorkspaceOperation`, `withForegroundOperation`, `reloadResources`, `restartResources`, `getSessionTree`, `chooseSessionBranch`, `branchSession`, `openInTerminal`, and `returnFromTerminal`.
   The internal restart method is now `restartSessionProcess`; the `pi.restartResources` command ID is unchanged.
-  See [Pi terminology](PI_TERMINOLOGY.md).
+  See [Pi terminology](pi-terminology.md).
 - No plan files were changed or deleted.
   Required integrated checks remain open until their separate evidence exists.

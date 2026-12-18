@@ -6,7 +6,7 @@ Vendor-owned hosted services cannot be reproduced by a local extension, so those
 The minimum supported VS Code version is 1.146.0.
 Validation results for older versions are historical evidence, not the current compatibility contract.
 
-[Pi terminology](PI_TERMINOLOGY.md) maps core API names to extension-only views and adapters.
+[Pi terminology](pi-terminology.md) maps core API names to extension-only views and adapters.
 Public command IDs, settings, stored keys and protocol fields remain stable.
 
 The fixed primary status contract is current behavior; validation results elsewhere in this matrix predate that relocation unless explicitly stated.
@@ -39,7 +39,7 @@ Persistent Pi session files and exact legacy global bridge cleanup paths are unc
 | Quick session switching | Switch Session, View all and Previous/Next select live or saved sessions during ordinary work | [Current routing and validation](#concurrent-sidebar-sessions). |
 | Concurrent Sidebar requests | Run ordinary requests in separate conversations without stopping either one | [Behavior and current validation](#concurrent-sidebar-sessions). |
 | New/resumed Sidebar conversation during work | Use New Session, Resume Session or the Sessions composer without replacing the running conversation | [Admission and mutation boundaries](#concurrent-sidebar-sessions). |
-| Sessions activity | Status icons distinguish activity from cleanup and delivery warnings | [Activity semantics](#concurrent-sidebar-sessions) and [icon legend](USER_GUIDE.md#concurrent-sidebar-sessions). |
+| Sessions activity | Status icons distinguish activity from cleanup and delivery warnings | [Activity semantics](#concurrent-sidebar-sessions) and [icon legend](user-guide.md#concurrent-sidebar-sessions). |
 | Unread Sidebar results | Follow the latest output to mark a result as read; selecting the conversation is not enough | [Unread semantics](#concurrent-sidebar-sessions). |
 | Concurrent interactive editor sessions | Pi: New Concurrent Session and the Pi view-title **+** open editor panels that share capacity with the Sidebar | [Concurrency contract and earlier validation](#concurrent-interactive-editor-sessions). |
 | Sidebar slash commands | Local session, model, thinking and settings shortcuts before connection; explicit command and skill discovery | [Slash command behavior and checks](#sidebar-slash-commands). |
@@ -121,7 +121,7 @@ Helpers keep disposable directories and their environment allowlist.
 User-installed extensions must support Pi 1.10.0 for bundled launches; broader external runtime compatibility is not verified.
 Isolated helpers and direct-shell discovery accept exactly Pi 1.3.0, 1.5.2, or 1.10.0, not version ranges.
 Canonical resource metadata, safety, approval, and isolation checks remain unchanged.
-See [Pi 1.10.0 regression checks](BUNDLED_RUNTIME_VALIDATION.md#pi-1100-regression-checks) for the current SDK and extracted-runtime evidence.
+See [Pi 1.10.0 regression checks](bundled-runtime-validation.md#pi-1100-regression-checks) for the current SDK and extracted-runtime evidence.
 Earlier Pi 1.3.0 and VS Code 1.140.0 / 1.143.0 validation below is historical and does not establish reruns for these updated dependencies.
 Settings opening does not start or validate Pi, and launch failures have no PATH fallback or operation replay.
 Trust, tool permissions, Preview/Apply, and ownership rules remain unchanged.
@@ -135,14 +135,14 @@ Offline regression tests cover automatic bundled and external recovery, Sidebar 
 
 The universal package excludes the unused GPL Doom example.
 Including native assets for Linux, Windows and macOS arm64/x64 does not prove that all targets work.
-See [Bundled runtime validation](BUNDLED_RUNTIME_VALIDATION.md) for discovery evidence, final-gate status, license disposition, and retained platform/remote/provider handoff.
+See [Bundled runtime validation](bundled-runtime-validation.md) for discovery evidence, final-gate status, license disposition, and retained platform/remote/provider handoff.
 
 ### Open a worktree in a new window
 
 **Pi: New Worktree in New Window** uses VS Code’s built-in Git extension to create a named branch from the selected repository’s HEAD and open its worktree in a new window.
 The command needs a trusted, local desktop workspace and a repository discovered by Source Control.
 It does not move sessions or uncommitted changes and does not remove the worktree on close.
-See [the worktree instructions](USER_GUIDE.md#open-a-worktree-in-a-new-window) for recovery and shared-folder limits.
+See [the worktree instructions](user-guide.md#open-a-worktree-in-a-new-window) for recovery and shared-folder limits.
 
 ### Concurrent Sidebar sessions
 
@@ -207,7 +207,7 @@ The single-document Sidebar browser fixture verified eight entry bindings, six a
 | VS Code 1.146.0 native Extension Host, Restricted Mode, and full UI | Passed with deterministic RPC fixtures and a private virtual input seat. |
 | Current stable native Extension Host, Restricted Mode, and full UI | Passed; stable was independently resolved to 1.146.0, commit `69047191fc427f2f92828279aae1d90d8eeda7ab`. Offline launchers used that verified cached artifact. |
 
-[Development scenarios](DEVELOPMENT.md#sidebar-concurrency-validation) cover the four requested capabilities and Primary-only limits.
+[Development scenarios](development.md#sidebar-concurrency-validation) cover the four requested capabilities and Primary-only limits.
 Earlier editor-session evidence below is historical and does not validate the new shared pool or concurrent Sidebar routing.
 Full native UI runs verify A-running → saved B cold startup → fresh C → retained A, separate drafts, hidden B unread results, inactive B native input replies, and B-only Stop while A completes.
 Retained selection issues zero RPC `switch_session` calls.
@@ -285,7 +285,7 @@ Status stays above the input in Sessions and conversations, outside the scrollin
 Idle reserves one line; longer messages and controls can wrap.
 
 The priority is problems > submission blockers > progress > non-Ready results > quiet idle.
-Fixed-status unit/browser checks and full Linux native UI suites passed on VS Code 1.106.0 / 1.142.0; see [Composer behavior and validation](COMPOSER_UX.md) for geometry, reading-position and coverage limits.
+Fixed-status unit/browser checks and full Linux native UI suites passed on VS Code 1.106.0 / 1.142.0; see [Composer behavior and validation](composer-ux.md) for geometry, reading-position and coverage limits.
 
 ### Visible submission blockers
 
@@ -349,7 +349,7 @@ An oversized history response produces a Sidebar notice and an Output entry with
 History failures preserve existing session references and files, without automatic new-session fallback or request replay.
 Bridge frames remain limited to 1 MiB and one-shot Pi output to 5 MiB.
 Omitted long-message text is labelled, not retrievable here.
-See [Composer behavior and validation](COMPOSER_UX.md).
+See [Composer behavior and validation](composer-ux.md).
 
 ### Sidebar slash commands
 
@@ -388,7 +388,7 @@ Explanations also appear as literal text in the Comments panel.
 Earlier controller/tool regression tests and Linux x64 native Extension Host, production `annotations` and separate `annotation-prototype` fixtures passed on VS Code 1.140.0 / 1.143.0 with initially expanded threads.
 Before the native Settings routing change, the updated production fixture also passed on both versions for default-collapsed display, click-to-open, custom Pi Settings selection/reset and retained state.
 Unit tests and standalone Settings/rich-content browser checks passed for that earlier annotation change; they do not verify the new native Settings route.
-See [Native annotation thread feasibility](ANNOTATION_THREAD_FEASIBILITY.md) for commands, coverage and historical failures.
+See [Native annotation thread feasibility](annotation-thread-feasibility.md) for commands, coverage and historical failures.
 Remote, Windows/macOS, accessibility and live-provider checks remain unverified.
 
 ### Native Pi extension dialogs
@@ -419,8 +419,8 @@ Navigation alone is not durable across restart; no filesystem/Git restore or aut
 Handoff stops the Sidebar writer.
 To return ownership, confirm that Pi and its tools have stopped.
 Custom TUI components, renderers and themes remain terminal-only.
-Unit/browser and isolated Pi reference evidence in [Pi control validation](PI_CONTROL_VALIDATION.md); minimum/current Linux native, alias and packaged ownership checks pass; real interactive TUI, other-platform and remote behavior remain unverified.
-See [Native parity validation](NATIVE_PARITY_VALIDATION.md).
+Unit/browser and isolated Pi reference evidence in [Pi control validation](pi-control-validation.md); minimum/current Linux native, alias and packaged ownership checks pass; real interactive TUI, other-platform and remote behavior remain unverified.
+See [Native parity validation](native-parity-validation.md).
 
 ### Windows Pi process launches
 
@@ -453,7 +453,7 @@ No automatic rebase.
 ### Composer file completion
 
 Offline coverage includes parser, protocol, host and browser checks.
-Native UI fixtures cover dirty snapshots, inspection, failed capture, path insertion and explicit single Send; minimum/current Linux native, workspace-alias and packaged fixtures pass; see [Native parity validation](NATIVE_PARITY_VALIDATION.md).
+Native UI fixtures cover dirty snapshots, inspection, failed capture, path insertion and explicit single Send; minimum/current Linux native, workspace-alias and packaged fixtures pass; see [Native parity validation](native-parity-validation.md).
 Search applies configured VS Code exclusions and skips common generated directories.
 It does not use `.gitignore`.
 Up to 30 results are shown from at most 2,000 paths.
@@ -487,7 +487,7 @@ Read-only proposal enforcement remains active.
 `!!` excludes model context, not Pi history or exports.
 Attachments and queues are rejected; shell effects are non-restorable.
 Lost abort/final evidence disconnects without replay.
-Earlier unit/browser/native and packaged results in [Native parity validation](NATIVE_PARITY_VALIDATION.md) are historical; they do not validate this permission change.
+Earlier unit/browser/native and packaged results in [Native parity validation](native-parity-validation.md) are historical; they do not validate this permission change.
 Interactive TUI, remote and other-platform checks remain unverified.
 
 ### In-flight instructions
@@ -557,13 +557,13 @@ Merged configuration usability and overflow-menu validation passed on Linux: 102
 Focused native Settings UI checks passed on VS Code 1.140.0 and stable 1.143.0 for all 11 native controls and all eight Pi file controls at both scopes.
 The settings browser matrix passed 36 row-menu states and 18 Advanced menu layouts in three themes, including restart feedback recovery, scoped removal, local discard, and stale-draft recovery.
 These checks were rerun after merging `origin/main` (`37758e4`), including the adjacent ordered menu entries, renamed cross-link, keyboard opening/Escape, and no additional process or model request after the fixture sidebar startup.
-See [Current validation](NATIVE_CONFIGURATION.md#current-validation) for commands and local captures, and [External handoff](NATIVE_CONFIGURATION.md#external-handoff) for unverified usability, platform, remote, and screen-reader checks.
+See [Current validation](native-configuration.md#current-validation) for commands and local captures, and [External handoff](native-configuration.md#external-handoff) for unverified usability, platform, remote, and screen-reader checks.
 
 ### Pi extension status and text widgets
 
 Coverage includes input limits, rapid updates, client and panel changes, and 224 browser layout and keyboard fixtures.
 The cleanup passed Linux native checks on VS Code 1.106.0 / 1.142.0.
-Earlier workspace-alias and packaged-install evidence predates this relocation; see [Native parity validation](NATIVE_PARITY_VALIDATION.md).
+Earlier workspace-alias and packaged-install evidence predates this relocation; see [Native parity validation](native-parity-validation.md).
 Public Pi 1.3.0 RPC reference; no snapshot endpoint, terminal component factories, ANSI styling or verified extension identity.
 Unsupported runtimes show no extension area.
 
@@ -572,7 +572,7 @@ Unsupported runtimes show no extension area.
 Fixtures cover streaming updates, lifecycle, limits, exclusion from persisted transcripts, keyboard controls, themes, focus and scrolling.
 Public Pi 1.3.0 shapes are the reference, not a new minimum.
 Missing thinking is not an error; hidden reasoning and opaque signatures are not displayed.
-Minimum/current Linux native, workspace-alias and packaged fixtures pass, including history recovery after reload; see [Native parity validation](NATIVE_PARITY_VALIDATION.md).
+Minimum/current Linux native, workspace-alias and packaged fixtures pass, including history recovery after reload; see [Native parity validation](native-parity-validation.md).
 
 ### Rich panel responses
 
@@ -649,7 +649,7 @@ Diagnostics omit credentials, environment, headers and commands.
 CLI checks need execution and network approval and can use different saved trust.
 `/mcp` ownership is checked before terminal guidance.
 Actual Pi local stdio fixtures verify direct/deferred/codemode/hidden/per-tool exposure, resources, replacement/disabled ownership, errors and read-only denial.
-Full in-panel OAuth/live state remains unsupported; see [Native configuration contract](NATIVE_CONFIGURATION.md) and [Native parity validation](NATIVE_PARITY_VALIDATION.md).
+Full in-panel OAuth/live state remains unsupported; see [Native configuration contract](native-configuration.md) and [Native parity validation](native-parity-validation.md).
 
 ### Native MCP and external tools
 

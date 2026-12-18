@@ -609,4 +609,4 @@ The user's acceptance decision for those earlier plans deferred remaining manual
 Automated native Quick Pick/diff/Undo, Restricted Mode and SSH API checks are already recorded above for specific workflows and environments.
 That evidence does not complete every earlier workflow or establish coverage for untested platforms, remote layouts or live providers.
 Remaining checks include full keyboard navigation, actual theme contrast, untested native and SSH/container workflow paths, installed Pi versions/live model providers, and paused Node.js debugger interaction.
-Current limitations and workflow bounds are documented in the [README](../README.md#security-and-limits) and [Security guide](SECURITY.md).
+Current limitations and workflow bounds are documented in the [README](../README.md#security-and-limits) and [Security guide](security.md).

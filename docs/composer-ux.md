@@ -48,7 +48,7 @@ Concurrent sessions do not isolate workspace files.
 Do not rely on reload to restore auxiliary conversations, activity, unread state, or queues.
 Optional text recovery has separate consent and shared limits.
 
-Offline unit, browser, and VS Code 1.146.0 native checks passed; see [current validation and limits](FEATURE_MATRIX.md#concurrent-sidebar-sessions) and [manual/native scenarios](DEVELOPMENT.md#sidebar-concurrency-validation).
+Offline unit, browser, and VS Code 1.146.0 native checks passed; see [current validation and limits](feature-matrix.md#concurrent-sidebar-sessions) and [manual/native scenarios](development.md#sidebar-concurrency-validation).
 Dated evidence below is historical and does not validate the new concurrent Sidebar routes.
 
 ## Primary status
@@ -310,7 +310,7 @@ node scripts/test-screen-reader.mjs /path/to/orca-prefix stable
 The server and browser use disposable homes/profiles, with provider traffic blocked.
 The supplied VS Code Server license terms are accepted explicitly by the runner.
 
-The screen-reader runner needs the Linux x64 dependencies listed in [Real screen-reader check](DEVELOPMENT.md#real-screen-reader-check).
+The screen-reader runner needs the Linux x64 dependencies listed in [Real screen-reader check](development.md#real-screen-reader-check).
 Validation used extracted Orca/GTK/AT-SPI bindings under a temporary prefix; no system installation was changed.
 
 Speech Dispatcher was unavailable.

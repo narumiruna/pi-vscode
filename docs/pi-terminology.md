@@ -23,7 +23,7 @@ This does not add an SDK dependency to the Extension Host or change the supporte
 The host's checks do not add execution approval or provide a sandbox.
 Pi and installed extensions own tool and shell permissions.
 Without a permission policy, execution can proceed with no confirmation.
-See [Direct Shell](SECURITY.md#direct-shell) for the full contract.
+See [Direct Shell](security.md#direct-shell) for the full contract.
 
 ### Presentation and metadata
 

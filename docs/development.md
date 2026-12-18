@@ -1,7 +1,7 @@
 # Development and release
 
 Run commands from the repository root.
-See the [user guide](USER_GUIDE.md) for installation alternatives and the [overview](../README.md) for normal Marketplace installation.
+See the [user guide](user-guide.md) for installation alternatives and the [overview](../README.md) for normal Marketplace installation.
 
 ## Install from source
 
@@ -22,7 +22,7 @@ Bundled Pi needs no global Pi or Node.js command at runtime.
 
 Run **Developer: Reload Window** after installation.
 Use **More… → Open in Terminal** for an automatically bridged Pi session.
-For an ordinary integrated terminal, see [Extension bridge](USER_GUIDE.md#extension-bridge).
+For an ordinary integrated terminal, see [Extension bridge](user-guide.md#extension-bridge).
 
 ## Development
 
@@ -83,7 +83,7 @@ On WSL, the test launchers pass `--ozone-platform=wayland`.
 Check WSL before any other Chromium or VS Code launch and use that argument when applicable.
 
 For the fixed status relocation, unit and browser checks passed, as did full Linux native UI suites on VS Code 1.106.0 and 1.142.0.
-Real screen-reader, remote, and Windows/macOS UI checks were not rerun for this relocation; see [Composer behavior and validation](COMPOSER_UX.md) for evidence and coverage limits.
+Real screen-reader, remote, and Windows/macOS UI checks were not rerun for this relocation; see [Composer behavior and validation](composer-ux.md) for evidence and coverage limits.
 
 ### Isolated Pi public-SDK check
 
@@ -93,7 +93,7 @@ It requires no authentication, model calls, or uploads.
 
 ### Bundled runtime validation
 
-See [Pi 1.10.0 regression checks](BUNDLED_RUNTIME_VALIDATION.md#pi-1100-regression-checks) for current evidence and validation limits.
+See [Pi 1.10.0 regression checks](bundled-runtime-validation.md#pi-1100-regression-checks) for current evidence and validation limits.
 Earlier Pi 1.3.0 and 1.5.2 results are historical.
 No live-provider or remote compatibility is verified by this update.
 
@@ -130,7 +130,7 @@ Stop on any Keychain or credential-store prompt; do not accept a reset or repair
 Native results must identify actual VS Code, Electron, Node.js, OS and architecture versions.
 Report these results separately from extracted-archive smoke, browser fixtures, remote hosts, and live-provider checks.
 
-[Bundled runtime validation](BUNDLED_RUNTIME_VALIDATION.md) retains discovery, exact local evidence, pending release gates, and the external handoff.
+[Bundled runtime validation](bundled-runtime-validation.md) retains discovery, exact local evidence, pending release gates, and the external handoff.
 Unresolved distribution/runtime requirements must be resolved before release, not silently waived.
 No model request, login, live MCP service, installation into an existing profile, or publication is authorized by the offline checks.
 
@@ -202,7 +202,7 @@ Use the verification table below to distinguish automated coverage from the rema
 #### Current verification
 
 Validation on 2026-11-17 used network-disabled `bwrap` copies, isolated stores/profiles, Node.js 26.8.2, and a private Wayland compositor with a virtual input seat.
-See [the feature matrix](FEATURE_MATRIX.md#concurrent-sidebar-sessions) for exact scenario evidence and retained external handoff.
+See [the feature matrix](feature-matrix.md#concurrent-sidebar-sessions) for exact scenario evidence and retained external handoff.
 Native fixtures wait for completed file-watcher reloads and current picker transitions, without replaying writes or weakening production guards.
 In this run, the concurrency fixture followed the exact prompt and history checks to avoid changing their inputs.
 
@@ -286,7 +286,7 @@ A prototype result does not validate production authorization or lifecycle handl
 The initial-state production fixture passed on Linux x64 with VS Code 1.140.0 and 1.143.0.
 Earlier separate prototype results cover initially expanded threads; that fixture was not rerun for this setting change.
 Source tabs, selections, buffers, files and editor focus remain checked; explicit tab/selection/focus/reveal/scroll operations and settings overrides remain prohibited.
-Use [Native annotation thread validation](ANNOTATION_THREAD_FEASIBILITY.md) for commands, historical failures and remaining platform/accessibility checks.
+Use [Native annotation thread validation](annotation-thread-feasibility.md) for commands, historical failures and remaining platform/accessibility checks.
 Report browser, native, remote, platform and live-provider results separately.
 
 Append `selection` to `test:native-ui` to check **Ask About Selection** before the sidebar has opened.
@@ -410,7 +410,7 @@ node scripts/test-shell-contract.mjs /path/to/pi-coding-agent/dist/cli.js
 This check uses disposable HOME/config directories, offline mode, no MCP servers, no credentials, and no model calls.
 It is a separate explicit-installation reference check; the default runtime is the pinned bundled production dependency.
 
-The integrated Linux results, exact checked versions, packaging evidence, and unverified platform/provider limits are in [Native parity validation](NATIVE_PARITY_VALIDATION.md).
+The integrated Linux results, exact checked versions, packaging evidence, and unverified platform/provider limits are in [Native parity validation](native-parity-validation.md).
 These are historical records; earlier tool/shell approval results do not describe the current permission behavior.
 
 ### Local installation and debugging
@@ -436,7 +436,7 @@ These commands run local processes or change the installed extension; they are n
 5. Review and merge the Version PR to publish the release.
 
 Before upload or publication, verify the bundled runtime in the extracted release VSIX.
-Review [bundled runtime release gates](BUNDLED_RUNTIME_VALIDATION.md#release-gates-and-external-handoff), target coverage, dependency/license findings, archive size, and runtime update ownership before release.
+Review [bundled runtime release gates](bundled-runtime-validation.md#release-gates-and-external-handoff), target coverage, dependency/license findings, archive size, and runtime update ownership before release.
 The Marketplace job uses GitHub Actions OIDC, not `VSCE_PAT`.
 
 If Marketplace publication fails, the GitHub release remains available.

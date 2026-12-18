@@ -334,7 +334,7 @@
   - Show Pi-style pending steering/follow-up text and move each confirmed delivery into the transcript at Pi's user-message start, preserving duplicate order and attachment labels.
   - Add explicit bounded Node.js debug snapshots, variable selection/redaction, pause/frame invalidation and read-only questions; no evaluate or recursive requests.
   - Serialize foreground request/session operations, bind resumed sessions to their working directory, bound subprocess cleanup, and explicitly disable unapproved project resources.
-  - Compile against exactly VS Code 1.106 declarations rather than newer APIs. Record automated workflow evidence and explicitly deferred interactive/remote validation in `docs/WORKFLOW_VALIDATION.md`.
+  - Compile against exactly VS Code 1.106 declarations rather than newer APIs. Record automated workflow evidence and explicitly deferred interactive/remote validation in `docs/workflow-validation.md`.
   - Add a confirmed **Delete Session** button that moves the current persistent Pi session to Trash and starts a new session.
   - Bundle the Pi bridge in the VSIX and load it process-locally with authenticated request/event communication and `pi.events` interoperability.
   - Export a same-host VS Code API for broadcasting bounded events to connected Pi sessions.

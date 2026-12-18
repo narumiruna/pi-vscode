@@ -41,7 +41,7 @@ Ordinary bundled launches reuse the same Pi user store, provider environment, re
 Runtime selection adds no credential isolation, migration, or independent user store.
 Only isolated helpers retain disposable directories and the existing environment allowlist, with the selected runtime's required launch fields.
 User-installed Pi extensions remain trusted executable code and must be compatible with the selected version.
-See [Bundled runtime validation](BUNDLED_RUNTIME_VALIDATION.md) for evidence and unverified targets; asset presence does not establish cross-platform or remote execution support.
+See [Bundled runtime validation](bundled-runtime-validation.md) for evidence and unverified targets; asset presence does not establish cross-platform or remote execution support.
 
 ## Process Boundaries
 
@@ -134,7 +134,7 @@ Activity, unread state, auxiliary transcripts, and auxiliary restore references 
 Auxiliary sessions do not restore or replay queued work automatically.
 Opted-in composer text still uses the shared draft store.
 Hiding or disposing the webview alone does not stop retained runtimes; extension deactivation shuts down owned runtimes.
-Offline unit, browser, and VS Code 1.146.0 native checks passed; see [current evidence and unverified targets](FEATURE_MATRIX.md#concurrent-sidebar-sessions).
+Offline unit, browser, and VS Code 1.146.0 native checks passed; see [current evidence and unverified targets](feature-matrix.md#concurrent-sidebar-sessions).
 
 ## Concurrent Editor Sessions
 
@@ -169,7 +169,7 @@ The host rejects editor-session terminal handoff, ownership return, restart and 
 Only Primary can recover terminal ownership.
 Auxiliary sessions can retry after Primary clears the block.
 Trust, project-resource approval, read-only enforcement, Preview/Apply, stale-content checks, and exclusive workflow gates remain required.
-Earlier editor-session validation recorded passing offline host regressions and two-document Chromium checks; see [retained evidence](FEATURE_MATRIX.md#concurrent-interactive-editor-sessions).
+Earlier editor-session validation recorded passing offline host regressions and two-document Chromium checks; see [retained evidence](feature-matrix.md#concurrent-interactive-editor-sessions).
 That evidence predates shared Sidebar admission and does not establish its final verification.
 A focused macOS VS Code 1.146.0 native check verified two editor panels and independent Stop with a deterministic RPC fixture and disposable profile.
 It did not use a live provider or install the extension.
@@ -252,7 +252,7 @@ The read-only policy still throws while preview-only work is active.
 A `user_bash` handler returns `undefined` to continue; only a valid `{ operations }` or `{ result }` replaces execution.
 Tool-call `{ block }` objects are invalid here.
 The earlier Pi 1.3.0 reference check observed handler failures being reported and rethrown before local execution.
-The [extracted-runtime smoke check](BUNDLED_RUNTIME_VALIDATION.md#pi-1100-regression-checks) verifies that handler failure blocks shell dispatch without adding a message.
+The [extracted-runtime smoke check](bundled-runtime-validation.md#pi-1100-regression-checks) verifies that handler failure blocks shell dispatch without adding a message.
 
 The controlled TUI adds no pi-vscode confirmation for `user_bash`.
 Pi and installed extensions can still request their own dialogs or enforce their own permission policies.
@@ -590,7 +590,7 @@ Interactive MCP auth remains in the controlled Pi terminal and requires verified
 No command or credentials are injected into terminal input.
 Pi owns browser/remote redirects, tokens, logout and cancellation; returning from the terminal is not auth success evidence.
 Third-party command output is never treated as native connection state.
-See [Native configuration contract](NATIVE_CONFIGURATION.md) for upstream API gates and remaining acceptance items.
+See [Native configuration contract](native-configuration.md) for upstream API gates and remaining acceptance items.
 
 ## Operational Logging
 
