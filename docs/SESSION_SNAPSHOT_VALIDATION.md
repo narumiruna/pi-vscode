@@ -23,9 +23,6 @@ It does not add a general query endpoint, bridge mutation route, transcript resp
   It checked separately that the active leaf was present among those entries and observed no `agent_start`.
   See [authentication and transfer validation](AUTH_TRANSFER_VALIDATION.md) in the companion auth commit for the exact command and broader evidence.
 
-The response is capped at 16 KiB.
-Entry hashing covers all persisted session entries, including abandoned branches, not only the active branch.
-It permits 50,000 entries and 32 MiB of serialized bytes, using `JSON.stringify(entry)` plus LF independently for each entry.
 The host caller must hold its foreground operation before transfer or upload.
 It must revalidate source bytes, canonical paths, session/leaf identity and entry digest.
 Active-leaf verification is separate from the entry digest.

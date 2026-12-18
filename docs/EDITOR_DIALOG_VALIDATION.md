@@ -11,14 +11,12 @@ The native multiline editor is for non-secret text only.
 VS Code can retain untitled text in hot-exit backups.
 Per-use confirmation precedes document creation.
 Save is not Submit.
-Cleanup uses the stable tab-close API; choose Don't Save to discard dirty text.
-Cancelling that close leaves an inactive document.
+When you close the tab, choose **Don't Save** to discard dirty text.
+Cancelling the close leaves an inactive document.
 No backup-deletion guarantee is made.
 
 The implementation uses public RPC extension UI records from Pi 1.3.0 as its reference.
 It adds no Pi import, runtime dependency, protocol probe, or minimum-version change.
-A runtime that does not emit editor requests has no new interaction.
-Unsupported UI methods remain ignored.
 
 ## Local evidence
 
@@ -33,9 +31,6 @@ Checks run on Linux with Node.js 26.8.2 and the locked dependencies:
 | `git diff --check` | Passed. |
 
 Unit fixtures cover bounded prefill/results/requests, duplicate IDs, one response, failed writes, Stop cancellation, exact text, empty values, active-document guards, per-use privacy decline, overlapping permissions, timeout/open races, delayed timer callbacks, trust, disposal, origin replacement and disconnect.
-Select validation rejects malformed or oversized permission lists without showing a partial list.
-Untimed permission modals keep the complete message and fail closed.
-Timed confirmations default to Block and require full read-only review before explicit Allow.
 
 The native fixture proves LF and CRLF prefill/results, leading/trailing whitespace, tabs, empty submission, Unicode line/paragraph separators, full edited revision, keyboard Submit/Cancel, privacy decline, close/discard, local timeout, arbitrary-document action rejection, and process exit/reconnect.
 VS Code's unusual-line-terminators prompt is explicitly answered Ignore; text is not stripped.

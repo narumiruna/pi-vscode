@@ -11,8 +11,7 @@ The supported reference at handoff was Pi 1.3.0, loaded from the configured exec
 No installed SDK path is a runtime dependency.
 The VS Code baseline at handoff was 1.106, with a Node workspace Extension Host and trusted file-backed workspace requirements.
 
-The isolated helper handles built-in provider authentication and public SDK session import/export.
-GitHub sharing uses the independent public `gh gist create --public=false --filename pi-session.jsonl -` CLI contract.
+GitHub sharing requires the separate `gh` CLI.
 Radius sharing remains blocked: no public artifact-upload contract was established.
 A non-public gist is link-readable, not confidential storage.
 
@@ -36,8 +35,6 @@ A non-public gist is link-readable, not confidential storage.
     Its SHA-256 digest matches all parsed persisted entries, including abandoned branches.
     Active-leaf verification is separate from the entry digest.
     No `agent_start` occurred.
-  - Source entry hashing uses `JSON.stringify(entry)` followed by LF for each entry, with at most 50,000 entries and 32 MiB of serialized bytes.
-    The RPC response is at most 16 KiB and contains no entry bodies.
   - No real authentication, provider request, model call, upload, server, or external credential-store write was performed.
     A synthetic selected-store credential file remained unchanged during discovery.
 

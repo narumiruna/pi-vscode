@@ -480,7 +480,6 @@ A patch Changeset is included; no release action is performed.
 
 ## Panel rich content — 2026-10-16
 
-The panel uses one host Markdown parser, bundled KaTeX/highlighting, and browser-side Mermaid enrichment with DOMPurify.
 Original Markdown remains authoritative in RPC and storage.
 Source is retained for rejected, incomplete, unsupported, or failed diagrams and formulas.
 Supported syntax and finite limits are specified in README and Security.
@@ -552,15 +551,11 @@ The initial review recorded `spawn EINVAL` on base shim launches and successful 
 A later deterministic baseline harness also confirmed different parent/child PATH selections, duplicate mixed-case PATH entries after unset, and incorrect directory-qualified relative resolution.
 Fixtures never executed the installed Pi binary; owned processes and temporary baseline copies were removed.
 
-The repair uses one final normalized child environment and launch working directory for executable resolution and spawning.
 Windows launches use `shell: false`: native executables run directly, and complete standard npm Node shim templates resolve to a Node executable and script without evaluating batch text.
 Custom wrappers fail before execution.
 Prompts and context remain on stdin.
 
-Both clients share bounded process cleanup.
-The actual runtime is the owned child; POSIX retains process-group cleanup.
 Windows descendant containment is not claimed, even after root exit.
-Cleanup waits at most one second for graceful root exit and one further second for pipe closure after forced termination.
 RPC settlement occurs once after cleanup; restart guards and retained background warning subscriptions preserve cleanup uncertainty.
 README and Security retain the support contract.
 
@@ -614,5 +609,4 @@ The user's acceptance decision for those earlier plans deferred remaining manual
 Automated native Quick Pick/diff/Undo, Restricted Mode and SSH API checks are already recorded above for specific workflows and environments.
 That evidence does not complete every earlier workflow or establish coverage for untested platforms, remote layouts or live providers.
 Remaining checks include full keyboard navigation, actual theme contrast, untested native and SSH/container workflow paths, installed Pi versions/live model providers, and paused Node.js debugger interaction.
-Unsupported/uncertain queue commands disconnect without replay; unsupported adapters/resources and unverified task inactivity fail closed.
 Current limitations and workflow bounds are documented in the [README](../README.md#security-and-limits) and [Security guide](SECURITY.md).

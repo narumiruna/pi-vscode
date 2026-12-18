@@ -11,22 +11,14 @@ The reference is the installed Pi 1.3.0 public `docs/json.md`, `docs/message-typ
 This is reference evidence, not a new Pi minimum or runtime dependency.
 No Pi package is imported into the Extension Host.
 
-The implementation accepts indexed thinking start/delta/end events and authoritative assistant messages.
-It ignores malformed block updates and unknown fields.
-Missing thinking or signatures do not cause an error.
-Answer-only fixtures cover runtimes that expose no thinking.
 Redacted text and opaque signatures are not retained by the presentation adapter.
 
 Thinking remains separate from answer extraction, prompt construction, images, and edit proposals.
-The shared retained transcript budget is 100 messages and 250,000 text characters.
-Stream maps retain at most 128 text/thinking blocks; history retains at most 128 thinking blocks per message.
 Thinking is memory-only in the extension and is recovered from Pi history, not VS Code workspace storage.
 Existing cached messages remain valid.
 
-Assistant timestamps and occurrence numbers preserve disclosure identity through normal history replacement, including repeated timestamps.
-Missing timestamps use a temporary live ID; history replacement can reset that disclosure.
+Without timestamps, history replacement can reset a disclosure.
 Disclosure choices are not persisted.
-Content is plain text in native HTML disclosures, with the existing webview CSP unchanged.
 
 ## Executed checks
 
@@ -69,11 +61,6 @@ Remote hosts, Windows/macOS UI, assistive technology, live providers, and packag
 No plan completion or platform support claim is based on these pending checks.
 
 ## Integration notes
-
-`SidebarAssistantStream` owns one bounded assistant reconstruction.
-`sidebar.ts` handles only event ownership, message replacement, and synchronization generation checks.
-`sidebarState.ts` budgets thinking but excludes it from workspace persistence.
-`sidebarHtml.ts` adds disclosures through DOM APIs without changing the composer or thinking-level control.
 
 Preserve indexed `contentIndex` values when merging event fixtures.
 The existing queued-delivery host fixture and native tool fixture now include that public field.

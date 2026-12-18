@@ -20,35 +20,27 @@ This does not add an SDK dependency to the Extension Host or change the supporte
 
 ### Direct shell
 
-The host checks workspace trust, read-only policy, operation ownership and stale workspace/session/client state.
-These checks do not add execution approval and do not provide a sandbox.
+The host's checks do not add execution approval or provide a sandbox.
 Pi and installed extensions own tool and shell permissions.
 Without a permission policy, execution can proceed with no confirmation.
 See [Direct Shell](SECURITY.md#direct-shell) for the full contract.
 
 ### Presentation and metadata
 
-`BashResultView` is a sanitized, bounded presentation.
-It omits `fullOutputPath`; it is not the raw SDK type.
+`BashResultView` is not the raw SDK result.
+`IsolatedPiProviderAuthSummary` is not a provider instance or MCP `AuthProvider`.
 
-`IsolatedPiProviderAuthSummary` contains only IDs and available auth types.
-It is not a provider instance or MCP `AuthProvider`.
-
-Native controls use **Steering mode**, **Follow-up mode**, **Startup thinking level**, and **Scoped model patterns**.
-The thinking disclosure remains **Thinking**.
-Its blocks are projections of `ThinkingContent`, not hidden provider reasoning.
+**Thinking** blocks are projections of `ThinkingContent`, not hidden provider reasoning.
 
 ## Names that remain distinct
 
-- `PiRuntimeManager` and `PiRuntimeControl` own VS Code RPC processes, bridge access, policies, dialogs and ownership.
-  They are not SDK `ModelRuntime` or `AgentSessionRuntime` classes.
+- `PiRuntimeManager` and `PiRuntimeControl` are not SDK `ModelRuntime` or `AgentSessionRuntime` classes.
 - `PiRpcClient` is an extension-owned bounded transport.
   Its launch, permission and cleanup contracts differ from the exported SDK `RpcClient`.
 - **Direct shell**, **Sign In/Sign Out**, and **Global Pi/Project Pi** are also Pi terms.
   They do not need a blanket rename.
   Public settings APIs use global/project scope.
 - **Steer** and **Follow-up** are composer actions that use Pi’s steering and follow-up queues.
-  **Steer** has a button and a shortcut; **Follow-up** is keyboard-only.
 - Session tree, branch, fork and clone retain their separate meanings.
   A bounded UI tree is not the raw SDK `SessionTreeNode` type.
 - Checkpoints, Preview/Apply, ownership and view-state names remain extension concepts.
