@@ -1,53 +1,68 @@
-# Native Extension Dialog Validation
+# Native extension dialog validation
 
-This record describes the feature worktree at handoff.
-Completed integrated checks are recorded as historical evidence in [Native parity validation](native-parity-validation.md).
-For current guidance, see [requirements](../README.md#requirements), [development commands](development.md), and [security limits](security.md).
-Counts and pending items below are historical, not current integration status.
+At handoff, the focused native UI check had passed on VS Code 1.106.0, but the full integration checks were pending.
+Later integration results: [Native parity validation](native-parity-validation.md).
+Current guidance: [requirements](../README.md#requirements), [development commands](development.md), and [security limits](security.md).
 
 ## Contract
 
-The native multiline editor is for non-secret text only.
-VS Code can retain untitled text in hot-exit backups.
-Per-use confirmation precedes document creation.
-Save is not Submit.
-When you close the tab, choose **Don't Save** to discard dirty text.
-Cancelling the close leaves an inactive document.
-No backup-deletion guarantee is made.
+Use the native multiline editor only for non-secret text.
+It is not a secret store.
+VS Code can retain untitled text in hot-exit backups, and the extension cannot guarantee backup deletion.
 
-The implementation uses public RPC extension UI records from Pi 1.3.0 as its reference.
-It adds no Pi import, runtime dependency, protocol probe, or minimum-version change.
+- Each use requires confirmation before the editor creates a document.
+- Use **Submit** to send the text.
+  **Save** does not submit it.
+- To discard unsaved text, close the tab and choose **Don't Save**.
+  If you cancel the close, the document stays open but inactive.
+
+The implementation used Pi 1.3.0 public RPC extension UI records as its reference.
+It added no Pi import, runtime dependency, or protocol probe and did not change the minimum version.
 
 ## Local evidence
 
-Checks run on Linux with Node.js 26.8.2 and the locked dependencies:
+The worktree used Linux, Node.js 26.8.2, and the locked dependencies.
 
 | Command | Result |
 | --- | --- |
-| `npm test` | Passed: 51 files, 442 tests passed, 3 skipped; includes host/browser compilation and bundled asset build. |
-| `npm exec --yes --package=@biomejs/biome@2.5.13 -- biome check src resources` | Passed with no errors; 497 warnings and 19 informational diagnostics; no automatic fixes in this check. |
-| `npm run test:rich-content` | Passed: existing renderer/CSP/lifecycle checks and 72 interface layout cases across four themes; browser regression evidence only. |
-| `xvfb-run -a npm run test:native-ui -- 1.106.0 editor` | Passed against the cached minimum VS Code build with disposable workspace/profile and deterministic Pi RPC fixture; no provider call. |
+| `npm test` | Passed: 51 files, 442 tests passed, 3 skipped; host and browser compilation and bundled asset build included. |
+| `npm exec --yes --package=@biomejs/biome@2.5.13 -- biome check src resources` | Passed with no errors, 497 warnings, and 19 informational diagnostics; no automatic fixes. |
+| `npm run test:rich-content` | Passed: renderer, CSP, lifecycle, and 72 interface layout cases across four themes; browser regressions only. |
+| `xvfb-run -a npm run test:native-ui -- 1.106.0 editor` | Passed on the cached minimum VS Code build with a disposable workspace and profile, a deterministic Pi RPC fixture, and no provider call. |
 | `git diff --check` | Passed. |
 
-Unit fixtures cover bounded prefill/results/requests, duplicate IDs, one response, failed writes, Stop cancellation, exact text, empty values, active-document guards, per-use privacy decline, overlapping permissions, timeout/open races, delayed timer callbacks, trust, disposal, origin replacement and disconnect.
+### Unit fixtures
 
-The native fixture proves LF and CRLF prefill/results, leading/trailing whitespace, tabs, empty submission, Unicode line/paragraph separators, full edited revision, keyboard Submit/Cancel, privacy decline, close/discard, local timeout, arbitrary-document action rejection, and process exit/reconnect.
-VS Code's unusual-line-terminators prompt is explicitly answered Ignore; text is not stripped.
-The native RPC fixture uses LF-only JSONL framing so Unicode separators cannot end records.
+- **Requests and responses:** Limits on prefill, results, and requests; duplicate IDs; a single response; failed writes; exact text and empty values.
+- **Access:** Active-document guards, declining the per-use privacy prompt, overlapping permissions, and trust.
+- **Lifecycle:** Cancellation with Stop, races between opening and timeout, delayed timer callbacks, disposal, origin replacement, and disconnect.
 
-The same native run proves complete Unicode/multiline timed-confirmation review, unchanged content after API edit and native typing attempts, unrelated-document approval rejection, explicit keyboard approval, and timeout cleanup.
-VS Code can return `true` from `TextEditor.edit` for the content-provider document without changing its text; the fixture checks actual text, not that return value alone.
+### Native multiline editor
+
+The native fixture checked LF and CRLF in prefill and results, leading and trailing whitespace, tabs, empty submission, and the full edited revision.
+It preserved Unicode line and paragraph separators by selecting **Ignore** at the VS Code unusual-line-terminators prompt.
+The RPC fixture used only LF to delimit JSONL records so Unicode separators could not end a record.
+
+The run covered keyboard Submit and Cancel, declining the privacy prompt, closing and discarding text, and local timeout.
+It also checked rejection of actions on arbitrary documents, process exit, and reconnect.
+
+### Native timed confirmation
+
+The same run verified that users could review the full multiline Unicode text and explicitly approve it with the keyboard.
+It also checked rejection of approval from unrelated documents and cleanup after timeout.
+
+The fixture compared the text before and after API edits and native typing attempts to verify that it stayed unchanged.
+For a content-provider document, `TextEditor.edit` can return `true` without changing the text.
 
 ## Checks still required after integration
 
-- Run the full native Extension Host and UI suites on minimum/current VS Code, including the combined sidebar changes.
-- Run the separate Restricted Mode launch.
-  This branch has deterministic host trust guards but did not run that native launch.
-- Run alias and packaged variants where required by the combined changes.
-  This branch does not change canonical workspace path handling or packaged Pi resources.
-- Windows, macOS, remote hosts, screen readers, and live-provider behavior were not checked.
-- Actual hot-exit backup retention/deletion was not tested.
-  The accepted contract allows retention and requires explicit close/discard; it does not promise a secret store.
+The worktree handoff listed these checks for integration:
 
-No plan is marked complete or removed by this evidence record.
+- Run the full native Extension Host and UI suites on minimum and current VS Code with the combined sidebar changes.
+- Launch Restricted Mode separately.
+  The branch had deterministic host trust guards but did not run this native check.
+- Run alias and packaged variants where the combined changes require them.
+  This branch did not change canonical workspace path handling or packaged Pi resources.
+
+The worktree did not test Windows, macOS, remote hosts, screen readers, live providers, or actual hot-exit backup retention and deletion.
+No plan was marked complete or removed on the basis of these checks.

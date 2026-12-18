@@ -1,16 +1,24 @@
 # User guide
 
-Use the [overview](../README.md) for requirements, Marketplace installation, and first use.
-This guide contains detailed controls, compatibility boundaries, and operational limits.
+See the [overview](../README.md) for requirements, Marketplace installation, and first use.
 
-[Installation alternatives](#installation-alternatives) · [Runtime selection](#runtime-selection-and-recovery) · [Concurrent sessions](#concurrent-sidebar-sessions) · [Conversation controls](#conversation-controls) · [Workflows](#focused-workflows) · [Settings](#settings) · [Security](#security-and-limits) · [Extension bridge](#extension-bridge)
+| Task | Go to |
+| --- | --- |
+| Set up Pi | [Installation alternatives](#installation-alternatives) · [Runtime selection and recovery](#runtime-selection-and-recovery) · [Windows launches](#windows-process-launches) · [Sign in](#provider-authentication) |
+| Work with sessions | [Get started](#get-started) · [Sidebar sessions](#concurrent-sidebar-sessions) · [Editor sessions](#concurrent-editor-sessions) · [Switch sessions](#switch-sessions) · [Transfer and sharing](#session-transfer-and-sharing) |
+| Write a request | [Conversation controls](#conversation-controls) · [Recover a draft](#text-draft-recovery) · [Attach files](#attach-files-and-context) · [Slash commands](#slash-commands) · [Direct shell](#direct-shell) |
+| Work with code | [Editor actions](#editor-actions) · [Focused workflows](#focused-workflows) · [Review changes](#review-changes) · [Repair and restore](#repair-and-restore) · [Worktrees](#open-a-worktree-in-a-new-window) |
+| Configure or troubleshoot | [Settings](#settings) · [Pi resources and terminal handoff](#pi-resources-branches-and-terminal-ownership) · [Diagnostics](#operation-diagnostics) · [Security and limits](#security-and-limits) · [Extension bridge](#extension-bridge) |
 
 ## Installation alternatives
 
-If you have `narumi.pi-coding-agent-vscode` installed, follow [Upgrade from the old extension ID](#upgrade-from-the-old-extension-id) first.
+If you still have `narumi.pi-coding-agent-vscode`, [remove the old extension first](#upgrade-from-the-old-extension-id).
+For installation outside the [Marketplace](../README.md#install), choose one method:
 
-For normal installation, use the [Marketplace instructions](../README.md#install).
-The optional release installer requires `curl`, a POSIX shell, and the VS Code `code` command.
+- **Manual VSIX installation:** Download `pi.vsix` from [GitHub Releases](https://github.com/narumiruna/pi-vscode/releases) and choose **Extensions: Install from VSIX…**.
+- **Release installer:** Follow the steps below if you have `curl`, a POSIX shell, and the VS Code `code` command.
+
+### Run the release installer
 
 1. Download the script:
 
@@ -18,9 +26,9 @@ The optional release installer requires `curl`, a POSIX shell, and the VS Code `
    curl -fsSL https://raw.githubusercontent.com/narumiruna/pi-vscode/main/scripts/install.sh -o install-pi-vscode.sh
    ```
 
-2. After a successful download, inspect `install-pi-vscode.sh` before executing it.
-   See also [`scripts/install.sh`](../scripts/install.sh).
-3. Execute the inspected script:
+2. If the download succeeds, inspect `install-pi-vscode.sh` before you run it.
+   See [`scripts/install.sh`](../scripts/install.sh).
+3. Run the inspected script:
 
    ```bash
    sh install-pi-vscode.sh
@@ -33,59 +41,100 @@ The optional release installer requires `curl`, a POSIX shell, and the VS Code `
    rm install-pi-vscode.sh
    ```
 
+### After installation
+
 The installer and extension activation remove only the legacy global bridge files from older releases.
 New installations do not create files under `~/.pi/agent`.
 
-For manual installation, download `pi.vsix` from [GitHub Releases](https://github.com/narumiruna/pi-vscode/releases) and use **Extensions: Install from VSIX…**.
-
-After installation or an update, run **Developer: Reload Window**.
+After either installation method or an update, run **Developer: Reload Window**.
 Sidebar sessions and **More… → Open in Terminal** load the bundled bridge automatically.
-See [Extension bridge](#extension-bridge) to use its tools in an ordinary integrated terminal.
+For ordinary integrated terminals, see [Extension bridge](#extension-bridge).
+
+## Upgrade from the old extension ID
+
+The extension ID changed from `narumi.pi-coding-agent-vscode` to `narumi.narumi-pi`.
+VS Code treats them as separate extensions.
+Do not keep both installed.
+The release installer and `npm run install:extension` stop if the old ID is installed.
+Before installing from the Marketplace, a VSIX, or either installer:
+
+1. In the old extension, stop active requests and background agents.
+   Export any conversation you need.
+   Review and save worktree results outside extension storage.
+   Record worktree paths and commit or copy any changes you need.
+2. Remove the old extension from the same VS Code profile and extension host where you will install the new one:
+
+   ```bash
+   code --uninstall-extension narumi.pi-coding-agent-vscode
+   ```
+
+   For a named profile, use `--profile "<profile>"`.
+   In a Remote SSH, WSL, or container window, remove the old extension from that remote host through the Extensions view.
+3. Run **Developer: Reload Window**.
+   Install the new extension, then reload again.
+4. Open **Pi: Open Sessions** and select a persistent Pi session for the current workspace.
+
+The installers do not copy or delete VS Code state.
+The old sidebar cache, last-session pointer, and background-task records do not transfer to the new ID.
+Worktrees under the old extension's global storage do not transfer.
+Pi session files remain separate from VS Code extension state and can be selected from the new extension.
+
+### Identifier changes
+
+- Rename `picode.*` settings and command IDs in custom keybindings to `pi.*`.
+  The extension no longer reads `piCodingAgent.*` settings.
+- Bridge consumers must use `PI_VSCODE_BRIDGE_PORT`, `PI_VSCODE_BRIDGE_TOKEN`, and `PI_VSCODE_BRIDGE_EXTENSION`.
+  Create a new integrated terminal after reloading.
+- Prompt markers now use `PI_VSCODE_*`.
+  Old markers remain plain transcript text.
 
 ## Runtime selection and recovery
 
-Bundled Pi requires no separate Pi or Node.js installation.
+Choose the runtime with `pi.executablePath` on the workspace Extension Host.
 
-Leave `pi.executablePath` empty or whitespace-only to use bundled Pi.
-A nonempty value selects external Pi on the workspace Extension Host.
-Use a command such as `pi`, an absolute path, or a directory-qualified path relative to the workspace launch directory.
+| Value | Runtime |
+| --- | --- |
+| Empty or whitespace only | Bundled Pi, which needs no separate Pi or Node.js installation |
+| Nonempty command or path | External Pi: use a command such as `pi`, an absolute path, or a directory-qualified path relative to the workspace launch directory |
 
-Older Settings pages could save the old `pi` default even when its value was unchanged.
-That saved value cannot be distinguished from an intentional external choice, so it is not silently rewritten.
-To use bundled Pi, reset the effective override in native Settings; check User, Remote, Workspace, and folder values as applicable.
-Reset removes only the selected scope's override.
+Older Settings pages could save `pi` even if you never changed the default.
+The extension cannot distinguish that value from an intentional choice of external Pi, so it leaves the value in place.
+To switch to bundled Pi, check User, Remote, Workspace, and folder settings as applicable.
+Reset the effective override in native Settings.
+Each reset removes only the selected scope's override.
 
-Older versions could remember an assigned path before Pi wrote the session file, causing `ENOENT` after an upgrade or reload.
-If the remembered file is missing, Pi clears the restore reference and starts a fresh session without confirmation.
-Check the Sidebar notice: any pending request continues in that new session.
-Existing session files are not deleted or recreated.
-Invalid headers, a missing workspace recorded in an existing header, permission errors, and invalid bundled assets do not use this missing-file recovery path.
-Bundled Pi fails without a replacement for those errors.
-External Pi retains its earlier automatic fresh-session fallback for other restore errors.
-History synchronization failures do not use either fallback; existing session references and files are preserved, without automatic replacement-session creation or request replay.
+Settings changes affect new processes, not running clients.
+To switch the current persistent session, choose **Restart Pi (Current Launch Policy)** and confirm.
 
-Ordinary user-created terminals are unchanged; bundling does not install a `pi` command or change PATH.
+### What the runtime shares
 
-Ordinary launches reuse the Extension Host's existing `~/.pi/agent` or `PI_CODING_AGENT_DIR`, normal session storage, configured resources, and provider environment.
-No credentials, configuration, or sessions are copied, migrated, or isolated by runtime selection.
+Ordinary launches reuse the Extension Host's `~/.pi/agent` or `PI_CODING_AGENT_DIR`, session storage, configured resources, and provider environment.
+Switching runtimes does not copy, migrate, or isolate credentials, configuration, or sessions.
 The authentication and session helper uses temporary stores until you approve an operation on a selected store.
-User-installed Pi extensions must be compatible with Pi 1.10.0; bundled Pi does not guarantee compatibility with every extension.
+In Remote SSH, WSL, and container windows, the package and stores reside on the remote workspace Extension Host, not the local UI computer.
+A universal package layout does not establish compatibility with every platform or remote setup.
+See [Bundled runtime validation](bundled-runtime-validation.md#pi-1100-regression-checks) for evidence and release requirements.
 
 Update bundled Pi through extension releases, not Pi's CLI.
 Pi 1.10.0 has no built-in TUI `/update` route.
-This does not change external Pi updates or commands in ordinary terminals.
+User-installed Pi extensions must be compatible with Pi 1.10.0.
+Bundling does not install a `pi` command, change PATH, or affect external Pi updates or ordinary terminal commands.
+Before a downgrade, back up shared data and check compatibility: downgrading the extension does not roll back credential or session formats.
 
-Settings changes affect new processes, not a running client.
-Use the explicitly confirmed **Restart Pi (Current Launch Policy)** action to apply a changed runtime to the current persistent session.
+### Recover from startup and history errors
 
-If bundled assets are missing or invalid, startup fails without PATH fallback, a replacement session, or automatic operation replay.
-Reinstall the extension, or set `pi.executablePath` to compatible external Pi and use the confirmed restart flow.
 Inspect uncertain work and resolve terminal ownership or cleanup warnings before restarting or repeating an operation.
-An extension downgrade does not roll back shared credentials or session formats; preserve backups and check compatibility before using older Pi with newer data.
 
-Remote SSH, WSL, and container windows resolve the package and stores on the remote workspace Extension Host, not the local UI computer.
-A universal asset layout is not proof that every platform or remote topology has been tested.
-See [Bundled runtime validation](bundled-runtime-validation.md#pi-1100-regression-checks) for current evidence, historical checks, and platform release gates.
+- **Missing session file (`ENOENT`):** Older versions could remember a path before Pi wrote the file.
+  If the file is missing after an upgrade or reload, Pi clears the restore reference and starts a fresh session without confirmation.
+  Check the Sidebar notice: **any pending request continues in the new session**.
+  Pi does not delete or recreate existing session files.
+- **Other restore errors:** An invalid header, a missing workspace named in an existing header, or a permission error stops bundled Pi without a replacement session.
+  External Pi retains its automatic fresh-session fallback for other restore errors.
+- **Missing or invalid bundled assets:** Startup fails without a PATH fallback, replacement session, or automatic replay.
+  Reinstall the extension or set `pi.executablePath` to a compatible external Pi and confirm the restart.
+- **History synchronization failure:** Neither runtime uses a fallback.
+  Session references and files stay intact, with no automatic replacement session or request replay.
 
 ## Windows process launches
 
@@ -107,30 +156,36 @@ Check remaining work before starting conflicting operations.
 
 ## Get started
 
-1. Run **Pi: Open Sessions** from the Command Palette, or open **Pi** in the Secondary Sidebar.
-   Choose a session from **Sessions**, or use **View all** to search the current workspace.
-   Sending from the Sessions-level composer starts a new session; **Back to Sessions** returns there from a conversation.
-2. Choose the **Attach** icon to add code, files, or images, or paste a supported image with Ctrl/Cmd+V.
-3. Enter a request.
-   One composer button shows the active model and thinking level.
-   Open it to choose **Change Model** or **Change Thinking Level**.
-   Open **More… → Conversation details → Submission help** for shortcuts.
-4. For proposed changes, use **Choose Hunks → Preview → Apply**.
-   If you change the hunk selection after Preview, choose Preview again before Apply.
-5. Open **More…** for session management, export, terminal handoff, staged review, repair tools, checkpoints, and background or worktree agents.
-   Open **More… → Conversation details → Session details** to select and copy the full session ID and inspect context usage.
+1. Run **Pi: Open Sessions** from the Command Palette or open **Pi** in the Secondary Sidebar.
+   Choose a conversation from **Sessions**, or use **View all** to search the current workspace.
+   To start a new conversation, send from the Sessions composer.
+   **Back to Sessions** returns to that composer.
+2. Choose **Attach** to add code, files, or images, or paste a supported image with Ctrl/Cmd+V.
+3. Enter your request.
+   To change the active model or thinking level, open the button that shows both and choose **Change Model** or **Change Thinking Level**.
+   See **More… → Conversation details → Submission help** for shortcuts.
+4. For an ordinary request, choose **Send**.
+   Without a [permission policy](#security-and-limits), tools can change files without confirmation.
+   For a focused edit proposal, choose **Choose Hunks → Preview → Apply**.
+   If you change the selection, preview it again before applying it.
 
-Use `@pi` in VS Code's native Chat view when you prefer the native participant workflow.
-Native Chat history is separate from the Pi sidebar session.
+Open **More…** for session management, export, terminal handoff, staged review, repair tools, checkpoints, and background or worktree agents.
+Under **Conversation details → Session details**, you can copy the full session ID and inspect context usage.
+
+To use the native chat participant instead, enter `@pi` in VS Code's Chat view.
+Native Chat and the Pi Sidebar have separate histories.
 
 ### Open a worktree in a new window
 
-Choose **New Worktree in New Window** in the Pi Sidebar title’s **⋯** menu, or run **Pi: New Worktree in New Window** from the Command Palette.
 Use a trusted, local VS Code desktop workspace with the built-in Git extension enabled and a repository visible in Source Control.
-You can open a subfolder of a repository if VS Code associates that folder with the repository in Source Control.
-If more than one repository is available for the open folders, choose the source repository.
-Pi makes a new branch with a generated `pi/worktree-…` name from the selected repository’s current commit and opens the worktree in a new window.
-You do not enter a branch name or path; the Git extension chooses the worktree location.
+You can open a subfolder if VS Code associates it with the repository in Source Control.
+
+1. Choose **New Worktree in New Window** from the Pi Sidebar title's **⋯** menu, or run **Pi: New Worktree in New Window** from the Command Palette.
+2. If the open folders have multiple repositories, choose the source repository.
+
+Pi creates a `pi/worktree-…` branch from the selected repository's current commit and opens the worktree in a new window.
+The Git extension chooses the location.
+You do not enter a branch name or path.
 
 The original branch, staged and unstaged changes, and running Pi sessions stay in the original window.
 Pi does not move conversations or send a prompt.
@@ -149,11 +204,13 @@ Before using `/new` or `/resume`, remove attachments and cancel prepared editor 
 Sending from the Sessions composer starts a separate conversation with that composer's text and attachments.
 
 Each conversation keeps its own history, draft, attachments, queue, model, thinking level, and **Stop** control.
-Closing or hiding the Sidebar view does not close its retained sessions.
+Hiding or closing the Sidebar does not close its sessions.
 If an import or branch change blocks your draft, verify the session and clear the retained text before sending.
 
-Recent Sessions and View all show a status icon before each title.
-Hover over the row to read the status name, or use a screen reader to hear it.
+#### Read session status
+
+**Recent Sessions** and **View all** show a status icon before each title.
+Hover over the row to read the status name or use a screen reader to hear it.
 
 | Sessions status | Icon in standard themes | Meaning in this window |
 | --- | --- | --- |
@@ -174,25 +231,26 @@ Selecting a row or reading earlier history is not enough.
 
 #### Capacity, closing, and reload
 
-You can keep **one Primary session and up to eight additional sessions** across the Sidebar and editor tabs together.
-Idle sessions and sessions with unverified cleanup still count toward the limit.
+The Sidebar and editor tabs share a limit of **one Primary session and up to eight additional sessions**.
+Idle sessions and sessions with unverified cleanup count toward this limit.
 At capacity, close a session before opening another.
-New and saved Sidebar sessions open without a confirmation dialog.
-There is no automatic worktree creation or file isolation.
-Concurrent tools can change the same files; review Source Control and any checkpoint warnings.
 
-Choose **Close Session** in an auxiliary Sidebar conversation to stop its work and release its slot after verified cleanup.
-Confirming discards unsent text and attachments held only in memory.
-Saved Pi history is not deleted.
-If a restore failed, retain its protected recovery data before closing.
-If cleanup cannot be verified, the slot, session file, and exclusive workspace actions stay blocked until reload.
-Inspect and stop residual processes before reloading; no request is retried automatically.
-You cannot close **Primary** this way.
+New and saved Sidebar sessions open without confirmation.
+Pi does not automatically create a worktree or isolate files.
+Concurrent tools can change the same files, so review Source Control and checkpoint warnings.
 
-Reloading the window does not restore auxiliary sessions, activity, unread markers, or queued work.
-Resume saved Pi history explicitly.
-Only **Primary** keeps its restore information across reloads.
-Optional [text draft recovery](#text-draft-recovery) uses shared limits across sessions.
+- **Close an auxiliary session:** If a restore failed, keep its protected recovery data before closing.
+  Choose **Close Session** and confirm to stop the work and discard unsent text and attachments held only in memory.
+  Saved Pi history remains available.
+  The slot becomes available after verified cleanup.
+  You cannot close **Primary** this way.
+- **If cleanup is uncertain:** The slot, session file, and exclusive workspace actions stay blocked until reload.
+  Inspect and stop residual processes before reloading.
+  Pi does not retry requests automatically.
+- **After reload:** Only **Primary** keeps its restore information.
+  Auxiliary sessions, activity, unread markers, and queued work do not return.
+  Resume saved Pi history explicitly.
+  Optional [text draft recovery](#text-draft-recovery) uses shared limits across sessions.
 
 #### Primary-only integrations
 
@@ -207,42 +265,47 @@ Offline unit, browser, and VS Code 1.146.0 native checks passed; see [current va
 
 ### Concurrent editor sessions
 
-Run **Pi: New Concurrent Session** from the Command Palette or choose **+** in the Pi view title to open an independent editor tab.
-A trusted, file-backed workspace is required.
-Reconnecting uses the original workspace, not the active editor's workspace.
-Startup, reconnect, and new ordinary requests fail if the original folder is removed or its alias points to another root.
-Restore the original workspace binding, or open a new panel for the intended workspace.
+Use a trusted, file-backed workspace.
+Editor tabs share the [session limit](#capacity-closing-and-reload) with Sidebar conversations.
+They also share workspace files, Pi credentials, configuration, resources, and session storage on the Extension Host.
+They are not sandboxes.
 
-1. Review the modal warning that sessions can change the same workspace files and are not isolated.
-   Choose **Open Session** to continue, or cancel without opening a panel.
+1. Run **Pi: New Concurrent Session** from the Command Palette or choose **+** in the Pi view title.
+   Review the warning about shared files.
+   Choose **Open Session** to open an independent editor tab, or cancel without opening a panel.
 2. Use the panel's composer and **Attach** controls for its own requests and context.
    Its native model/thinking pickers, **Steer**, **Follow-up**, and **Stop** apply to that panel's runtime.
 3. Hide the panel or switch tabs to leave work running.
    Close the panel to stop only its runtime, without deleting saved Pi session files.
    Closing a tab does not prove that every detached process stopped; inspect any cleanup warning before conflicting work.
 
-Editor tabs share the [session limit](#capacity-closing-and-reload) with Sidebar conversations.
-Pi credentials, configuration, resources, and session storage remain shared on the Extension Host.
-These sessions do not provide a sandbox, separate files, or a separate credential store.
+#### Reconnect or resume an editor session
 
-Editor sessions do not reopen after a window reload.
-After a panel closes and writer cleanup is verified, use the sidebar's **Pi: Switch Session** or **More… → Resume Session** to resume its saved Pi session.
-This window allows only one writer per saved Pi session.
-If cleanup is unverified, the session file, slot, and [exclusive workspace actions](#primary-only-integrations) stay blocked until reload, even after you close the tab.
-Ordinary requests can still run, but Pi cannot reliably attribute their changes to checkpoints.
-On Windows, the descendant-cleanup warning also blocks exclusive actions.
-Inspect and stop residual processes before reloading the window; no request is retried automatically.
-This protection does not extend to other windows or external Pi processes.
+Reconnecting uses the original workspace, not the active editor's workspace.
+If you remove the original folder or its alias points to another root, startup, reconnect, and new ordinary requests fail.
+Restore the original workspace binding or open a new panel for the intended workspace.
 
-Sidebar navigation still targets the Sidebar when an editor tab has focus.
-See [Primary-only integrations](#primary-only-integrations) for actions that do not follow focus.
+Editor tabs do not reopen after a window reload.
+After the panel closes and writer cleanup is verified, resume its saved session from the Sidebar with **Pi: Switch Session** or **More… → Resume Session**.
+Sidebar navigation and [Primary-only integrations](#primary-only-integrations) do not follow editor focus.
 
-A background task needs exclusive workspace access.
-Overlapping requests and later operations from another owner can make checkpoints non-restorable, even if file contents still match.
-Failed-restore recovery snapshots are not discarded by that invalidation.
-See [text draft recovery](#text-draft-recovery) for the shared optional retention store and [Security and Privacy](security.md#concurrent-editor-sessions) for ownership limits.
-See [earlier editor-session validation](feature-matrix.md#concurrent-interactive-editor-sessions) for retained offline and focused macOS evidence.
-Those results do not establish final Sidebar-concurrency or shared-pool verification; native, remote, platform, reload, and live-provider limits remain separate.
+#### Resolve ownership and checkpoint warnings
+
+This window permits only one writer per saved Pi session.
+That protection does not extend to other windows or external Pi processes.
+
+- If cleanup is unverified, the session file, slot, and [exclusive workspace actions](#primary-only-integrations) stay blocked until reload, even after you close the tab.
+  On Windows, a descendant-cleanup warning also blocks exclusive actions.
+  Inspect and stop residual processes before reloading.
+  Pi does not retry requests automatically.
+- Ordinary requests can still run, but Pi cannot reliably attribute their changes to checkpoints.
+  Overlapping requests or later operations by another owner can prevent a restore even if the file contents still match.
+  Failed-restore recovery snapshots remain available.
+  Background tasks require exclusive workspace access.
+
+See [text draft recovery](#text-draft-recovery) for shared retention and [Security and Privacy](security.md#concurrent-editor-sessions) for ownership limits.
+[Earlier editor-session checks](feature-matrix.md#concurrent-interactive-editor-sessions) covered offline scenarios and focused macOS tests, not final Sidebar concurrency or the shared session pool.
+Native, remote, platform, reload, and live-provider limits remain separate.
 
 ### Switch sessions
 
@@ -277,27 +340,34 @@ Do not repeat navigation to replay work.
 
 ### Conversation controls
 
-- Look above the composer for problems, progress, and recovery actions such as **Reconnect**, **Retry**, or **Refresh history**.
-  Use **Stop** in the composer to cancel work.
-- Use **More… → Conversation details** for submission help, file completion, draft recovery, session details, and extension status.
-  Press Escape to return to **More…**.
-- Scroll up without following new output.
-  **Jump to latest** returns to current output and restores automatic following; **New output** indicates a transcript change, not a status update.
-- Choose **More… → Word wrap** to wrap long code lines in this view only.
-  This does not change copied text or editor files.
-- Open **Find text** in the header for a literal, case-sensitive search of the current history window, including code and diagram source.
-  Search excludes thinking, tool details, and images.
-  Use **Previous/Next** or Enter/Shift+Enter; Escape closes search and returns focus to the icon.
-- Choose **Earlier history** to load older messages or **Latest history** to return to the latest output.
-  Each window contains at most 100 messages and 250,000 shared text/thinking characters.
-  Omitted portions of long messages are labelled and cannot be browsed.
-  Pi still sends the full active branch when fetching history.
-  Responses above 64 MiB are unavailable.
-  Full-response decoding and synchronous JSON parsing can still increase memory use and pause the Extension Host.
-- Use message headings to navigate with assistive technology.
-  Earlier Orca evidence applies to the previous layout; the current layout requires a separate screen-reader check.
-- Search **More…** for session, display, review, repair, background, and configuration actions.
-  Auxiliary Sidebar and editor sessions omit the Primary-only routes listed under [Primary-only integrations](#primary-only-integrations).
+Look above the composer for progress, problems, and recovery actions such as **Reconnect**, **Retry**, or **Refresh history**.
+Choose **Stop** in the composer to cancel work.
+
+Search **More…** for session, display, review, repair, background, and configuration actions.
+Auxiliary Sidebar and editor sessions omit [Primary-only actions](#primary-only-integrations).
+Open **More… → Conversation details** for submission help, file completion, draft recovery, session details, and extension status.
+Press Escape to return to **More…**.
+
+#### Read and search history
+
+- **Follow output:** Scroll up to pause automatic following.
+  **New output** indicates a transcript change, not a status update.
+  Choose **Jump to latest** to return to current output and resume following.
+- **Wrap code:** Choose **More… → Word wrap** to wrap long code lines in this view only.
+  Copied text and editor files do not change.
+- **Search:** Open **Find text** in the header for a literal, case-sensitive search of the current history window.
+  Search includes code and diagram source but excludes thinking, tool details, and images.
+  Use **Previous/Next** or Enter/Shift+Enter.
+  Escape closes search and returns focus to the icon.
+- **Browse:** Choose **Earlier history** to load older messages or **Latest history** to return to the latest output.
+  Use message headings to navigate with assistive technology.
+  Earlier Orca checks covered the previous layout, so the current layout needs a separate screen-reader check.
+
+Each history window shows at most 100 messages and 250,000 characters of message and thinking text combined.
+Omitted portions of long messages are labelled and cannot be browsed.
+Pi still sends the full active branch when fetching history.
+Responses above 64 MiB are unavailable.
+Decoding the full response and parsing JSON synchronously can increase memory use and pause the Extension Host.
 
 #### Operation diagnostics
 
@@ -314,25 +384,33 @@ See [Operational logging](security.md#operational-logging) for the metadata and 
 
 #### Text draft recovery
 
-Open **More… → Conversation details → Text draft recovery → Enable recovery** to review and accept draft retention before saving any composer text.
-This is for non-secret text only.
-Text recovery uses workspace storage without Settings Sync.
-All Sidebar and editor sessions share the same limits: 50,000 characters per draft, 20 drafts, and 250,000 characters in total.
-Recovery expires after seven days; expired records are removed on the next activation or access.
-On checked Linux desktop builds, drafts reside in the local profile's workspace database.
-With the checked VS Code Server web clients, they reside in the browser's IndexedDB workspace storage, even though the extension runs in a remote Node Extension Host.
-Other remote client layouts remain unverified.
-Remote draft updates still pass through the workspace Extension Host over VS Code's connection; client-side storage does not mean the text never reaches that host.
-These updates are not model/provider requests.
-VS Code manages backups; removal is not secure erasure.
+Enable recovery only for **non-secret text**.
+Open **More… → Conversation details → Text draft recovery → Enable recovery** to review and accept retention before saving composer text.
 
-Choose **Review** on a **Retained text available** notice to open recovery controls.
-**Restore text** requires an empty composer and never sends, queues, or executes the text.
-Attachments, pins, image bytes, extension dialogs, and queued-message recovery payloads are not saved.
-**Disable and discard all** disables recovery and removes retained text across all views.
-**Discard retained text** removes the saved copy for this composer, not the text in the input.
+On a **Retained text available** notice, choose **Review**.
+
+| Action | Effect |
+| --- | --- |
+| **Restore text** | Fills an empty composer without sending, queuing, or executing the text. |
+| **Discard retained text** | Removes this composer's saved copy but keeps the text in the input. |
+| **Disable and discard all** | Disables recovery and removes retained text across all views. |
+
+Recovery excludes attachments, pins, image bytes, extension dialogs, and queued-message recovery payloads.
 Recent edits can be lost before storage completes.
-A session change preserves newer text rather than silently assigning it to another session; verify the session and clear that kept text before sending again.
+If you change sessions, Pi keeps newer text rather than assigning it to another session.
+Verify the session and clear that text before sending again.
+
+**Storage and privacy:** All Sidebar and editor sessions share workspace storage without Settings Sync.
+The limits are 50,000 characters per draft, 20 drafts, and 250,000 characters in total.
+Drafts expire after seven days.
+Pi removes expired records on the next activation or access.
+VS Code manages backups, so removal is not secure erasure.
+
+- On the Linux desktop builds tested, drafts reside in the local profile's workspace database.
+- On the VS Code Server web clients tested, drafts reside in the browser's IndexedDB workspace storage.
+  Other remote client layouts remain unverified.
+  Remote updates pass through the workspace Extension Host over VS Code's connection, even with client-side storage.
+  These updates are not requests to a model or provider.
 
 See [Composer behavior and validation](composer-ux.md) for state priorities, history bounds, and validation limits.
 
@@ -341,21 +419,29 @@ See [Composer behavior and validation](composer-ux.md) for state priorities, his
 Pi extensions can request single-line input or a native multiline editor through the public RPC UI protocol (reference: Pi 1.3.0).
 No model request is needed to display a dialog.
 
-Before each multiline editor opens, accept **Open Non-Secret Editor** or press Escape to cancel.
-VS Code can retain untitled text in hot-exit backups.
-Do not enter credentials.
-Use **Pi: Submit Extension Editor** or Ctrl/Cmd+Enter to return the full current text, including an empty value.
-Use **Pi: Cancel Extension Editor**, Ctrl/Cmd+Escape, or close the document to cancel without returning a partial value.
-Actions appear only for the owned active editor.
-**Save does not submit** and can prompt for a file path.
-On cleanup, choose **Don't Save** to discard the text; cancelling that close leaves an inactive document that you must close yourself.
+#### Respond to a multiline editor
 
-Only one multiline editor request can be active across the sidebar and all editor sessions at a time.
-Dialogs identify their source conversation, even when another Sidebar conversation is selected.
-Display selection does not answer or cancel them.
+**Do not enter credentials.**
+VS Code can retain untitled text in hot-exit backups.
+
+1. Choose **Open Non-Secret Editor** before each multiline editor opens, or press Escape to cancel.
+2. With that editor active, choose how to finish:
+   - **Submit:** Use **Pi: Submit Extension Editor** or Ctrl/Cmd+Enter to return all current text, including an empty value.
+   - **Cancel:** Use **Pi: Cancel Extension Editor**, Ctrl/Cmd+Escape, or close the document to cancel without returning partial text.
+3. On cleanup, choose **Don't Save** to discard the text.
+   Cancelling the close leaves an inactive document that you must close yourself.
+
+**Save does not submit** and can prompt for a file path.
+The submit and cancel actions appear only for the active editor that belongs to the request.
+
+Only one multiline editor request can be active across the Sidebar and all editor sessions.
+Dialogs identify their source conversation.
+Selecting a different conversation does not answer or cancel a dialog.
 Prefill and returned text are limited to 100,000 characters.
-Text uses VS Code's document line endings; mixed line endings can be normalized.
-Timeouts close the owned UI locally, while Pi supplies its own timeout default.
+VS Code's document line endings can normalize mixed line endings.
+On timeout, the extension closes the local UI and Pi supplies its own timeout default.
+
+#### Review a confirmation
 
 Untimed confirmations keep the native permission modal.
 Timed confirmations default to **Block**.
@@ -375,8 +461,10 @@ The Pi button in the editor title opens Sessions.
 | Add a selection reference | **Ctrl+Alt+A** / **Cmd+Alt+A** on macOS; editor lightbulb → **Rewrite → Ask Pi**; or editor context menu → **Pi → Ask About Selection** |
 | Modify a selection with Preview/Apply | Editor lightbulb → **Rewrite → Modify with Pi**, or editor context menu → **Pi** |
 
-**Ask About Selection** adds the selected text to the **Primary** Sidebar composer without sending it or replacing your draft.
-Repeat with other selections to add references, then describe what to discuss or change for each file/range in your message.
+#### Ask about a selection
+
+**Ask About Selection** adds selected text to the **Primary** Sidebar composer without sending it or replacing your draft.
+Repeat for other selections, then describe what to discuss or change for each file or range.
 Remove references individually or capture the same range again to update its snapshot.
 Range labels use one-based lines and columns and exclude the end position.
 Existing attachment limits and **Attach → View attachments** inspection, redaction, refresh, and pin controls apply.
@@ -385,20 +473,31 @@ Capturing a reference can start Pi but does not send a model request.
 Choose **Send** to submit the remaining references with ordinary session permissions.
 If Pi is busy, you can use the steering or follow-up queue when available.
 
-The other selection-menu actions prepare a labelled read-only action above the composer:
-- **Modify Selection (Preview):** enter the desired change before Send.
-- **Explain Selection** and **Review Selection:** inspect the displayed default request and optionally add details.
-- **Fix Selection (Preview)**, **Document Selection (Preview)**, and **Generate Tests (Preview):** inspect the displayed preset and optionally add details before generating a proposal.
+#### Prepare a read-only action
 
-The action description identifies its selected range; preview generation names that range as the replacement target and treats other references as supporting context.
-**Send** combines the displayed preset with your message.
-One prepared action can be active at a time; selecting another action replaces its intent while leaving other references available.
-**Cancel** removes only the action, not references or text, and returns the composer to ordinary permissions.
+The other selection-menu actions prepare a labelled, read-only action above the composer.
+Only one action can be active.
+Choosing another replaces the action but keeps your other references.
+
+- **Modify Selection (Preview):** Enter the desired change before sending.
+- **Explain Selection** and **Review Selection:** Check the default request and add details if needed.
+- **Fix Selection (Preview)**, **Document Selection (Preview)**, and **Generate Tests (Preview):** Check the preset and add details before generating a proposal.
+
+The action identifies the selected range.
+Preview actions use that range as the replacement target and other references as context.
+The complete target reference must fit within attachment limits.
+If it does not fit, select less text or remove other attachments.
 Changing or removing the target reference invalidates the action.
-A changed or closed preview target must be captured again before generation.
-The complete action reference must fit within attachment limits; select less text or remove other attachments if it cannot fit.
-These read-only actions wait for idle Pi and cannot use the ordinary queue, shell/slash commands, background submission, or Sessions-level new-session submission.
-After Send, preview actions generate under the read-only policy and still require **Preview** before **Apply**.
+If the preview target changes or closes, capture it again before generation.
+
+Wait for Pi to be idle.
+Prepared actions cannot use the ordinary queue, shell or slash commands, background submission, or the Sessions composer for a new session.
+
+- **Send** combines the displayed preset with your message.
+  Preview actions generate a proposal under the read-only policy and require **Preview** before **Apply**.
+- **Cancel** removes only the action, keeps references and text, and restores ordinary permissions.
+
+#### Inline completions
 
 Automatic inline completions are disabled by default.
 Enable `pi.inlineCompletions.enabled` to request them after a typing pause.
@@ -434,166 +533,195 @@ Annotations require a trusted, matching file-backed workspace.
 Pi accepts up to 20 annotations per call and retains up to 100 across 20 documents.
 The temporary editor UI is not persisted; ordinary Pi tool arguments and history have their normal retention.
 
-## Upgrade from the old extension ID
-
-The extension ID changed from `narumi.pi-coding-agent-vscode` to `narumi.narumi-pi`.
-VS Code treats them as separate extensions.
-Do not keep both installed.
-The release installer and `npm run install:extension` stop if the old ID is installed.
-Follow these steps before using either installer, installing a VSIX manually, or installing from Marketplace:
-
-1. In the old extension, stop active requests and background agents.
-   Export any conversation you need.
-   Review and save worktree results outside extension storage.
-   Record worktree paths and commit or copy any changes you need.
-2. Remove the old extension from the same VS Code profile and extension host where you will install the new one:
-
-   ```bash
-   code --uninstall-extension narumi.pi-coding-agent-vscode
-   ```
-
-   For a named profile, use `--profile "<profile>"`.
-   In a Remote SSH, WSL, or container window, remove the old extension from that remote host through the Extensions view.
-3. Run **Developer: Reload Window**.
-   Install the new extension, then reload again.
-4. Open **Pi: Open Sessions** and select a persistent Pi session for the current workspace.
-
-The installers do not copy or delete VS Code state.
-The old sidebar cache, last-session pointer, and background-task records do not transfer to the new ID.
-Worktrees under the old extension's global storage do not transfer.
-Pi session files remain separate from VS Code extension state and can be selected from the new extension.
-
-### Identifier changes
-
-Rename existing `picode.*` settings and command IDs in custom keybindings to `pi.*`; `piCodingAgent.*` settings are no longer read.
-Bridge consumers must use `PI_VSCODE_BRIDGE_PORT`, `PI_VSCODE_BRIDGE_TOKEN`, and `PI_VSCODE_BRIDGE_EXTENSION`; create a new integrated terminal after reloading.
-Prompt markers now use `PI_VSCODE_*`; old markers remain plain transcript text.
-
 ## Focused workflows
 
-- **Staged review:** Run **Pi: Review Staged Changes**, confirm the bounded snapshot, then use **Pi: Show Staged Findings** to navigate immutable before/after content.
+[Attachments](#attach-files-and-context) · [Review](#review-changes) · [Repair and restore](#repair-and-restore) · [Debugger](#ask-about-debugger-state) · [Direct shell](#direct-shell) · [Slash commands](#slash-commands) · [In-flight instructions](#in-flight-instructions)
+
+Use a trusted, file-backed workspace for actions that start processes or make changes.
+The Pi session's working directory must match the active workspace.
+Open an isolated worktree in its own VS Code window before resuming its session.
+For window-wide actions, select [Primary](#primary-only-integrations).
+
+### Attach files and context
+
+File completion runs locally in a trusted, file-backed workspace that matches Pi's working directory.
+It does not start Pi or send a model request.
+
+| To | Type | Choose a result |
+| --- | --- | --- |
+| Attach a file snapshot | `@` | Use Up/Down, then Enter, Tab, or a click to capture the file and remove only that token. |
+| Insert a path without opening or attaching the file | `./src/` or a filename with an extension | Use Tab or click a visible result. |
+
+Quote tokens that contain spaces.
+Escape closes suggestions.
+Tab keeps normal focus navigation if there are no results.
+Shell input (`!` or `!!`), slash commands, email addresses, and selected text do not trigger completion.
+
+File suggestions can be incomplete, including for some Unicode case variants such as Greek sigma.
+Completion uses `files.exclude` and `search.exclude`, **not** `.gitignore`.
+Add private or ignored paths to those VS Code exclusions.
+Completion excludes nested symlinks and non-file resources but supports a workspace-root alias.
+
+To capture semantic context at the cursor, choose **Attach → Definition / References / Callers / Callees / Document Symbols**.
+If no provider is available, Pi shows a notice instead of guessing.
+Attach again for a fresh provider lookup.
+
+Before you choose **Send**, open **Attach → View attachments**.
+A snapshot includes unsaved editor text at selection time.
+Inspect the exact snapshot, edit or redact it, refresh it explicitly, or pin it for later requests.
+The token estimate covers attachment text only, not images or your typed prompt.
+Choose **Open image preview** for a larger view.
+
+### Review changes
+
+- **Staged changes:** Run **Pi: Review Staged Changes**, confirm the bounded snapshot, then use **Pi: Show Staged Findings** to navigate the immutable before and after text.
   Findings become stale when HEAD or the index changes.
-- **Change review:** Run **Pi: Review Changes**, choose staged, unstaged (including untracked), all working-tree changes, or current branch versus a selected local/remote base ref.
-  **Pi: Show Review Findings** navigates the latest captured result.
-  No fetch or hosted PR access is performed.
-- **Review findings:** Problems entries open immutable captured text, labelled with scope/time.
-  The Problems row's Quick Fix/lightbulb menu offers **Ask Pi About Finding** and, only for an exact writable after-image match, **Fix Finding with Pi (Preview)**.
-  Stale actions require a new review; Problems are not live diagnostics.
-- **Workspace diagnostic repair:** Run **Pi: Fix Workspace Diagnostics (Preview)**, select errors/warnings in one workspace, inspect the complete captured files, and confirm transmission.
+- **Choose a scope:** Run **Pi: Review Changes** and choose staged changes, unstaged changes (including untracked files), all working-tree changes, or the current branch versus a local or remote base ref.
+  Use **Pi: Show Review Findings** to navigate the latest captured result.
+  Pi does not fetch refs or access a hosted pull request.
+
+Entries in **Problems** open immutable text labelled with the review scope and time.
+Open the row's Quick Fix (lightbulb) menu and choose **Ask Pi About Finding**.
+**Fix Finding with Pi (Preview)** is available only when the writable target exactly matches the captured after-image.
+These entries are not live diagnostics.
+Run a new review if an action is stale.
+
+### Repair and restore
+
+- **Workspace diagnostics:** Run **Pi: Fix Workspace Diagnostics (Preview)** and select errors or warnings in one workspace.
+  Inspect the complete captured files and confirm transmission.
   Choose hunks, preview every selected file, then apply once.
   Diagnostic updates are observations, not test results.
-- **Semantic context:** Choose **Attach → Definition / References / Callers / Callees / Document Symbols** at the active cursor.
-  Inspect/redact or pin the captured context before sending; attach again for a fresh provider lookup.
-  Missing providers produce a notice, not guessed results.
+- **Failed test:** Run **Pi: Repair Failed Test (Preview)**.
+  Approve a command or provide an existing UTF-8 log, inspect the evidence, then preview and apply the repair.
 - **Selected edits:** On a proposal card, choose **Choose Hunks → Preview → Apply**.
-  Changing the selection invalidates the preview; normal editor Undo remains available after application.
-- **Worktree result import:** Start an isolated agent from **More…**.
+  Changing the selection invalidates the preview.
+  Normal editor Undo remains available after application.
+- **Worktree results:** Start an isolated agent from **More…**.
   When it becomes inactive, choose **Review Results → Apply Selected** to import reviewed text files into the originating worktree.
-- **Attachment inspection:** Choose **Attach → View attachments** to inspect the exact snapshot, text-token estimate (excluding image tokens), redact or edit it, refresh it explicitly, or pin it for later requests.
-  Composer counts cover attachment text only, not your typed prompt.
-  Choose **Open image preview** for a larger view.
-- **Failed-test repair:** Run **Pi: Repair Failed Test (Preview)**, approve a command or provide an existing UTF-8 log, inspect the evidence, then preview and apply the repair.
-- **Request checkpoints:** Choose **More… → Request Checkpoints** to inspect coverage, preview a restore, and revert covered changes.
-  Checkpoints are memory-only file recovery, not a Git or conversation rewind.
-- **Composer files:** Type `@` to find workspace files.
-  Up/Down selects a result; Enter, Tab, or a click captures an attachment snapshot and removes only that token.
-  For a path only, type `./src/` or a filename with an extension, then use Tab or click a visible result.
-  Path insertion does not open or attach the file.
-  Escape closes suggestions; Tab without results keeps normal focus navigation.
-  Quoted tokens support spaces.
-  Shell input (`!` / `!!`), slash commands, email addresses, and selected text do not trigger file completion.
-- **Resource reload:** Choose **More… → Reload Pi Resources** or run local `/reload` without attachments.
-  This reloads the approved foreground resources without a model request.
-  To change the launch policy, [restart Pi](#pi-resources-branches-and-terminal-ownership) instead.
-- **Session branches:** Choose **More… → Browse Session Tree / Fork / Clone**.
-  Fork accepts user entries, including abandoned branches; clone copies the active branch.
-  Navigation never requests a summary or submits a draft.
-  These actions do not restore files, Git state, or external effects.
-- **Direct shell:** In an idle session composer, enter `!command` to include its output in the next model prompt, or `!!command` to exclude it from model context.
-  Both remain in Pi history and exports.
-  Pi and installed extensions own shell permissions; pi-vscode adds no execution confirmation.
-  Remove attachments; commands cannot be queued or run from the Sessions-level composer.
-  Prefix a leading `!` with a backslash (`\!text`) to send literal prompt text.
-  Direct shell requires Pi 1.3.0, 1.5.2, or 1.10.0 and a verified packaged policy.
-- **Slash commands:** Type `/` in either Sidebar composer to list shortcuts without starting Pi.
-  After connection, the list also includes extension commands, prompt templates, and skills.
-  Type `/com` to find command names that contain `com`.
-  Use Up/Down to select, Enter or Tab to complete, then Enter to run.
-  Click to complete or press Escape to close.
-  - `/new` starts a new session.
-  - `/model` and `/thinking` open the existing native pickers.
-  - `/settings` opens Pi Configuration; `/extension-settings` opens native VS Code extension settings.
-    `/session` opens Conversation details.
-    These three shortcuts do not start Pi.
-  - `/skills` searches loaded skills; `/commands` searches loaded extension commands, prompt templates, and skills.
-    Both commands can start Pi under the usual trust and project-resource rules.
-    Selecting a result inserts its command without sending it.
-    Use `/skill:` after connection to filter skills directly.
-  - `/reconnect` connects to Pi and refreshes conversation history.
-    Use `/reload` to refresh approved Pi resources and the command catalog without a model prompt.
-  - `/compact` accepts optional instructions and compacts the current session through Pi.
-    The other Sidebar shortcuts do not accept inline arguments; use their controls instead.
+- **Checkpoints:** Choose **More… → Request Checkpoints** to inspect coverage, preview a restore, and revert covered changes.
+  Checkpoints recover files from memory only.
+  They do not rewind Git or the conversation.
 
-  Remove attachments and cancel prepared editor actions before using local commands.
-  `/new` and `/resume` can switch conversations while a request runs.
-  Commands cannot be queued.
-  Sidebar shortcut names take precedence over duplicate Pi extension command names.
-  Other TUI-only commands are not listed.
-- **In-flight instructions:** When queuing is available, click the up arrow or press Enter to **Steer** after the current tool finishes.
-  To send a **Follow-up** after Pi finishes responding, press Alt+Enter on macOS and Linux or Ctrl+Q on Windows (including remote WSL sessions).
-  Check **Submission help** for shortcuts and **Steer** or **Follow-up** for pending messages.
-  If delivery is uncertain, check history and **Restore drafts** before resending.
-- **Debug questions:** Pause a Node.js debugger and run **Pi: Ask Debug Context**.
-  Approve capture, choose local variables, inspect or redact the snapshot, and ask a read-only question.
+### Ask about debugger state
 
-File completion is local and requires a trusted, file-backed workspace matching the active Pi working directory.
-It does not start Pi or send a model request.
-File suggestions can be incomplete, including for some Unicode case variants such as Greek sigma.
-File completion uses `files.exclude` and `search.exclude` but does not read `.gitignore`.
-Add private or ignored paths to those VS Code exclusions.
-Nested symlinks and non-file resources are excluded; a workspace-root alias is supported.
-Dirty editor text is captured at selection time.
-Inspect or redact it through **Attach → View attachments** before explicit Send.
+Pause a Node.js debugger and run **Pi: Ask Debug Context**.
+Approve capture, choose local variables, inspect or redact the snapshot, and ask a read-only question.
 
-Process-launching and mutation workflows require a trusted, file-backed workspace.
-A Pi session's working directory must match the active workspace.
-Open an isolated worktree in its own VS Code window before resuming its session.
+### Direct shell
+
+Direct shell requires Pi 1.3.0, 1.5.2, or 1.10.0 and a verified packaged policy.
+Pi and installed extensions control shell permissions.
+**pi-vscode adds no execution confirmation.**
+
+Remove attachments and use an idle session composer.
+You cannot queue shell commands or run them from the Sessions composer.
+
+| Input | Result |
+| --- | --- |
+| `!command` | Run the command and include its output in the next model prompt. |
+| `!!command` | Run the command but exclude its output from model context. |
+| `\!text` | Send literal prompt text starting with `!`. |
+
+Both command forms remain in Pi history and exports.
+
+### Slash commands
+
+Type `/` in either Sidebar composer to list shortcuts without starting Pi.
+After connection, the list also includes extension commands, prompt templates, and skills.
+Type `/com` to find names that contain `com`.
+Select with Up/Down, complete with Enter, Tab, or a click, then press Enter to run.
+Escape closes the list.
+
+Remove attachments and cancel prepared editor actions before using local commands.
+You cannot queue commands.
+Of the Sidebar shortcuts, only `/compact` accepts inline arguments.
+Use the controls for the others.
+
+| Shortcut | Action |
+| --- | --- |
+| `/new`, `/resume` | Start a new session or resume one, even while a request runs. |
+| `/model`, `/thinking` | Open the native model or thinking picker. |
+| `/settings` | Open Pi Configuration without starting Pi. |
+| `/extension-settings` | Open native VS Code extension settings without starting Pi. |
+| `/session` | Open Conversation details without starting Pi. |
+| `/skills` | Search loaded skills. |
+| `/commands` | Search loaded extension commands, prompt templates, and skills. |
+| `/reconnect` | Connect to Pi and refresh conversation history. |
+| `/reload` | Refresh approved Pi resources and the command catalog without a model prompt. |
+| `/compact` | Compact the current session through Pi, with optional instructions. |
+
+`/skills` and `/commands` can start Pi under the usual trust and project-resource rules.
+Choosing a result inserts its command without sending it.
+After connection, use `/skill:` to filter skills directly.
+Sidebar shortcuts take precedence over identically named Pi extension commands.
+Other TUI-only commands are not listed.
+
+### In-flight instructions
+
+When queuing is available, choose when Pi should receive your message:
+
+- **Steer** after the current tool finishes: click the up arrow or press Enter.
+- **Follow-up** after Pi finishes responding: press Alt+Enter on macOS or Linux, or Ctrl+Q on Windows (including remote WSL sessions).
+
+Check **Submission help** for shortcuts and **Steer** or **Follow-up** for pending messages.
+If delivery is uncertain, check history and **Restore drafts** before resending.
 
 ## Pi resources, branches, and terminal ownership
 
+Use these controls in an idle, trusted, file-backed workspace that matches the session's canonical working directory.
+Active queues, extension dialogs, and conflicting Apply, import, or restore operations block them.
+The bundled control extension uses the Pi 1.10.0 public API.
+Earlier Pi 1.3.0 results are historical.
+
 Resource reload and tree navigation do not send a model request.
-The bundled control extension uses the Pi 1.10.0 public API; earlier Pi 1.3.0 runtime evidence remains historical.
-
 If a control is missing, conflicts with another command, or cannot handle the session tree, Pi reports an error instead of sending a model prompt.
+A disconnect or refresh failure does not mean the operation failed.
+Inspect history before repeating it.
 
-A control operation may have changed the session even if Pi disconnected or failed to refresh.
-Inspect history before repeating any uncertain operation.
-Use **Restart Pi (Current Launch Policy)** for explicit recovery.
+### Reload resources or restart Pi
 
-Controls require an idle, trusted, file-backed workspace matching the session's canonical cwd.
-Active queues, extension dialogs, and conflicting Apply/import/restore operations block them.
-Reload clears temporary extension UI and pinned context but keeps the process's project-resource decision.
-A confirmed restart applies the current launch policy without replacing the persistent session or replaying a request.
+- **Refresh approved foreground resources:** Choose **More… → Reload Pi Resources** or run local `/reload` without attachments.
+  Reload clears temporary extension UI and pinned context but keeps the process's project-resource decision.
+- **Apply a new launch policy or recover the session:** Choose **Restart Pi (Current Launch Policy)** and confirm.
+  A restart does not replace the persistent session or replay a request.
 
-Session trees support up to 2,000 entries and 100 levels.
-Selected user text is limited to 50,000 characters; images are not restored into the composer.
-A successful fork or navigation does not overwrite a newer draft.
-Unsummarized navigation alone does not persist the selected leaf across process restart in Pi 1.3.0; submit a new branch message or use a separate fork/clone when persistence is needed.
-Before Pi saves the session header, the session ID can change during recovery.
-You can still import a session, but export and sharing require a saved source.
+### Browse, fork, or clone a session
 
+Choose **More… → Browse Session Tree / Fork / Clone**.
+Fork accepts user entries, including those on abandoned branches.
+Clone copies the active branch.
+Navigation never requests a summary or submits a draft.
+These actions do not restore files, Git state, or external effects.
+
+- Session trees support up to 2,000 entries and 100 levels.
+  Selected user text is limited to 50,000 characters.
+  Pi does not restore images into the composer.
+- A successful fork or navigation does not overwrite a newer draft.
+  In Pi 1.3.0, navigating without a summary does not preserve the selected leaf across a process restart.
+  To keep the selection, submit a new branch message or use a separate fork or clone.
+- Before Pi saves the session header, the session ID can change during recovery.
+  You can still import a session, but export and sharing require a saved source.
+
+### Hand off to a terminal
+
+Choose **Open in Terminal** to move the **Primary** session to a terminal instead of starting a second writer.
+The Sidebar writer stops.
+If cleanup is unverified, inspect remaining processes and confirm again before launch.
+Ordinary attachments and typed drafts remain available during handoff.
+
+The terminal uses the same bridge, read-only policy, and project-resource approval.
+A terminal process can receive the foreground bridge token, but independent background and worktree agents do not.
 In both the Sidebar and the controlled Pi terminal, `!` and `!!` can run without confirmation unless Pi or an installed extension requires it.
 
-**Open in Terminal** hands the **Primary** session to a terminal instead of starting a second writer.
-The Sidebar writer stops, and the terminal uses the same bridge, read-only policy, and project-resource approval.
-If stop cleanup is unverified, another inspection confirmation is required before launch.
-Cancellation or a terminal launch failure can leave ownership held; use **Return Pi from Terminal / Recover Ownership** after checking remaining processes.
-Closing a terminal is not proof that tools or descendants stopped.
-Terminal ownership survives window or Extension Host reload and blocks automatic Sidebar startup.
-Confirm the Return action to resume the same persistent session with the current launch policy.
-An invalid record requires explicit recovery and does not resume a guessed session.
-Ordinary attachments and typed drafts remain available during handoff.
-A terminal process can receive the foreground bridge token; independent background/worktree agents do not.
+Terminal ownership blocks automatic Sidebar startup and survives a window or Extension Host reload.
+Cancellation or a failed launch can leave the terminal in control.
+Closing it does not prove that tools or descendants stopped.
+
+1. Inspect remaining processes.
+2. Choose **Return Pi from Terminal / Recover Ownership** and confirm to resume the same persistent session with the current launch policy.
+   An invalid ownership record requires explicit recovery.
+   Pi does not guess which session to resume.
 
 The controlled terminal and selected Pi runtime run in the workspace Extension Host.
 Remote SSH, WSL, and container windows use that host's bundled package or explicit external executable and filesystem.
@@ -620,88 +748,112 @@ A new serializable component protocol or PTY design requires upstream support an
 
 ## Provider authentication
 
-Run **Pi: Sign In to Provider** or **Pi: Sign Out of Provider**, also available under **More…**.
-These actions require a trusted, file-backed workspace.
-The helper uses the selected Pi runtime on the workspace Extension Host and accepts only Pi **1.3.0, 1.5.2, or 1.10.0**.
-Unsupported installations fail without attempting another authentication route.
+Use a trusted, file-backed workspace.
+The helper uses the selected Pi runtime on the workspace Extension Host.
+It accepts only Pi **1.3.0, 1.5.2, or 1.10.0** and does not try another authentication route for unsupported installations.
 
-The chooser lists built-in provider IDs and available API-key/OAuth methods without reading the selected credential store.
-Extension-defined providers are not loaded.
-After you select a provider, confirm the host and Pi store affected.
-Pi writes credentials to the approved store.
-Enter credentials, private configuration, and complete manual redirects only in the masked native input.
-Browser/device approval opens only a validated HTTPS URL in your local browser.
-Pi owns redirect state and expiry checks.
+1. Run **Pi: Sign In to Provider** or **Pi: Sign Out of Provider**, also available under **More…**.
+2. Select a built-in provider.
+   The chooser lists provider IDs and available API-key or OAuth methods without reading the selected credential store or loading extension-defined providers.
+3. Confirm the host and Pi store to change.
+   Pi writes credentials to the approved store.
+4. For sign-in, enter credentials, private configuration, or complete manual redirects **only in the masked native input**.
+   Browser or device approval opens only a validated HTTPS URL in your local browser.
+   Pi checks redirect state and expiry.
 
-Sign-out removes Pi's stored credential, not provider access.
+**Sign-out removes Pi's stored credential, not provider access.**
 Environment and `models.json` credentials can remain effective.
-A catalog refresh failure does not mean the credential change failed.
-Restart a running Pi explicitly to refresh model availability; authentication does not change its selected model, conversation, or composer.
-Check the store before retrying an uncertain sign-in.
 
-API-key, browser, device, manual-redirect, and cancellation behavior has deterministic fixture coverage.
-Live-provider and remote authorization are not validated.
-The native input uses generic field labels to avoid forwarding potentially sensitive provider prose; provider-specific configuration flows can require Pi's own terminal UI.
-This is not a claim of all-provider native authentication support.
+A catalog refresh failure does not mean the credential change failed.
+Check the store before retrying an uncertain sign-in.
+Restart a running Pi explicitly to refresh model availability.
+Authentication does not change its selected model, conversation, or composer.
+
+The native input uses generic field labels to avoid forwarding potentially sensitive provider text.
+Some provider-specific flows require Pi's terminal UI.
+Deterministic fixtures cover API keys, browser and device flows, manual redirects, and cancellation.
+Live-provider and remote authorization remain unverified.
 
 ## Session transfer and sharing
 
-Use **Pi: Export Session**, **Pi: Import Session Copy**, or **Pi: Share Session**, also available under **More…**.
-Stop active work first.
-JSONL operations require the isolated helper with exactly Pi 1.3.0, 1.5.2, or 1.10.0; no UI transcript is used as a session backup.
+Stop active work before you run **Pi: Export Session**, **Pi: Import Session Copy**, or **Pi: Share Session**.
+These commands are also available under **More…**.
+JSONL operations require the isolated helper with exactly Pi 1.3.0, 1.5.2, or 1.10.0.
+The UI transcript is not a session backup.
 Pi 1.10.0 can defer creation of its session directory until the first save.
 The directory must exist before the extension can verify the session location.
 
-- **HTML export:** Pi's existing renderer, including the complete entry tree and abandoned branches; up to 32 MiB.
-- **JSONL export:** Pi SDK active-branch semantics at the captured active leaf; up to 32 MiB.
-  This is not a full-tree backup.
-- **JSONL import:** Complete Pi v3 tree, same canonical working directory, at most 50,000 entries, 8 MiB per line, 32 MiB per file.
-  Legacy/future versions, malformed references, unsupported entries, unsafe paths and links are rejected.
-  Images allow 5 MiB each and 25 MiB total.
-- **GitHub share:** Reviewed active-branch JSONL, at most 2 MiB, through the authenticated `gh` CLI on the Extension Host.
-  No automatic destination choice or upload.
-- **Radius share:** Blocked: no verified public artifact-upload contract in Pi 1.3.0.
-  No private endpoint is used.
+| Operation | Content | Size limit |
+| --- | --- | --- |
+| HTML export | Pi's renderer includes the complete entry tree and abandoned branches. | 32 MiB |
+| JSONL export | The Pi SDK exports only the active branch at the captured leaf, **not the full tree**. | 32 MiB |
+| JSONL import | Complete Pi v3 tree with the same canonical working directory | 50,000 entries, 8 MiB per line, 32 MiB per file |
+| GitHub share | Reviewed active-branch JSONL through the authenticated `gh` CLI on the Extension Host | 2 MiB |
 
-Choose a new filename for each local export; existing files are not replaced.
+Radius sharing is blocked because Pi 1.3.0 has no verified public artifact-upload contract.
+The extension does not use a private endpoint.
+
+### Export or import locally
+
+Choose a new filename for each local export.
+Pi does not replace existing files.
+If the file or active branch changes, prepare the JSONL export or share again.
+
+Import rejects older or newer formats, malformed references, unsupported entries, unsafe paths, and links.
+Imported images are limited to 5 MiB each and 25 MiB in total.
 Import creates a copy in Pi's configured session directory, which may differ from the source file's folder.
 Pi can append initialization metadata to the copy.
 Source files are unchanged.
 If activation fails or you cancel it, the copy remains available.
 Verify the active session before selecting the copy manually.
 
-If the file or active branch changes, prepare the JSONL export or share again.
+### Review and share on GitHub
 
-Sharing preparation is network-free.
-Inspect the exact read-only JSONL payload, optionally replace a literal in string values using masked input, and inspect again after each change.
-Confirm the upload separately to create a non-public GitHub gist from the inspected payload.
-A non-public gist is **not confidential storage**: anyone with its link can read it.
-Images, `!!` shell entries, tool arguments/output, thinking signatures, and custom metadata can contain secrets even when hidden in the conversation.
-Redacted JSONL can become non-resumable.
-Delete remote copies separately on GitHub; deleting local history does not remove an upload.
-Unknown upload completion is never retried automatically.
+**A non-public gist is not confidential storage.**
+Anyone with its link can read it.
+Images, `!!` shell entries, tool arguments and output, thinking signatures, and custom metadata can contain secrets even when hidden in the conversation.
+
+1. Prepare the share without sending data over the network.
+   You must choose the destination yourself.
+2. Inspect the exact read-only JSONL payload.
+   To redact text, use masked input to replace a literal in string values and inspect the result after each change.
+   Redaction can make the session impossible to resume.
+3. Confirm the upload separately to create a non-public GitHub gist from the inspected payload.
+
+The extension never uploads automatically or retries an upload whose outcome is unknown.
+Delete remote copies separately on GitHub.
+Deleting local history does not remove an upload.
 
 ## Panel content
 
-Look for Pi extension status in **More… → Conversation details → Extension status** and plain-text widgets above or below the composer.
-Treat these as extension-provided text, not verified identities, permission prompts, or host controls.
+### Extension status and widgets
+
+Open **More… → Conversation details → Extension status** to see Pi extension status.
+Plain-text widgets appear above or below the composer.
+Treat both as extension-provided text, not verified identities, permission prompts, or host controls.
 The public RPC contract was checked against Pi 1.3.0.
 
 Extension UI is memory-only.
 A new session, client replacement, disconnect, or extension disposal clears it.
 After an invalid or oversized update, the previous value can remain visible.
 
-Expand **Thinking** to read any thinking text the provider makes available.
-Redacted blocks show an unavailable-content label; signatures and hidden reasoning are never displayed.
-This display does not change the **Thinking** level or guarantee that a provider returns thinking.
+### Thinking and tool calls
 
-Thinking shares the [history limits](#conversation-controls) with message text.
-Thinking is not saved in VS Code workspace storage, added to prompts, or parsed as an edit proposal.
+Expand **Thinking** to read the thinking text a provider makes available.
+Redacted blocks show an unavailable-content label.
+The panel never displays signatures or hidden reasoning.
+Expanding a block does not change the **Thinking** level or guarantee that a provider returns thinking.
+
+Thinking shares the [history limits](#read-and-search-history) with message text.
+The extension does not save thinking in VS Code workspace storage, add it to prompts, or parse it as an edit proposal.
 
 Tool calls start collapsed.
-Expand it to inspect its status, input, output, and errors.
-Tool payloads are not saved in VS Code workspace storage; Pi session history has its own retention.
+Expand a call to inspect its status, input, output, and errors.
+The extension does not save tool payloads in VS Code workspace storage.
+Pi session history has its own retention rules.
 **Earlier history** cannot recover truncated tool details.
+
+### Markdown, math, and diagrams
 
 The panel renders Markdown with syntax highlighting for supported code blocks.
 
@@ -721,15 +873,21 @@ Native `@pi` chat and Pi HTML exports retain their own renderers.
 
 ## Settings
 
-Run **Pi: Extension Settings** or choose **Extension Settings** in the Pi view title's **⋯** menu.
-This opens native VS Code Settings for the extension without starting Pi.
+Choose a settings page from the Pi view title's **⋯** menu or run its command.
 
-Select the native settings scope before editing; available User, Workspace, folder, language, and remote-user targets depend on the window and each setting's declared scope.
-**Reset Setting** removes the selected target's override; another effective override can remain.
+| Command | What it changes | How to save |
+| --- | --- | --- |
+| **Pi: Extension Settings** | Extension preferences in native VS Code Settings | Changes save automatically. |
+| **Pi: Pi Configuration** | [Native Pi files and MCP settings](#native-pi-settings-and-mcp) | Choose **Save** for each row. |
+
+### Extension settings
+
+Opening native Settings does not start Pi.
+Select the scope before editing.
+Available User, Workspace, folder, language, and remote-user targets depend on the window and the setting's declared scope.
+**Reset Setting** removes only that target's override.
+Another override can remain in effect.
 See [VS Code Settings](https://code.visualstudio.com/docs/configure/settings#_settings-editor) for native controls.
-
-Choose **Pi Configuration** in the same menu to [edit Pi files](#native-pi-settings-and-mcp).
-Save each row explicitly there, unlike the automatic saves in native Settings.
 
 Executable, provider, model, thinking, and project-resource settings are used when a Pi process starts.
 Running foreground and background sessions are unchanged.
@@ -747,48 +905,62 @@ For launch and editor settings, see [Runtime selection and recovery](#runtime-se
 
 ### Native Pi settings and MCP
 
-Run **Pi: Pi Configuration** and select **Global Pi** or **Project Pi** under **Save to**.
-Use its **Open Extension Settings** action for extension settings.
-Expand **File locations and precedence** for scope details.
-Use **Advanced** for the native Pi settings and MCP management dialogs.
+Use a trusted, file-backed workspace, even for global settings.
+Run **Pi: Pi Configuration** and select a target under **Save to**:
 
-Enter provider and model IDs manually, including custom IDs.
-This page does not check model availability or read credentials to suggest IDs.
-Enter scoped model patterns in order, one per line.
-These patterns are not access control.
+- **Global Pi** uses the Extension Host's `~/.pi/agent`, or `PI_CODING_AGENT_DIR` when set.
+- **Project Pi** uses `.pi` in the first workspace folder, even in multi-root workspaces.
 
-To change an inherited value, choose **Set global override** or **Set project override**.
-Neither saved values nor drafts necessarily match the running session.
-Choose **Save** to write an override, even when its value matches the inherited one.
-**Discard changes** removes the local draft without changing saved files or removing a saved override.
-
-To restore inheritance, choose **Remove global override** or **Remove project override** from the row menu.
-Only that scope's saved override is removed.
-Drafts remain separate by native scope and setting and survive failed saves and scope changes.
-If a draft is stale, **Reload row** discards its edits and reads the latest value before you edit again.
-**Reload saved values** preserves unrelated drafts and does not reload Pi resources.
-Closing the panel discards these drafts.
-
-For MCP servers, you can save or reset the enabled state and exposure at the selected scope.
-Project metadata overrides preserve inherited transport and credentials.
-Configured state is not connection evidence; connection state remains **unknown**.
-The form does not receive raw configuration files, MCP commands, URLs, arguments, environment or header values, or OAuth objects.
-
-Global Pi uses the Extension Host's `~/.pi/agent`, or `PI_CODING_AGENT_DIR` when set.
-Project Pi uses `.pi` in the first workspace folder, even in multi-root workspaces.
 Remote windows use the remote Extension Host's paths.
-Native controls require a trusted, file-backed workspace, including for Global Pi.
+Expand **File locations and precedence** for scope details.
+Choose **Open Extension Settings** to return to VS Code settings.
+Opening the form or native dialogs does not start Pi or connect to servers.
+
+#### Edit and save an override
+
+1. Choose **Set global override** or **Set project override** to change an inherited value.
+2. Edit the setting.
+   Enter provider and model IDs manually, including custom IDs.
+   The form does not check model availability or read credentials to suggest IDs.
+   Enter scoped model patterns in order, one per line.
+   These patterns do not control access.
+3. Choose **Save** to write the override, even if its value matches the inherited one.
+   To restore inheritance, choose **Remove global override** or **Remove project override** from the row menu.
+   This removes only the selected scope's saved override.
 
 The first explicit override save creates only the required `settings.json` or `mcp.json` and missing Pi directories.
 Opening the form or resetting an absent override creates nothing.
+Saving does not install packages, connect servers, or approve project resources.
+
 Project overrides stay **inactive** while project-resource approval is off.
 Use **Review project approval setting** to inspect `pi.approveProjectResources` in VS Code Settings.
-Opening that setting does not change approval, trust, or runtime state; editing Pi files does not activate or approve project resources.
+Opening that setting does not change approval, trust, or runtime state.
+Editing Pi files does not activate project resources.
 
-**Save** changes files only, not running sessions.
+#### Manage drafts and running sessions
+
+Drafts are separate for each scope and setting.
+They survive failed saves and scope changes, but closing the panel discards them.
+
+- **Discard changes** removes the local draft without changing saved files or removing a saved override.
+- **Reload row** discards edits to a stale row and reads the latest value.
+- **Reload saved values** preserves unrelated drafts and does not reload Pi resources.
+
+**Save** changes files only.
+Neither saved values nor drafts necessarily match the running session.
 Choose **Restart Pi…** and confirm to use the current launch policy.
-Cancellation or failure retains saved files and drafts; failure reports runtime uncertainty and requires inspection before retry.
+Cancellation or failure retains saved files and drafts.
+If restart fails, inspect the uncertain runtime state before retrying.
 Resumed-session values and VS Code launch overrides can still take precedence after restart.
+
+#### MCP servers and advanced controls
+
+For MCP servers, you can save or reset the enabled state and exposure at the selected scope.
+Project metadata overrides preserve inherited transport and credentials.
+The form shows the connection state as **unknown** because a saved configuration does not prove the server is connected.
+The form does not receive raw configuration files, MCP commands, URLs, arguments, environment or header values, or OAuth objects.
+
+Choose **Advanced** for native Pi settings and MCP management dialogs.
 
 - **Pi: Open Native Pi Settings** opens native dialogs for Global Pi or Project Pi `settings.json` overrides.
 - **Pi: Native Runtime Controls (Global Save)** changes queue grouping, auto-compaction, or auto-retry for idle foreground Pi and requests a **Global Pi** save.
@@ -799,14 +971,15 @@ Resumed-session values and VS Code launch overrides can still take precedence af
 - **Pi: Apply Saved Native Configuration (Reload Resources)** reloads resources but does not apply startup model preferences.
   A failed apply retains the saved file and reports that active state is not verified.
 
-Opening the form or native dialogs does not start Pi or connect to servers.
-Saving does not install packages, connect servers, or approve project resources.
-Common edits require a trusted file-backed workspace, bounded regular canonical files and fresh revisions; unrelated members remain unchanged.
-Both existing `settings.json` and `mcp.json` files have an explicit advanced native editor action with a warning.
-It uses normal VS Code Save and backups, not the bounded control workflow.
+Common edits require bounded regular files at canonical paths and fresh revisions.
+They preserve unrelated members.
+For an existing `settings.json` or `mcp.json`, you can open the advanced native editor after a warning.
+It uses normal VS Code Save and backups instead of the bounded controls.
 For an absent file, save an override through the common controls first.
-See [Native configuration contract](native-configuration.md) for persistence, CLI trust differences, safe-write limits and upstream API gaps.
-Native MCP tools can already be inherited from Pi; this management surface does not replace Pi's MCP client or add a permission policy.
+
+Pi can already supply inherited MCP tools.
+These controls do not replace Pi's MCP client or add a permission policy.
+See [Native configuration contract](native-configuration.md) for persistence, CLI trust differences, safe-write limits, and upstream API gaps.
 
 ## Security and limits
 
@@ -823,7 +996,7 @@ Prompts and approved context are sent to Pi through standard input, not command-
 The selected provider receives that content under its own data policy.
 Transcript state stores image metadata, but not Base64 image payloads.
 
-Key operational limits:
+### Response, attachment, and review limits
 
 - Persistent Pi responses are limited to 64 MiB per RPC line, bridge messages to 1 MiB, and one-shot Pi output to 5 MiB.
 - Attachments allow 8 items and 400,000 total text characters, including up to 5 images of 5 MiB each.
@@ -832,16 +1005,25 @@ Key operational limits:
 - Semantic lookups return at most 50 locations with a five-second provider deadline.
   Attachments include at most 20 excerpts of 4,000 characters each, within the existing attachment limits.
   Language providers can activate third-party extensions and require workspace trust.
-- Workspace diagnostic repair selects at most 100 errors/warnings in 20 files, 100,000 characters per file and 400,000 serialized characters per request/response.
-  Existing dirty buffers are included; other document text must match safely captured disk bytes.
-  Unknown paths, symlinks, stale/read-only targets and unverifiable text encodings are rejected.
-  One workspace edit supports native Undo.
+
+### Repair and recovery limits
+
+- Workspace diagnostic repair supports up to 100 errors or warnings in 20 files, 100,000 characters per file, and 400,000 serialized characters per request or response.
+  It includes existing unsaved buffers.
+  Other document text must match safely captured disk bytes.
+  Pi rejects unknown paths, symlinks, stale or read-only targets, and unverifiable text encodings.
+  The repair uses one workspace edit with native Undo.
 - Failed-test repair accepts an executable and argument array, not a shell expression.
-  Runs stop after 60 seconds, output is capped at 256 KiB, and repair is limited to two attempts.
-  Apply asks for save/rerun approval and revalidates the source before changing its buffer; cancellation or rejected workspace aliases leave no repair to save later.
+  Each run stops after 60 seconds and caps output at 256 KiB.
+  Repair is limited to two attempts.
+  **Apply** asks for save and rerun approval and revalidates the source before changing the buffer.
+  Cancellation or rejected workspace aliases leave no repair to save later.
 - Checkpoints keep up to 20 requests in memory and restore only deterministically observed edits to captured regular text files.
   Overlapping interactive requests and later operations from another owner conservatively invalidate restoration, without dropping failed-restore snapshots.
   Direct-shell effects are non-restorable.
+
+### Shell, queue, and debugger limits
+
 - Direct shell accepts up to 8,000 command characters and retains up to 64,000 output characters per card.
   Commands have a 60-second deadline.
   If cancellation or timeout leaves cleanup uncertain, inspect remaining processes.
@@ -859,20 +1041,24 @@ Read [Security and Privacy](security.md) for trust boundaries and safeguards.
 
 The VS Code extension and bundled Pi bridge communicate over an authenticated local connection.
 
-The bridge provides `vscode_context`, `vscode_code_context`, `vscode_open_file`, and `vscode_notify` for sidebar sessions, concurrent editor sessions, and sidebar **Open in Terminal** handoffs.
+The bridge provides `vscode_context`, `vscode_code_context`, `vscode_open_file`, and `vscode_notify` for Sidebar sessions, concurrent editor sessions, and Sidebar **Open in Terminal** handoffs.
 Each additional session uses its own authenticated bridge.
-Only Primary sets the bridge environment for future integrated terminals.
-The additional `vscode_annotate` tool is restricted to the **Primary** Sidebar session and requires separate private authorization.
+Only **Primary** sets the bridge environment for future integrated terminals.
+The [`vscode_annotate` tool](#temporary-passage-annotations) requires separate private authorization and works only in the **Primary** Sidebar session.
 
-A new ordinary integrated terminal inherits the authenticated bridge environment and bridge path, but plain `pi` does not load the bridge.
-The following commands require a separately available external Pi; the bundled runtime does not add `pi` to PATH.
-Load the bridge explicitly when you need these tools:
+### Load the bridge in an ordinary terminal
+
+A new integrated terminal inherits the authenticated bridge environment and path, but plain `pi` does not load the bridge.
+Use a separately installed external Pi because the bundled runtime does not add `pi` to PATH.
+To load the bridge, run:
 
 ```bash
 pi --extension "$PI_VSCODE_BRIDGE_EXTENSION"
 ```
 
 In PowerShell, use `pi --extension $env:PI_VSCODE_BRIDGE_EXTENSION`.
+
+### Integrate with other extensions
 
 Other Pi extensions can use `pi.events` to send an allowlisted `vscode:request` and receive a correlated `vscode:response` or `vscode:event`.
 
