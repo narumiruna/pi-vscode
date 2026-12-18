@@ -1,30 +1,23 @@
 # Development and release
 
 Run commands from the repository root.
-See the [user guide](user-guide.md) for installation alternatives and the [overview](../README.md) for normal Marketplace installation.
-
-## Install from source
-
-Building from source requires Node.js 22.19 or newer, npm, and a POSIX shell available as `sh`.
+Use Node.js 22.19 or newer, npm, and a POSIX shell available as `sh`.
 On Windows, install Git for Windows and add its `sh` command to `PATH`.
 
-```bash
-npm ci
-npm run install:extension
-```
+| Task | Instructions |
+| --- | --- |
+| Build or check a change without installing | [Development](#development) · [Build and package](#build-and-package) · [Browser checks](#browser-checks) · [Native VS Code checks](#native-vs-code-checks) |
+| Test a workflow | [Sidebar concurrency](#sidebar-concurrency-validation) · [Checkpoints](#checkpoint-capture-validation) · [File completion and rendering](#settlement-file-completion-and-streamed-rendering-validation) · [Diagnostics](#operation-diagnostics-validation) |
+| Check compatibility | [Bundled runtime](#bundled-runtime-validation) · [Pi SDK](#isolated-pi-public-sdk-check) · [Remote drafts](#remote-draft-storage-check) · [Screen reader](#real-screen-reader-check) |
+| Install or publish | [Install from source](#install-from-source) · [Local debugging](#local-installation-and-debugging) · [Release](#release) |
 
-`npm run install:extension` packages and installs the VS Code extension, then removes the exact legacy global bridge filenames created by older releases.
-It does not install a Pi extension under `${PI_CODING_AGENT_DIR:-~/.pi/agent}`.
-
-Use `npm run install:vsix` to package and install without the legacy global bridge cleanup.
-`npm ci` installs the locked dependencies, not the extension.
-Bundled Pi needs no global Pi or Node.js command at runtime.
-
-Run **Developer: Reload Window** after installation.
-Use **More… → Open in Terminal** for an automatically bridged Pi session.
-For an ordinary integrated terminal, see [Extension bridge](user-guide.md#extension-bridge).
+For regular use, follow the [Marketplace instructions](../README.md#install) or [installation alternatives](user-guide.md#installation-alternatives).
 
 ## Development
+
+Install the locked dependencies, run the tests, and check formatting and lint rules.
+These steps do not install the extension.
+Run build and test commands one at a time because they share generated assets.
 
 ```bash
 npm ci
@@ -32,20 +25,20 @@ npm test
 npm exec --yes --package=@biomejs/biome@2.5.13 -- biome check src resources
 ```
 
-### Build and package
-
-`npm run package` overwrites `pi.vsix`.
-To check an existing archive without rebuilding it, run `npm run test:bundled-runtime`.
-
 The background result tests simulate linked worktrees.
-Passing these tests does not verify removal of a real linked worktree.
+They do not verify removal of a real linked worktree.
+
+### Build and package
 
 #### Build order
 
-`npm run watch` watches only host TypeScript.
-Rerun `npm run compile` after renderer or style changes.
-Run compile-based commands sequentially.
-Their shared generated assets can conflict when multiple builds run at the same time.
+- Run `npm run compile` to check host and browser TypeScript and build the bundled renderer assets.
+- `npm run watch` watches only host TypeScript.
+  Rerun `npm run compile` after renderer or style changes.
+- `npm run package` runs the full test suite and **overwrites `pi.vsix`**.
+- `npm run test:bundled-runtime` checks an existing archive without rebuilding it.
+
+#### Dependency versions
 
 Keep `@types/vscode` aligned with the minimum VS Code version and `@vscode/test-electron` on 3.1.0 for Node.js 22 support.
 The `package.json` overrides pin Pi's `minimatch` to 11.0.18 and `semver` to 7.8.6.
@@ -55,7 +48,7 @@ Recheck the overrides and CLI entry when updating Pi or `@vscode/vsce`.
 
 ### Listing screenshots
 
-After compilation, capture the README images with the installed Playwright Chromium:
+Compile the extension and [install Playwright Chromium](#browser-checks) before capturing the README images:
 
 ```bash
 node scripts/capture-readme.mjs
@@ -68,7 +61,9 @@ Review both images after changing the renderer or capture data.
 
 ### Browser checks
 
-Install local Playwright Chromium before running browser checks:
+Install local Playwright Chromium before running browser checks.
+On WSL, the test launchers pass `--ozone-platform=wayland`.
+Check WSL before any other Chromium or VS Code launch and use that argument when applicable.
 
 ```bash
 npm exec -- playwright-core install chromium
@@ -79,11 +74,62 @@ npm run test:settings
 
 Run `npm run test:rich-content` after renderer changes and `npm run test:thinking-picker` after thinking-picker changes.
 None of these checks uses a live model.
-On WSL, the test launchers pass `--ozone-platform=wayland`.
-Check WSL before any other Chromium or VS Code launch and use that argument when applicable.
 
-For the fixed status relocation, unit and browser checks passed, as did full Linux native UI suites on VS Code 1.106.0 and 1.142.0.
+**Earlier results:** The fixed status relocation passed unit and browser checks and full Linux native UI suites on VS Code 1.106.0 and 1.142.0.
 Real screen-reader, remote, and Windows/macOS UI checks were not rerun for this relocation; see [Composer behavior and validation](composer-ux.md) for evidence and coverage limits.
+
+### Native VS Code checks
+
+Native checks download a VS Code test build into the system temporary cache and use disposable profiles and workspaces.
+UI checks use a deterministic Pi RPC fixture.
+Playwright connects only to the disposable profile's loopback debugging endpoint.
+These checks do not use a live model, your VS Code profile, or your workspace.
+Report browser, native, remote, platform, and live-provider results separately.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run test:native -- 1.146.0` | Isolated Extension Host assertions against the minimum supported VS Code version. |
+| `xvfb-run -a npm run test:native-ui -- 1.146.0` | Linux workbench UI checks with fixture Pi responses. |
+
+On headless Linux, also prefix `test:native` with `xvfb-run -a`.
+Replace `1.146.0` with `stable` to check the current VS Code release.
+Append `untrusted` to `test:native` for Restricted Mode.
+
+#### Native UI selectors
+
+Append a selector after the VS Code version in the `test:native-ui` command.
+Only `settings` supports both Linux and macOS.
+The other native UI modes are Linux-only.
+
+| Selector | What it checks |
+| --- | --- |
+| `alias` | A workspace opened through a directory symlink |
+| `packaged` | Installation and testing of the local `pi.vsix` in a disposable profile |
+| `settings` | Native Settings and Pi Configuration with fixture-only file edits |
+| `transfer` | Export, import, sharing, and authentication dialogs with fake credentials and cancelled browser and upload approvals, without contacting a provider or GitHub |
+| `annotations` | The production editor-annotation workflow in isolation |
+| `annotation-prototype` | A test-only native comment thread, not production authorization or lifecycle handling |
+| `selection` | **Ask About Selection** before the Sidebar opens |
+| `editor` | Multiline editor and timed confirmation fixtures |
+| `session-switch` | [Session switching](#sidebar-concurrency-validation) during development, not a substitute for the full UI suite |
+| `output-diagnostics` | [Show Output](#operation-diagnostics-validation) in a source development profile |
+
+**Settings:** On macOS, run `TMPDIR=/private/tmp npm run test:native-ui -- 1.146.0 settings` and repeat with `stable`.
+This local mode does not cover remote-user targets or native virtual workspaces.
+Earlier Linux x64 checks on VS Code 1.140.0 and 1.143.0 verified the order of **Extension Settings** and **Pi Configuration** in the overflow menu.
+They also covered keyboard opening and Escape, both destinations, and the renamed panel cross-link.
+Both commands declare gear icons, but the tested native overflow menus render text labels without icons.
+
+**Annotations:** The foreground Pi fixture sends loopback requests.
+Unit tests check registered-tool execution separately.
+The prototype failed the earlier no-navigation check when VS Code opened the Comments panel.
+With explicit user authorization, the revised check permits the panel to open and the layout, visible range, or scroll position to change.
+It still checks source tabs, selections, buffers, files, and editor focus.
+Explicit tab, selection, focus, reveal, or scroll operations and settings overrides remain prohibited.
+
+The initial-state production fixture passed on Linux x64 with VS Code 1.140.0 and 1.143.0.
+Earlier prototype checks covered initially expanded threads, but the prototype was not rerun for this setting change.
+See [Native annotation thread validation](annotation-thread-feasibility.md) for commands, historical failures, and remaining platform and accessibility checks.
 
 ### Isolated Pi public-SDK check
 
@@ -93,14 +139,17 @@ It requires no authentication, model calls, or uploads.
 
 ### Bundled runtime validation
 
-See [Pi 1.10.0 regression checks](bundled-runtime-validation.md#pi-1100-regression-checks) for current evidence and validation limits.
-Earlier Pi 1.3.0 and 1.5.2 results are historical.
-No live-provider or remote compatibility is verified by this update.
+Use [Pi 1.10.0 regression checks](bundled-runtime-validation.md#pi-1100-regression-checks) for current evidence.
+The Pi 1.3.0 and 1.5.2 results are historical.
+These checks do not establish remote or live-provider compatibility.
 
-Do not infer platform compatibility from a Linux-built tree or asset presence.
+Do not infer platform compatibility from a Linux build or the presence of assets.
 Do not prune required runtime assets without testing the extracted archive.
+Offline checks do not authorize model requests, logins, live MCP services, installation into existing profiles, or publication.
 
-Run the final gates sequentially after `npm ci`:
+#### Check the extracted archive
+
+After `npm ci`, run these commands in order:
 
 ```bash
 npm test
@@ -110,11 +159,20 @@ npm run package
 npm run test:bundled-runtime
 ```
 
-On macOS, the retained baseline uses `TMPDIR=/private/tmp npm test -- --maxWorkers=1` to avoid temporary-directory symlink rejection and concurrent-fixture timeouts.
-The smoke check uses disposable stores and workspaces, without global Pi or Node.js lookup, provider requests, or model calls.
-No extension installation or publication is part of these commands.
+The recorded macOS run used `TMPDIR=/private/tmp npm test -- --maxWorkers=1` to avoid temporary-directory symlink rejection and concurrent-fixture timeouts.
+The smoke check uses disposable stores and workspaces.
+It does not look up global Pi or Node.js commands, contact providers, or call a model.
+The commands above do not install or publish the extension.
 
-After compilation, use the dedicated real-runtime native runner on an authorized desktop test host:
+#### Check the bundled runtime in VS Code
+
+Use the native runner only on an authorized desktop test host after compilation.
+On headless Linux, prefix each command with `xvfb-run -a`.
+
+**Stop if a Keychain or credential-store prompt appears.**
+Do not accept a reset or repair.
+Keep the real GUI `HOME` on macOS.
+An earlier probe with a substitute home triggered a login Keychain prompt and stopped without a reset.
 
 ```bash
 node scripts/test-bundled-native.mjs 1.146.0
@@ -123,26 +181,24 @@ node scripts/test-bundled-native.mjs 1.146.0 untrusted
 node scripts/test-bundled-native.mjs stable untrusted
 ```
 
-On headless Linux, prefix each native command with `xvfb-run -a`.
-The runner preserves the GUI process's real HOME, uses disposable VS Code profiles and Pi stores, verifies the installed build's in-memory secret-storage bypass before launch, and disables built-in authentication and Copilot extensions.
-Do not fabricate GUI HOME on macOS: an earlier probe triggered a login Keychain prompt and was stopped without a reset.
-Stop on any Keychain or credential-store prompt; do not accept a reset or repair command.
-Native results must identify actual VS Code, Electron, Node.js, OS and architecture versions.
-Report these results separately from extracted-archive smoke, browser fixtures, remote hosts, and live-provider checks.
+The runner preserves the GUI process's real HOME and uses disposable VS Code profiles and Pi stores.
+Before launch, it verifies the installed build's in-memory secret-storage bypass and disables built-in authentication and Copilot extensions.
 
-[Bundled runtime validation](bundled-runtime-validation.md) retains discovery, exact local evidence, pending release gates, and the external handoff.
-Unresolved distribution/runtime requirements must be resolved before release, not silently waived.
-No model request, login, live MCP service, installation into an existing profile, or publication is authorized by the offline checks.
+Record the actual VS Code, Electron, Node.js, OS, and architecture versions.
+Report native results separately from extracted-archive smoke checks, browser fixtures, remote hosts, and live providers.
+Resolve outstanding distribution and runtime requirements before release.
+See [Bundled runtime validation](bundled-runtime-validation.md) for discovery, local results, and remaining release checks.
 
 ### Sidebar concurrency validation
 
-Dated quick-switch and editor-panel evidence does not validate concurrent Sidebar selection or the shared pool.
+Earlier quick-switch and editor-panel checks do not cover concurrent Sidebar selection or the shared session pool.
 
-Prepare locked dependencies, local Chromium, and VS Code test artifacts before network-disabled fixture execution.
-Use a disposable sandbox with isolated stores/profiles, no host credentials or home mounts, and only the required toolchain.
-Record sandbox setup failures separately from test results; a missing prerequisite leaves the gate pending, not waived.
-Compile-based commands share generated assets and must run sequentially.
-After preparation, run:
+1. Prepare locked dependencies, local Chromium, and VS Code test artifacts before disabling network access.
+2. Use a disposable sandbox with isolated stores and profiles, no host credentials or home mounts, and only the required toolchain.
+   Report setup failures separately from test results.
+   A missing prerequisite leaves the check pending.
+3. Disable network access for fixture runs.
+   Run the following commands sequentially because they share generated assets.
 
 ```bash
 npm run compile
@@ -159,52 +215,66 @@ xvfb-run -a npm run test:native -- stable untrusted
 xvfb-run -a npm run test:native-ui -- stable
 ```
 
-Resolve and record the actual stable version and native Electron/Node.js/OS/architecture versions.
-On a desktop Linux host, omit `xvfb-run -a` only when an available display is intended.
-Check the WSL launch argument described under [Browser checks](#browser-checks); local Linux under WSL is not Remote WSL validation.
-The focused native `session-switch` selector is available for iteration, not a substitute for final full native UI runs.
-No runtime artifact or distribution change is required for this feature; packaging is not part of this validation unless separate asset inspection becomes necessary.
-Do not install into an existing profile, authenticate, call a live provider, or publish a package to validate these scenarios.
+Record the resolved stable version and the actual Electron, Node.js, OS, and architecture versions.
+On Linux, omit `xvfb-run -a` only if you intend to use an available desktop display.
+See [Browser checks](#browser-checks) for the WSL launch argument.
+Local Linux under WSL does not validate Remote WSL.
+
+Use `session-switch` for focused checks, then run the full native UI suites.
+Sidebar concurrency requires no runtime or distribution changes.
+Package only if you need to inspect assets separately.
+Do not install into an existing profile, authenticate, call a live provider, or publish a package for these scenarios.
 
 #### Manual and native scenarios
 
-Use deterministic Pi fixture responses and disposable profiles for the following checks.
-Use the verification table below to distinguish automated coverage from the remaining platform and human review.
+Use deterministic Pi fixtures and disposable profiles.
+A, B, and C are separate conversations.
+Compare the results with [Current verification](#current-verification) to identify checks that still require another platform or a human reviewer.
 
-1. **Two ordinary Sidebar requests.**
-   Start A, select an already live B through Sessions, submit in B, and return to A while both run.
-   Repeat through View all, native Switch Session, and Previous/Next.
-   Verify independent streams, equal-text queued instructions with different attachment snapshots, drafts, model/thinking choices, history windows, and Stop.
-   Stop A and verify B continues; selection must not send RPC `switch_session` or abort to A.
-2. **Open saved or new work during A.**
-   While A runs, open a previously unloaded saved B, then create C from New Session and the Sessions composer.
-   Repeat Resume Session and local `/new`/`/resume` without attachments/prepared actions.
-   Verify no opening confirmation appears and each session has a separate writer and retains its own composer.
-   Cancel the Resume picker and verify the selection and draft are unchanged.
-   Exercise editor-owned file reveal, shared capacity with editor panels, cancelled Close Session, verified cleanup, and retained writer/slot/root quarantine on uncertain cleanup.
-3. **Authoritative Sessions activity.**
-   Observe Running through startup/tools/retry/compaction/queue settlement, Waiting for input during source-labelled input/approval, and Completed/Failed/Stopped after their distinct outcomes.
-   Select B while A waits and respond to A's dialog; verify the reply and Stop remain A-bound, including equal request IDs in B.
-   Keep connection/delivery/cleanup warnings separate from activity and do not infer Completed from saved history.
-4. **Unread settled results.**
-   Let hidden A settle while B or Sessions is displayed; verify A has an accessible unread marker.
-   Select A with earlier history or paused following and verify it stays unread.
-   Render its exact result in visible latest-following detail and verify acknowledgement.
-   Race a newer result against an older acknowledgement, hide/re-resolve the Sidebar, and test stale/cross-session acknowledgements without clearing the newer result.
-5. **Primary-only boundaries and lifecycle.**
-   Verify **Primary** remains the service-owner label as selection changes.
-   Select an auxiliary entry and exercise ordinary controls; confirm its privileged actions are omitted or rejected and global editor/review/repair/settings/authentication routes still target Primary.
-   Check terminal environment/handoff/recovery, restart, annotations, primary restore/cache keys, and public bridge broadcast without focus-based retargeting.
-   Verify actual RPC session/resource mutations, direct shell, Apply/import/restore, and background gates remain exclusive while display selection remains available.
-   Test canonical aliases/duplicate writers, changed headers/workspaces/trust/policy, checkpoint overlap, keyboard/focus, narrow themes, CSP, and unexpected network requests.
-   Reload without auxiliary restart, queue replay, durable status/unread, or additional persistent transcript keys; retain existing consent and aggregate draft-store limits.
+1. **Run two Sidebar requests.**
+   Start a request in A, select a live B through **Sessions**, submit in B, and return to A while both run.
+   Repeat through **View all**, native **Switch Session**, and **Previous/Next**.
+   Check that streams, drafts, model and thinking choices, history windows, and **Stop** remain independent.
+   Queue identical text with different attachment snapshots and verify that each session keeps its own attachments.
+   Selection must not send an RPC `switch_session` or abort to A.
+   Stop A and verify that B continues.
+2. **Open a saved or new session while A runs.**
+   Open a saved B that is not already loaded, then create C from **New Session** and from the Sessions composer.
+   Repeat with **Resume Session** and local `/new` and `/resume`, without attachments or prepared actions.
+   Check that no opening confirmation appears and each session keeps its own writer and composer.
+   Cancel the Resume picker and verify that the selection and draft do not change.
+   Test revealing editor-owned files, sharing capacity with editor panels, cancelling **Close Session**, and completing verified cleanup.
+   If cleanup is uncertain, check that the writer, slot, and root stay blocked.
+3. **Check activity and input routing.**
+   Expect **Running** through startup, tools, retry, compaction, and queue settlement.
+   Expect **Waiting for input** during a source-labelled input or approval dialog.
+   Select B while A waits, then answer A's dialog.
+   Check that the reply and **Stop** still target A, even if B has the same request ID.
+   Verify **Completed**, **Failed**, and **Stopped** for their respective outcomes.
+   Do not infer completion from saved history or combine activity with connection, delivery, or cleanup warnings.
+4. **Check unread results.**
+   Let A finish while B or **Sessions** is visible.
+   Verify an accessible unread marker on A.
+   Open A with earlier history or paused following and check that the marker remains.
+   Verify acknowledgement only when the visible conversation follows the latest output and renders the exact result.
+   Deliver a newer result while an older acknowledgement is pending, then hide and reopen the Sidebar so its view resolves again.
+   Stale acknowledgements and acknowledgements from other sessions must not clear the new marker.
+5. **Check Primary ownership and reload.**
+   Change the selection and verify that **Primary** still identifies the service owner.
+   Test ordinary controls in an auxiliary session.
+   Privileged actions must be absent or rejected, and global editor, review, repair, settings, and authentication actions must still target Primary.
+   Check terminal environment, handoff and recovery, restart, annotations, Primary restore and cache keys, and public bridge broadcasts after focus changes.
+   Keep session and resource mutations over RPC, direct shell, Apply, import, restore, and background operations exclusive while allowing display selection.
+   Test canonical aliases, duplicate writers, changed headers, workspace, trust and policy changes, checkpoint overlap, keyboard focus, narrow themes, CSP, and unexpected network requests.
+   Reload and verify that auxiliary sessions do not restart, queues do not replay, and status and unread markers do not persist.
+   Verify that no new persistent transcript keys appear and that consent and aggregate draft limits still apply.
 
 #### Current verification
 
-Validation on 2026-11-17 used network-disabled `bwrap` copies, isolated stores/profiles, Node.js 26.8.2, and a private Wayland compositor with a virtual input seat.
-See [the feature matrix](feature-matrix.md#concurrent-sidebar-sessions) for exact scenario evidence and retained external handoff.
-Native fixtures wait for completed file-watcher reloads and current picker transitions, without replaying writes or weakening production guards.
-In this run, the concurrency fixture followed the exact prompt and history checks to avoid changing their inputs.
+The 2026-11-17 run used network-disabled `bwrap` copies, isolated stores and profiles, Node.js 26.8.2, and a private Wayland compositor with a virtual input seat.
+Native fixtures wait for file-watcher reloads and picker transitions without replaying writes or weakening production checks.
+The concurrency fixture ran after the exact prompt and history checks to avoid changing their inputs.
+See [the feature matrix](feature-matrix.md#concurrent-sidebar-sessions) for scenario results and remaining checks.
 
 | Gate | Result |
 | --- | --- |
@@ -219,9 +289,10 @@ Do not infer those results from Linux/WSL, DOM, or earlier editor-panel checks.
 
 ### Session quick switch validation
 
-This section records historical validation before the Pi 1.5.2 and VS Code 1.146.0 update, not reruns with the new dependencies.
-Local validation on 2026-10-22 used Node.js 26.8.2 and a Linux x64 Extension Host under a WSL2 kernel.
-These local Linux runs do not verify VS Code Remote WSL.
+**Historical results, 2026-10-22.**
+These checks predate the Pi 1.5.2 and VS Code 1.146.0 update and were not rerun with the new dependencies.
+They used Node.js 26.8.2 and a Linux x64 Extension Host under a WSL2 kernel, not VS Code Remote WSL.
+See [Sidebar concurrency validation](#sidebar-concurrency-validation) for current results and limits.
 
 | Check | Result |
 | --- | --- |
@@ -233,69 +304,33 @@ These local Linux runs do not verify VS Code Remote WSL.
 | `npm run test:rich-content` | Passed, including clipboard success/failure IPC and lifecycle assertions. |
 | `npm run package` | Passed full tests and extracted bundled-runtime smoke; ZIP inspection confirmed all three commands and guarded shifted chords. |
 
-See [Sidebar concurrency validation](#sidebar-concurrency-validation) for current results and limits.
-Generated native default-keybinding JSON confirmed no Linux built-in conflicts for the shifted chords.
-Static checks of VS Code 1.140.0 and 1.143.0 bundles found conflicts with the original unshifted Git and macOS editor-group chords; the final chords avoid these known conflicts.
+#### Shortcut and fixture findings
 
-Full-suite validation corrected stale fixture expectations without changing production rendering or native settings behavior.
-The dirty-native-settings picker timeout was reproduced from unmodified `origin/main` at `1affb5a`; the fixture now checks rejection before scope selection and verifies retained editor text through an explicit save.
-Clipboard assertions now read the actual VS Code host clipboard instead of replacing the unused browser API; deterministic failure coverage remains in unit and browser tests.
-Composer navigation consumes prior fixture output before testing blocker-only changes, and message-heading assertions include the existing Tool role.
-An initial 1.143.0 run timed out while reopening the existing More picker; two later full runs passed without a code change for that timeout.
+Generated native default-keybinding JSON showed no Linux built-in conflicts for the shifted chords.
+The original unshifted chords conflicted with Git and macOS editor-group shortcuts in static checks of VS Code 1.140.0 and 1.143.0.
+The final chords avoid those known conflicts.
 
-Windows/macOS maintainers need a disposable native VS Code profile and the fixture build to verify OS-level shortcut dispatch and platform-specific conflicts.
-Expected behavior is the same searchable selection and stable cycling without capturing terminal input or another Quick Pick.
-Remote-host maintainers need an existing authorized Remote SSH, WSL, or container environment to verify session discovery on that host and canonical workspace rejection.
-Windows/macOS dispatch, remote deployment, and live-provider behavior remain unverified by this change.
-Do not claim those paths are verified until their results are recorded; the local agent checks do not establish release readiness or subjective usability acceptance.
-No live-provider request, login, upload, user-profile installation, release, or publication was part of these checks.
+Full-suite checks identified stale fixture expectations.
+The fixes did not change production rendering or native settings behavior.
 
-### Native VS Code checks
+- The dirty-native-settings picker timed out on unmodified `origin/main` at `1affb5a`.
+  The fixture now checks rejection before scope selection and verifies retained editor text through an explicit save.
+- Clipboard assertions now read the VS Code host clipboard instead of replacing the unused browser API.
+  Unit and browser tests still cover deterministic failure.
+- Composer navigation consumes prior fixture output before testing blocker-only changes.
+  Message-heading assertions include the existing Tool role.
+- The first 1.143.0 run timed out while reopening the **More** picker.
+  Two later full runs passed without a code change for that timeout.
 
-| Command | Purpose |
-| --- | --- |
-| `npm run test:native -- 1.146.0` | Isolated Extension Host assertions against the minimum supported VS Code version. |
-| `xvfb-run -a npm run test:native-ui -- 1.146.0` | Linux workbench UI checks with fixture Pi responses. |
+#### Remaining quick-switch checks
 
-On headless Linux, also prefix `test:native` with `xvfb-run -a`.
-Replace `1.146.0` with `stable` to check the current VS Code release.
+- **Windows and macOS:** Use a disposable native VS Code profile and the fixture build to check OS-level shortcut dispatch and platform-specific conflicts.
+  Verify searchable selection and stable cycling without capturing terminal input or another Quick Pick.
+- **Remote SSH, WSL, and containers:** Use an authorized environment to verify session discovery on the remote host and rejection of mismatched canonical workspaces.
 
-1. Append `untrusted` to the `test:native` command for Restricted Mode.
-2. Append `alias` to the `test:native-ui` command to test a workspace opened through a directory symlink.
-3. Append `packaged` to the `test:native-ui` command to install and test the local `pi.vsix`.
-
-Focused Linux x64 native UI checks passed on VS Code 1.140.0 and 1.143.0 for the ordered **Extension Settings** and **Pi Configuration** overflow entries, keyboard opening/Escape, both destinations, and the renamed panel cross-link.
-Both commands declare gear icons, but the tested native overflow menus render text labels without icons.
-
-Append `settings` to `test:native-ui` for focused native Settings and Pi Configuration UI checks.
-This mode supports Linux and macOS with disposable profiles, native configuration controls, and fixture-only file edits.
-On macOS, run `TMPDIR=/private/tmp npm run test:native-ui -- 1.146.0 settings` and repeat with `stable`.
-Actual remote-user targets and native virtual workspaces are not covered by this local mode.
-The other native UI modes remain Linux-only.
-
-Append `transfer` to `test:native-ui` for native export/import/sharing/authentication dialogs only.
-These fixtures use fake credentials, cancel browser/upload approval, and never contact a provider or GitHub.
-
-Append `annotations` to `test:native-ui` to check the production editor-annotation workflow in isolation.
-The loopback requests originate in the fixture foreground Pi process; registered-tool execution is checked separately in unit tests.
-Native panel opening and layout or visible-range/scroll changes are permitted, not failures of the revised contract.
-
-Append `annotation-prototype` to `test:native-ui` for the separate test-only native-thread fixture.
-Its earlier no-navigation gate failed when VS Code opened the Comments panel; that requirement is now relaxed by explicit user authorization.
-A prototype result does not validate production authorization or lifecycle handling.
-The initial-state production fixture passed on Linux x64 with VS Code 1.140.0 and 1.143.0.
-Earlier separate prototype results cover initially expanded threads; that fixture was not rerun for this setting change.
-Source tabs, selections, buffers, files and editor focus remain checked; explicit tab/selection/focus/reveal/scroll operations and settings overrides remain prohibited.
-Use [Native annotation thread validation](annotation-thread-feasibility.md) for commands, historical failures and remaining platform/accessibility checks.
-Report browser, native, remote, platform and live-provider results separately.
-
-Append `selection` to `test:native-ui` to check **Ask About Selection** before the sidebar has opened.
-
-Append `editor` to `test:native-ui` for the isolated multiline-editor and timed-confirmation fixtures only.
-
-Native checks download a VS Code test build into the system temporary cache and use disposable profiles and workspaces.
-UI checks use a deterministic Pi RPC fixture; Playwright connects only to the disposable profile's loopback debugging endpoint.
-These checks do not use a live model, your VS Code profile, or your workspace.
+These paths and live-provider behavior remain unverified.
+The local checks do not establish release readiness or human usability.
+They involved no live-provider request, login, upload, user-profile installation, release, or publication.
 
 ### Checkpoint capture validation
 
@@ -308,7 +343,11 @@ node scripts/benchmark-checkpoint-capture.cjs 49a7f26
 
 The timings measure Node.js behavior, not native UI latency.
 Run this benchmark separately from compilation and other system-intensive checks.
-For packaged worker validation, run `npm run package`, inspect `extension/out/checkpointWorker.js` in `pi.vsix`, and run the [native UI suite](#native-vs-code-checks) with the `packaged` selector in a disposable profile.
+To check the packaged worker:
+
+1. Run `npm run package`.
+2. Inspect `extension/out/checkpointWorker.js` in `pi.vsix`.
+3. Run the [native UI suite](#native-vs-code-checks) with the `packaged` selector in a disposable profile.
 
 ### Settlement, file completion, and streamed rendering validation
 
@@ -328,7 +367,8 @@ For the packaged UI check, also inspect `extension/out/rich-content/mermaid.js` 
 Append `output-diagnostics` to `test:native-ui` for the isolated **Show Output** fixture.
 This selector uses a source development profile, not an installed VSIX.
 
-Historical checks on Linux x64 with Node.js 26.8.2 on 2026-10-21, before this dependency update, ran sequentially:
+**Historical results, 2026-10-21.**
+The following checks ran sequentially on Linux x64 with Node.js 26.8.2 before the dependency update:
 
 | Check | Result |
 | --- | --- |
@@ -344,21 +384,33 @@ Historical checks on Linux x64 with Node.js 26.8.2 on 2026-10-21, before this de
 
 The recorded `npm test` run includes logging, activation, privacy, notices, deletion/recovery and runtime/RPC regressions.
 
-Initial checks found outdated constructor/action fixtures and a narrow-panel tab selector; these were corrected before the passing runs.
-Diff review also found missing history-generation correlation and a late settlement-refresh rejection that could warn a replacement client.
-History now captures its originating generation, RPC commands use the active request ID when applicable, runtime request diagnostics receive the Sidebar retry contract, and stale refresh failures are discarded with Debug metadata for the old client.
-Regression tests and all required checks passed after these fixes.
+The passing runs used corrected constructor and action fixtures and an updated narrow-panel tab selector.
 Native Output checks use the active **Pi - Output** document and channel selector because narrow panels can collapse the Output tab into **Additional Views**.
-No package publication, extension installation or live-provider validation was performed.
 
-Release-maintainer handoff: Windows/macOS and Remote SSH/WSL/container routing, log levels and focus behavior remain unverified.
-In each environment, use an isolated profile and offline failure to confirm that the Pi channel belongs to the workspace Extension Host, logging does not reveal Output or change focus, and explicit Show Output selects Pi while the Sidebar warning remains visible.
-Do not infer these results from the Linux checks or claim cross-platform/remote validation before those checks pass.
-No live-provider check is needed for these deterministic diagnostics.
+Review also found missing history-generation correlation and a late settlement-refresh failure that could warn a replacement client.
+The fixes tied history to its originating generation and RPC commands to the active request ID where applicable.
+Runtime request diagnostics received the Sidebar retry contract.
+Stale refresh failures were discarded with Debug metadata for the old client.
+Regression tests and all required checks passed after these fixes.
+The checks did not publish a package, install the extension, or use a live provider.
+
+#### Remaining diagnostics checks
+
+Routing, log levels, and focus remain unverified on Windows, macOS, Remote SSH, WSL, and containers.
+Do not infer those results from the Linux checks.
+In each environment, use an isolated profile and an offline failure to verify that:
+
+- The Pi channel belongs to the workspace Extension Host.
+- Logging does not reveal Output or change focus.
+- **Show Output** selects Pi and leaves the Sidebar warning visible.
+
+These deterministic checks do not need a live provider.
 
 ### Remote draft storage check
 
-After compilation, supply a VS Code Server **web** build and local Playwright Chromium:
+The runner accepts the supplied VS Code Server **web** build's license terms through `--accept-server-license-terms`.
+Supply only a build whose terms you accept.
+After compilation, with local Playwright Chromium installed, run:
 
 ```bash
 npm run test:remote-drafts -- /path/to/vscode-server-web/bin/code-server
@@ -366,7 +418,6 @@ npm run test:remote-drafts -- /path/to/vscode-server-web/bin/code-server
 
 The runner uses a loopback-only, token-authenticated server, a remote Node Extension Host, and a disposable Chromium profile.
 It uses a synthetic Pi executable with no model calls.
-It accepts the supplied server build's license terms through `--accept-server-license-terms`; supply only a build whose terms you accept.
 Test homes, profiles, tokens, processes, and files are isolated and removed.
 This checks the web-remote topology, not Remote SSH, WSL, containers, or a cross-machine network.
 
@@ -413,6 +464,26 @@ It is a separate explicit-installation reference check; the default runtime is t
 The integrated Linux results, exact checked versions, packaging evidence, and unverified platform/provider limits are in [Native parity validation](native-parity-validation.md).
 These are historical records; earlier tool/shell approval results do not describe the current permission behavior.
 
+## Install from source
+
+**This changes the installed extension.**
+If you only want to build or test, use [Development](#development).
+If you still have the old extension ID, [remove it before installation](user-guide.md#upgrade-from-the-old-extension-id).
+
+```bash
+npm ci
+npm run install:extension
+```
+
+`npm run install:extension` packages and installs the VS Code extension, then removes the exact legacy global bridge filenames created by older releases.
+It does not install a Pi extension under `${PI_CODING_AGENT_DIR:-~/.pi/agent}`.
+Use `npm run install:vsix` to package and install without the legacy global bridge cleanup.
+Bundled Pi needs no global Pi or Node.js command at runtime.
+
+Run **Developer: Reload Window** after installation.
+Use **More… → Open in Terminal** for an automatically bridged Pi session.
+For an ordinary integrated terminal, see [Extension bridge](user-guide.md#extension-bridge).
+
 ### Local installation and debugging
 
 These commands run local processes or change the installed extension; they are not isolated checks:
@@ -422,6 +493,10 @@ These commands run local processes or change the installed extension; they are n
 
 ## Release
 
+### Configure publishing
+
+The Marketplace job uses GitHub Actions OIDC, not `VSCE_PAT`.
+
 1. Add a repository Actions secret named `PAT_TOKEN`.
    Use a fine-grained personal access token with **Contents: Read and write** and **Pull requests: Read and write** access to this repository.
 2. Create a [Trusted Publishing policy][marketplace-trusted-publishing] for publisher `narumi` in [Visual Studio Marketplace](https://marketplace.visualstudio.com/manage).
@@ -430,19 +505,23 @@ These commands run local processes or change the installed extension; they are n
    - **Repository:** `pi-vscode`
    - **Workflow:** `publish.yml`
    - **Environment:** Leave blank because the publishing job does not use a GitHub environment.
-3. For each release-worthy pull request, run `npm run changeset` and commit the generated `.changeset/*.md` file.
-4. Merge the pull request into `main`.
-   The [Publish workflow](../.github/workflows/publish.yml) creates or updates a Version PR when pending changesets exist.
-5. Review and merge the Version PR to publish the release.
 
-Before upload or publication, verify the bundled runtime in the extracted release VSIX.
-Review [bundled runtime release gates](bundled-runtime-validation.md#release-gates-and-external-handoff), target coverage, dependency/license findings, archive size, and runtime update ownership before release.
-The Marketplace job uses GitHub Actions OIDC, not `VSCE_PAT`.
+### Publish a release
+
+1. For each release-worthy pull request, run `npm run changeset` and commit the generated `.changeset/*.md` file.
+2. Merge the pull request into `main`.
+   The [Publish workflow](../.github/workflows/publish.yml) creates or updates a Version PR when pending changesets exist.
+3. Before upload or publication, verify the bundled runtime in the extracted release VSIX.
+   Review [bundled runtime release gates](bundled-runtime-validation.md#release-gates-and-external-handoff), target coverage, dependency and license findings, archive size, and runtime update ownership.
+4. Review and merge the Version PR to publish the release.
+
+### Recover from a Marketplace failure
 
 If Marketplace publication fails, the GitHub release remains available.
-If the original workflow already uses OIDC, use **Re-run failed jobs** to retry `publish` after correcting the policy, while the VSIX artifact is still available in that run.
 [A re-run uses the original workflow revision][github-rerun], so it cannot apply later workflow changes.
-If the original workflow still used a PAT, you can upload the verified `pi.vsix` from the existing GitHub release to the extension's Marketplace listing without creating another release.
+
+- **Original workflow used OIDC:** Correct the policy, then choose **Re-run failed jobs** to retry `publish` while that run's VSIX artifact is still available.
+- **Original workflow used a PAT:** Upload the verified `pi.vsix` from the existing GitHub release to the extension's Marketplace listing without creating another release.
 
 [marketplace-trusted-publishing]: https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing
 [github-rerun]: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs

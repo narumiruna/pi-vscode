@@ -1,39 +1,57 @@
 # Read-only session snapshot validation
 
-This record describes the feature worktree at handoff.
-Completed integrated checks are recorded as historical evidence in [Native parity validation](native-parity-validation.md).
-For current guidance, see [requirements](../README.md#requirements), [development commands](development.md), and [security limits](security.md).
-Counts and pending items below are historical, not current integration status.
+At handoff, the snapshot regression tests and the combined auth-transfer SDK check had passed.
+Native and packaged checks were pending.
+Later integration results: [Native parity validation](native-parity-validation.md).
+Current guidance: [requirements](../README.md#requirements), [development commands](development.md), and [security limits](security.md).
 
-This change extends the control foundation at `40ee22d6117812b032172fa3cabf14fff8b2e351`.
-It adds only the `session-location` action, its typed host adapter and regression tests.
-It does not add a general query endpoint, bridge mutation route, transcript response, UI reset, generation change, or resources-reloaded event.
+## Contract
+
+The snapshot commit extended the control foundation at `40ee22d6117812b032172fa3cabf14fff8b2e351`.
+Its scope was limited to the `session-location` action, its typed host adapter, and regression tests.
+It added no general query endpoint, bridge mutation route, transcript response, UI reset, generation change, or resources-reloaded event.
+
+Before transfer or upload, the host caller must hold its foreground operation.
+It must revalidate the source bytes, canonical paths, session identity, active leaf, and entry digest.
+The caller must check the active leaf separately from the digest.
+A matching leaf alone is not sufficient.
 
 ## Passing checks
 
-- `npm test` in `/tmp/pi-parity-worktrees/session-snapshot`: 52 test files passed; 458 tests passed, 3 skipped.
-  The worktree uses the exact committed control foundation and the main locked dependency symlink.
-  Node.js 26.8.2.
-  Husky remains enabled.
-- Snapshot regression cases verify the authoritative directory differs from the resumed file's parent, per-entry SHA-256 serialization matches expected bytes, no entry bodies enter the bounded response, malformed/wrong-token/unhandled results disconnect without replay, missing/shadowed commands reject before dispatch, and count/serialized-byte limits fail closed.
-  No UI reset occurs.
-- The combined auth-transfer worktree's public-SDK runner passed against an explicit installed Pi 1.3.0 executable.
-  It opened a disposable external same-cwd JSONL session with the actual packaged command and required handled disposition.
-  It verified the canonical directory and the digest of all persisted session entries, including abandoned branches.
-  It checked separately that the active leaf was present among those entries and observed no `agent_start`.
-  See [authentication and transfer validation](auth-transfer-validation.md) in the companion auth commit for the exact command and broader evidence.
+### Snapshot worktree
 
-The host caller must hold its foreground operation before transfer or upload.
-It must revalidate source bytes, canonical paths, session/leaf identity and entry digest.
-Active-leaf verification is separate from the entry digest.
-Same leaf identity alone is not sufficient.
+`npm test` passed in `/tmp/pi-parity-worktrees/session-snapshot`: 52 files, 458 tests passed, 3 skipped.
+The worktree used Node.js 26.8.2, the exact committed control foundation, and a symlink to the main worktree's locked dependencies.
+Husky stayed enabled.
+
+The regression tests verified these outcomes:
+
+- The authoritative directory differed from the resumed file's parent.
+- Per-entry serialization for SHA-256 matched the expected bytes.
+- The bounded response contained no entry bodies.
+  The UI did not reset.
+- Malformed results, wrong tokens, and unhandled results caused a disconnect without replay.
+- Missing or shadowed commands caused rejection before dispatch.
+- The snapshot operation failed closed when the entry count or serialized byte count exceeded its limit.
+
+### Combined auth-transfer worktree
+
+The public SDK runner passed against the explicitly selected local Pi 1.3.0 executable.
+It opened a disposable external JSONL session for the same working directory.
+The packaged command had to report that it handled the request.
+
+The runner verified the canonical directory and the digest of all persisted entries, including abandoned branches.
+It checked separately that the active leaf was among those entries and observed no `agent_start`.
+The check used only disposable fixture data and changed no real credential store or external service.
+See [authentication and transfer validation](auth-transfer-validation.md) in the companion auth commit for the exact command and related results.
 
 ## Integration and open checks
 
-Apply this snapshot commit after the control foundation.
-Apply the companion auth/transfer commit with the native path resolver dependency; its runtime wrapper and transfer controller consume this adapter.
-Neither commit alone establishes end-to-end transfer capability.
+The handoff called for the snapshot commit to follow the control foundation.
+The companion auth-transfer commit also required the native path resolver.
+Its runtime wrapper and transfer controller use the snapshot adapter.
+Neither commit alone provided end-to-end transfer.
 
-Native minimum/current, untrusted, UI, alias, VSIX inspection and packaged UI checks remain delegated to main integration.
-Remote, Windows/macOS, live authorization, provider calls and uploads were not run.
-The check used disposable fixture data only; no real credential store or external service was changed.
+The handoff assigned native checks on minimum and current VS Code to the integration team.
+Untrusted, UI, alias, and packaged UI checks and VSIX inspection were also pending.
+The worktrees did not test remote hosts, Windows, macOS, live authorization, provider calls, or uploads.
