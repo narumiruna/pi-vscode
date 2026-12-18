@@ -561,7 +561,7 @@
             "type": "string",
             "default": "",
             "order": 1,
-            "markdownDescription": "Empty or whitespace uses packaged Pi 1.10.0. A nonempty command or path selects external Pi on the workspace Extension Host. Used for new processes only. See [runtime selection](https://github.com/narumiruna/pi-vscode/blob/main/docs/USER_GUIDE.md#runtime-selection-and-recovery) for path and Windows limits."
+            "markdownDescription": "Empty or whitespace uses packaged Pi 1.10.0. A nonempty command or path selects external Pi on the workspace Extension Host. Used for new processes only. See [runtime selection](https://github.com/narumiruna/pi-vscode/blob/main/docs/user-guide.md#runtime-selection-and-recovery) for path and Windows limits."
           },
           "pi.provider": {
             "type": "string",
@@ -602,7 +602,7 @@
             "type": "boolean",
             "default": false,
             "order": 1,
-            "markdownDescription": "Allow project-local Pi settings, extensions, skills, and prompts for new Pi processes. Extensions execute with your permissions. Enable only for trusted projects. See [project trust](https://github.com/narumiruna/pi-vscode/blob/main/docs/SECURITY.md#project-trust)."
+            "markdownDescription": "Allow project-local Pi settings, extensions, skills, and prompts for new Pi processes. Extensions execute with your permissions. Enable only for trusted projects. See [project trust](https://github.com/narumiruna/pi-vscode/blob/main/docs/security.md#project-trust)."
           },
           "pi.sensitiveContextNames": {
             "type": "array",

@@ -1,8 +1,8 @@
 # Read-only session snapshot validation
 
 This record describes the feature worktree at handoff.
-Completed integrated checks are recorded as historical evidence in [Native parity validation](NATIVE_PARITY_VALIDATION.md).
-For current guidance, see [requirements](../README.md#requirements), [development commands](DEVELOPMENT.md), and [security limits](SECURITY.md).
+Completed integrated checks are recorded as historical evidence in [Native parity validation](native-parity-validation.md).
+For current guidance, see [requirements](../README.md#requirements), [development commands](development.md), and [security limits](security.md).
 Counts and pending items below are historical, not current integration status.
 
 This change extends the control foundation at `40ee22d6117812b032172fa3cabf14fff8b2e351`.
@@ -21,7 +21,7 @@ It does not add a general query endpoint, bridge mutation route, transcript resp
   It opened a disposable external same-cwd JSONL session with the actual packaged command and required handled disposition.
   It verified the canonical directory and the digest of all persisted session entries, including abandoned branches.
   It checked separately that the active leaf was present among those entries and observed no `agent_start`.
-  See [authentication and transfer validation](AUTH_TRANSFER_VALIDATION.md) in the companion auth commit for the exact command and broader evidence.
+  See [authentication and transfer validation](auth-transfer-validation.md) in the companion auth commit for the exact command and broader evidence.
 
 The host caller must hold its foreground operation before transfer or upload.
 It must revalidate source bytes, canonical paths, session/leaf identity and entry digest.

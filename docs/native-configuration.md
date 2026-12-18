@@ -229,7 +229,7 @@ The earlier local VSIX build passed, and archive inspection confirmed the then-n
 The initial default package test run failed under macOS temporary-directory aliases and concurrent fixtures; the documented canonical temporary-directory and single-worker workaround passed.
 Those checks did not establish native webview interaction, remote-host behavior, or packaged installation behavior for the previous inline form.
 The actual Pi 1.3.0 local stdio reference verifies inherited tools/resources and exposure.
-See [Integrated validation](NATIVE_PARITY_VALIDATION.md).
+See [Integrated validation](native-parity-validation.md).
 
 In the historical native Settings route and compact-layout change, the macOS arm64 offline suite passed 99 files with 1,466 tests passed and three skipped.
 The standalone Settings browser fixture passed native file scope/inheritance, explicit saves, action menus, stale recovery with field focus, migration and recovery bounds, safe projections, CSP, and 24 width/theme combinations.
