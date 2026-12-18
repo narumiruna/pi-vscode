@@ -44,7 +44,7 @@ See [Runtime selection and recovery](docs/USER_GUIDE.md#runtime-selection-and-re
 
 No external Pi version range has been verified for chat or focused edits.
 If your version does not support the [authentication helper](docs/USER_GUIDE.md#provider-authentication), use Pi's own authentication flow.
-For resource reload and session-tree controls, see the [Pi 1.5.2 checks, earlier Pi 1.3.0 evidence, and platform limits](docs/BUNDLED_RUNTIME_VALIDATION.md).
+For resource reload and session-tree controls, see the [Pi 1.10.0 checks, earlier runtime evidence, and platform limits](docs/BUNDLED_RUNTIME_VALIDATION.md).
 
 ## Install
 

@@ -3,19 +3,19 @@ import { spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { resolvePiRuntime, supportsBundledPi } from "../piRuntimeSelection";
+import { bundledPiVersion, resolvePiRuntime, supportsBundledPi } from "../piRuntimeSelection";
 import { buildPiProcessEnvironment } from "../piSpawn";
 
 async function fixture(action: (root: string, pkg: string) => Promise<void>) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi runtime selection ")));
   const pkg = path.join(root, "node_modules", "@earendil-works", "pi-coding-agent");
-  await mkdir(path.join(pkg, "dist", "bundle"), { recursive: true });
+  await mkdir(path.join(pkg, "dist"), { recursive: true });
   await mkdir(path.join(root, "resources"));
   await writeFile(
     path.join(pkg, "package.json"),
     JSON.stringify({
       name: "@earendil-works/pi-coding-agent",
-      version: "1.5.2",
+      version: bundledPiVersion,
       type: "module",
       bin: { pi: "dist/bundle/cli.js" },
       exports: { ".": { import: "./dist/index.js" } },
@@ -23,7 +23,7 @@ async function fixture(action: (root: string, pkg: string) => Promise<void>) {
   );
   await writeFile(path.join(pkg, "dist", "index.js"), "export {};\n");
   await writeFile(
-    path.join(pkg, "dist", "bundle", "cli.js"),
+    path.join(pkg, "dist", "cli.js"),
     `console.log(JSON.stringify({
     args: process.argv.slice(2), runAsNode: process.env.ELECTRON_RUN_AS_NODE,
     packageDir: process.env.PI_PACKAGE_DIR, managedRoot: process.env.PI_MANAGED_INSTALL_ROOT,
@@ -42,6 +42,12 @@ async function fixture(action: (root: string, pkg: string) => Promise<void>) {
   }
 }
 
+test("the runtime pin matches the exact production dependency and lockfile", () => {
+  const name = "@earendil-works/pi-coding-agent";
+  assert.equal(require("../../package.json").dependencies[name], bundledPiVersion);
+  assert.equal(require("../../package-lock.json").packages[`node_modules/${name}`].version, bundledPiVersion);
+});
+
 test("runtime selection uses packaged paths with spaces and no PATH or inherited package lookup", async () => {
   await fixture(async (root, pkg) => {
     for (const setting of ["", " ", "\t\n"]) {
@@ -53,7 +59,7 @@ test("runtime selection uses packaged paths with spaces and no PATH or inherited
       assert.equal(result.executablePath, process.execPath);
       assert.deepEqual(result.executableArgs, [
         path.join(root, "resources", "pi-runtime-bootstrap.cjs"),
-        path.join(pkg, "dist", "bundle", "cli.js"),
+        path.join(pkg, "dist", "cli.js"),
       ]);
       assert.equal(result.env?.ELECTRON_RUN_AS_NODE, "1");
       const env = buildPiProcessEnvironment(
@@ -113,7 +119,7 @@ test("packaged failures reject invalid metadata, missing entries and escaped ass
     assert.throws(() => resolvePiRuntime("", root), /missing or invalid/);
   });
   await fixture(async (root, pkg) => {
-    const entry = path.join(pkg, "dist", "bundle", "cli.js");
+    const entry = path.join(pkg, "dist", "cli.js");
     await rm(entry);
     assert.throws(() => resolvePiRuntime("", root), /missing or invalid/);
     // File symlinks require extra privilege on Windows; that platform still runs missing-asset rejection.

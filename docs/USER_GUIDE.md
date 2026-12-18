@@ -45,7 +45,7 @@ See [Extension bridge](#extension-bridge) to use its tools in an ordinary integr
 
 ## Runtime selection and recovery
 
-The extension includes the exact production dependency `@earendil-works/pi-coding-agent@1.5.2`.
+The extension includes the exact production dependency `@earendil-works/pi-coding-agent@1.10.0`.
 No separate Pi or Node.js installation is required for the default runtime.
 
 1. An unset, empty, or whitespace-only `pi.executablePath` selects bundled Pi.
@@ -72,7 +72,7 @@ External Pi retains its earlier automatic fresh-session fallback for other resto
 History synchronization failures do not use either fallback; existing session references and files are preserved, without automatic replacement-session creation or request replay.
 
 Bundled Pi starts as a separate process through the workspace Extension Host's `process.execPath` and a small packaged bootstrap.
-The bootstrap starts the absolute pinned npm entry `dist/bundle/cli.js`, not a command found on PATH.
+The bootstrap starts the absolute `dist/cli.js` path from the pinned package, not a command found on PATH.
 Desktop Electron uses `ELECTRON_RUN_AS_NODE=1` only for initial startup; the bootstrap removes it before importing Pi or starting tools.
 All extension-owned launches use the selected runtime, including RPC, focused requests, helpers, diagnostics, background/worktree agents, and controlled terminal handoff.
 Ordinary user-created terminals are unchanged; bundling does not install a `pi` command or change PATH.
@@ -80,12 +80,12 @@ Ordinary user-created terminals are unchanged; bundling does not install a `pi` 
 Ordinary launches reuse the Extension Host's existing `~/.pi/agent` or `PI_CODING_AGENT_DIR`, normal session storage, configured resources, and provider environment.
 No credentials, configuration, or sessions are copied, migrated, or isolated by runtime selection.
 The isolated authentication/session helper still uses disposable stores and its environment allowlist until an explicitly approved operation selects a store.
-User-installed Pi extensions must be compatible with Pi 1.5.2; bundled Pi does not guarantee compatibility with every extension.
+User-installed Pi extensions must be compatible with Pi 1.10.0; bundled Pi does not guarantee compatibility with every extension.
 External Pi keeps its existing Node/shim lookup and `PI_PACKAGE_DIR` behavior.
 
 Extension releases own bundled Pi updates.
 Bundled launches set `PI_SKIP_VERSION_CHECK=1`, clear `PI_PACKAGE_DIR` and `PI_MANAGED_INSTALL_ROOT`, and reject an initial CLI `update` command before importing Pi, including with a configured `npmCommand`.
-Pi 1.5.2 has no built-in TUI `/update` route.
+Pi 1.10.0 has no built-in TUI `/update` route.
 This does not change external Pi updates or commands in ordinary terminals.
 
 Settings changes affect new processes, not a running client.
@@ -101,8 +101,7 @@ An extension downgrade does not roll back shared credentials or session formats;
 Remote SSH, WSL, and container windows resolve the package and stores on the remote workspace Extension Host, not the local UI computer.
 A universal asset layout is not proof that every platform or remote topology has been tested.
 The minimum VS Code version is 1.146.0, matching the pinned `@types/vscode` declarations.
-Pi 1.5.2 public API compatibility and Linux x64 extracted-runtime smoke passed; platform and live-provider limits remain separate.
-See [Bundled runtime validation](BUNDLED_RUNTIME_VALIDATION.md#pi-152-regression-checks) for current evidence, historical checks, and platform release gates.
+See [Bundled runtime validation](BUNDLED_RUNTIME_VALIDATION.md#pi-1100-regression-checks) for current evidence, historical checks, and platform release gates.
 
 ## Windows process launches
 
@@ -645,7 +644,7 @@ Prompt markers now use `PI_VSCODE_*`; old markers remain plain transcript text.
   Pi and installed extensions own shell permissions; pi-vscode adds no execution confirmation.
   Remove attachments; commands cannot be queued or run from the Sessions-level composer.
   Prefix a leading `!` with a backslash (`\!text`) to send literal prompt text.
-  Accepts exactly Pi 1.3.0 or 1.5.2 through canonical packaged read-only sentinel version metadata; other versions leave this feature unavailable without an execution probe.
+  Accepts exactly Pi 1.3.0, 1.5.2, or 1.10.0 through canonical packaged read-only sentinel version metadata; other versions leave this feature unavailable without an execution probe.
 - **Slash commands:** Type `/` in either Sidebar composer to list Sidebar shortcuts.
   The shortcuts appear before Pi connects, without starting a process.
   After connection, the list also includes Pi extension commands, prompt templates, and skills, with resource-type labels.
@@ -703,7 +702,7 @@ Open an isolated worktree in its own VS Code window before resuming its session.
 ## Pi resources, branches, and terminal ownership
 
 Resource reload and tree navigation do not send a model request.
-Pi 1.5.2 public API compatibility is statically checked; earlier Pi 1.3.0 runtime evidence remains historical.
+The bundled control extension uses the Pi 1.10.0 public API; earlier Pi 1.3.0 runtime evidence remains historical.
 
 - They use a packaged public extension command, verified against its canonical `get_commands` ownership metadata.
 - Missing metadata, command conflicts, unsupported APIs, and oversized trees produce an error, not a normal model prompt.
@@ -789,7 +788,7 @@ The extension does not add a PTY or a component protocol.
 Run **Pi: Sign In to Provider** or **Pi: Sign Out of Provider**, also available under **More…**.
 These actions require a trusted, file-backed workspace.
 They use the selected bundled or external Pi subprocess on the workspace Extension Host.
-The isolated helper accepts exactly Pi **1.3.0 or 1.5.2**, not a version range.
+The isolated helper accepts exactly Pi **1.3.0, 1.5.2, or 1.10.0**, not a version range.
 Unsupported installations fail without attempting another authentication route.
 
 The chooser lists built-in provider IDs and available API-key/OAuth methods without reading the selected credential store.
@@ -817,7 +816,9 @@ This is not a claim of all-provider native authentication support.
 Use **Pi: Export Session**, **Pi: Import Session Copy**, or **Pi: Share Session**, also available under **More…**.
 These operations share foreground ownership and the canonical workspace operation lock.
 Stop active work first.
-JSONL operations require the isolated helper with exactly Pi 1.3.0 or 1.5.2; no UI transcript is used as a session backup.
+JSONL operations require the isolated helper with exactly Pi 1.3.0, 1.5.2, or 1.10.0; no UI transcript is used as a session backup.
+Pi 1.10.0 can defer creation of its session directory until the first save.
+The directory must exist before the extension can verify the session location.
 
 - **HTML export:** Pi's existing renderer, including the complete entry tree and abandoned branches; up to 32 MiB.
 - **JSONL export:** Pi SDK active-branch semantics at the captured active leaf; up to 32 MiB.
@@ -956,7 +957,7 @@ Host trust and launch checks independently prevent untrusted process launches an
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `pi.executablePath` | Empty | Empty/whitespace selects bundled Pi 1.5.2; a nonempty value selects an external command or path on the workspace Extension Host. |
+| `pi.executablePath` | Empty | Empty/whitespace selects bundled Pi 1.10.0; a nonempty value selects an external command or path on the workspace Extension Host. |
 | `pi.provider` | Empty | Optional provider override; empty uses Pi settings. |
 | `pi.model` | Empty | Optional model override; empty uses Pi settings. |
 | `pi.thinkingLevel` | `default` | Optional thinking-level override. |

@@ -18,7 +18,7 @@ It does not install a Pi extension under `${PI_CODING_AGENT_DIR:-~/.pi/agent}`.
 The extension ID is `narumi.narumi-pi`.
 
 Use `npm run install:vsix` to package and install without the legacy global bridge cleanup.
-`npm ci` installs the locked project dependencies, including the exact production dependency `@earendil-works/pi-coding-agent@1.5.2`; it does not install the VS Code extension.
+`npm ci` installs the locked project dependencies, including the exact production dependency `@earendil-works/pi-coding-agent@1.10.0`; it does not install the VS Code extension.
 Bundled Pi is the default runtime and does not require a global Pi or Node.js command at runtime.
 Source development and build commands still require Node.js 22.19 or newer.
 The minimum VS Code version is 1.146.0, matching the pinned `@types/vscode` declarations.
@@ -56,9 +56,11 @@ Rerun `npm run compile` after renderer or style changes when using `npm run watc
 Run compile-based commands sequentially.
 Their shared generated assets can conflict when multiple builds run at the same time.
 
-The `package.json` override restricts `@vscode/vsce` to patched `minimatch` 11.0.8 or newer within major version 11.
-It avoids the vulnerable 10.x dependency without changing the bundled Pi dependency tree.
-Remove the override when `@vscode/vsce` requires a patched version directly.
+Keep `@types/vscode` aligned with the minimum VS Code version and `@vscode/test-electron` on 3.1.0 for Node.js 22 support.
+The `package.json` overrides pin Pi's `minimatch` to 11.0.18 and `semver` to 7.8.6.
+The separate `@vscode/vsce` override requires `minimatch` 11.0.18 or newer within major version 11.
+Pi's prebuilt CLI embeds its own copies, so the extension starts `dist/cli.js` and excludes `dist/bundle` from the VSIX.
+Recheck the overrides and CLI entry when updating Pi or `@vscode/vsce`.
 
 ### Listing screenshots
 
@@ -116,7 +118,7 @@ Direct-shell fixtures check explicit composer guards, context labels, inert card
 
 ### Isolated Pi public-SDK check
 
-After compilation, run `node scripts/test-isolated-sdk.mjs <configured-pi-executable>` to verify the packaged helper against an explicit Pi 1.3.0 or 1.5.2 installation.
+After compilation, run `node scripts/test-isolated-sdk.mjs <configured-pi-executable>` to verify the packaged helper against an explicit Pi 1.3.0, 1.5.2, or 1.10.0 installation.
 The helper accepts only these exact versions, not a range.
 This check uses disposable directories and a fixture session.
 It verifies static provider discovery, active-branch export, complete-tree import and unchanged source bytes without authentication, model calls, or uploads.
@@ -124,12 +126,11 @@ No installed Pi path is embedded in the extension.
 
 ### Bundled runtime validation
 
-Pi 1.5.2 public API compatibility is statically verified.
-The Linux x64 extracted-runtime smoke passed; see [current evidence](BUNDLED_RUNTIME_VALIDATION.md#pi-152-regression-checks) for the separate platform and validation limits.
-Retained Pi 1.3.0 and VS Code 1.140.0 / 1.143.0 results are historical, not evidence for the updated dependencies.
+See [Pi 1.10.0 regression checks](BUNDLED_RUNTIME_VALIDATION.md#pi-1100-regression-checks) for current evidence and validation limits.
+Earlier Pi 1.3.0 and 1.5.2 results are historical.
 No live-provider or remote compatibility is verified by this update.
 
-The universal VSIX retains the production dependency closure, public package exports, lazy chunks, image/codemode workers, WASM, themes/export assets, and all six native prebuilds for Linux, Windows, and macOS arm64/x64.
+The universal VSIX retains the production dependencies, Pi's public SDK root, image/codemode workers, WASM, themes/export assets, and all six native prebuilds for Linux, Windows, and macOS arm64/x64.
 The unused GPL Doom example is excluded; verified supplemental notices are packaged under `resources/runtime-licenses`.
 Do not infer platform compatibility from a Linux-built tree or asset presence.
 Do not prune required runtime assets without testing the extracted archive.
@@ -173,7 +174,7 @@ No model request, login, live MCP service, installation into an existing profile
 ### Sidebar concurrency validation
 
 The current contract is one Sidebar over retained independent conversation controllers, with one Primary plus eight additional runtimes shared across Sidebar and editor surfaces.
-The minimum supported VS Code version is 1.146.0 and bundled Pi is 1.5.2.
+The minimum supported VS Code version is 1.146.0 and bundled Pi is 1.10.0.
 Dated quick-switch and editor-panel evidence does not validate concurrent Sidebar selection or the shared pool.
 
 Prepare locked dependencies, local Chromium, and VS Code test artifacts before network-disabled fixture execution.

@@ -172,8 +172,8 @@ test("origin changes during asynchronous command discovery run no shell", async 
   });
 });
 
-test("direct shell accepts both exact verified Pi policy versions", async () => {
-  for (const version of ["1.3.0", "1.5.2"]) {
+test("direct shell accepts only the verified Pi policy versions", async () => {
+  for (const version of ["1.3.0", "1.5.2", "1.10.0"]) {
     await fixture(async (f) => {
       f.descriptors[0].description = `VS Code read-only direct-shell policy v1; Pi ${version}`;
       assert.deepEqual(await f.runtime.executeBash("printf harmless", false), f.result);
@@ -194,6 +194,7 @@ test("read-only discovery rejects duplicate, missing, incompatible and foreign m
       [{ ...descriptor, description: "VS Code read-only direct-shell policy v1; Pi 1.2.0" }],
       [{ ...descriptor, description: "VS Code read-only direct-shell policy v1; Pi 1.5.1" }],
       [{ ...descriptor, description: "VS Code read-only direct-shell policy v1; Pi 1.5.2-prerelease" }],
+      [{ ...descriptor, description: "VS Code read-only direct-shell policy v1; Pi 1.10.0-rc.1" }],
       [{ ...descriptor, description: "VS Code read-only direct-shell policy v1; Pi unknown" }],
       [{ ...descriptor, source: "prompt" }],
       [{ ...descriptor, sourceInfo: undefined }],

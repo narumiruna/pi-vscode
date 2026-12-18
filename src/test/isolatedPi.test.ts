@@ -67,12 +67,14 @@ test("configured custom executable discovers provider methods without auth or mo
   });
   assert.deepEqual(result.providers, [{ id: "fixture", methods: ["api_key", "oauth"] }]);
 });
-test("host accepts the verified bundled Pi 1.5.2 helper handshake", async () => {
-  const result = await runIsolatedPiHelper({ executablePath, cwd: directory }, "bundled-version", {
-    operation: "discover",
-    agentDir: "/unused",
-  });
-  assert.deepEqual(result.providers, [{ id: "fixture", methods: ["api_key", "oauth"] }]);
+test("host accepts the verified Pi 1.5.2 and 1.10.0 helper handshakes", async () => {
+  for (const version of ["1.5.2", "1.10.0"]) {
+    const result = await runIsolatedPiHelper({ executablePath, cwd: directory }, version, {
+      operation: "discover",
+      agentDir: "/unused",
+    });
+    assert.deepEqual(result.providers, [{ id: "fixture", methods: ["api_key", "oauth"] }]);
+  }
 });
 test("dedicated secret and optional selection input stays on stdin, never argv", async () => {
   const prompts: string[] = [];

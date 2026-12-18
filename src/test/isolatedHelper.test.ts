@@ -124,8 +124,8 @@ test("public isolated extension discovers static providers without touching the 
   );
   assert.ok(!result.calls.some((call) => call.name === "login" || call.name === "logout"));
 });
-test("both verified Pi versions support isolated discovery, login and logout", async () => {
-  for (const version of ["1.3.0", "1.5.2"]) {
+test("verified Pi versions support isolated discovery, login and logout", async () => {
+  for (const version of ["1.3.0", "1.5.2", "1.10.0"]) {
     for (const operation of ["discover", "login", "logout"]) {
       const result = await helperFixture(operation, { version });
       assert.equal(result.output[0]?.version, version);
@@ -156,7 +156,7 @@ test("provider/store failure and changed-but-unsynchronized are distinct with no
   assert.equal((await helperFixture("login", { partial: true })).output.at(-1)?.category, "changed-refresh-failed");
 });
 test("unsupported SDK never reaches a credential method", async () => {
-  for (const version of ["0.0.0", "1.4.0", "1.5.1", "1.5.3", "1.5.2-prerelease"]) {
+  for (const version of ["0.0.0", "1.4.0", "1.5.1", "1.5.3", "1.5.2-prerelease", "1.10.0-rc.1", "1.10.1"]) {
     const result = await helperFixture("login", { version });
     assert.deepEqual(result.output, [{ protocol: "pi-vscode-isolated-v1", type: "unsupported" }]);
     assert.deepEqual(

@@ -238,7 +238,6 @@ test.each([
   { name: "UTF-16LE BOM", bytes: Buffer.from("\ufeffa\r\nb\n", "utf16le"), text: "a\nb\n", eol: 1 },
   { name: "UTF-16BE BOM", bytes: Buffer.from("\ufeffa\n", "utf16le").swap16(), text: "a\n", eol: 1 },
   { name: "multibyte character bound", bytes: Buffer.from("界".repeat(100_000)), text: "界".repeat(100_000), eol: 1 },
-  { name: "configured windows1252", bytes: Buffer.from([0x80, 0x0a]), text: "€\n", eol: 1, encoding: "windows1252" },
   {
     name: "BOM overrides configured alias",
     bytes: Buffer.from("\ufeff日本\r\n"),

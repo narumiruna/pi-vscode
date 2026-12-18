@@ -2,7 +2,7 @@
 
 ## Runtime Selection and Update Ownership
 
-An unset, empty, or whitespace-only `pi.executablePath` selects the exact bundled production dependency `@earendil-works/pi-coding-agent@1.5.2`.
+An unset, empty, or whitespace-only `pi.executablePath` selects the exact bundled production dependency `@earendil-works/pi-coding-agent@1.10.0`.
 A nonempty value selects external Pi, including an explicitly saved `pi` command.
 Configuration is not rewritten; reset removes only the selected target's override and runtime selection uses the resulting effective value.
 Opening Settings does not start or validate Pi.
@@ -10,7 +10,9 @@ Changes apply to new processes or an explicitly confirmed restart, not an active
 
 Bundled paths resolve from the active extension installation on the workspace Extension Host, not from the workspace or local UI machine.
 The resolver checks the pinned package identity, entry metadata, and required files inside the extension installation.
-The Extension Host's absolute `process.execPath` starts a small packaged bootstrap with the absolute npm `dist/bundle/cli.js` entry.
+The Extension Host's absolute `process.execPath` starts a small packaged bootstrap with the absolute `dist/cli.js` entry from the pinned package.
+This entry loads the patched `minimatch` and `semver` dependencies.
+The VSIX excludes the upstream `dist/bundle` directory because its prebuilt code bypasses npm overrides.
 No system `pi` or `node` lookup is required for bundled launches.
 Missing or invalid assets and unsupported host runtimes fail without PATH fallback, replacement-session creation, or automatic operation replay.
 These checks are not a sandbox against code that can modify the extension installation.
@@ -33,7 +35,7 @@ Bundled launches set `PI_SKIP_VERSION_CHECK=1` and clear inherited `PI_PACKAGE_D
 Version-check suppression remains in Pi's environment and can reach descendants; it is not offline mode or a general network restriction.
 The bootstrap rejects an initial CLI `update` command before importing upstream code, including when Pi settings specify a custom `npmCommand`.
 This prevents that route from updating the packaged runtime or an unrelated global installation.
-Pinned Pi 1.5.2 has no built-in TUI `/update` route.
+Pinned Pi 1.10.0 has no built-in TUI `/update` route.
 Extension releases own bundled runtime updates.
 External Pi retains its existing environment, Node/shim lookup, package-directory behavior, and update ownership.
 Ordinary user-created terminals are unchanged; the extension adds no global Pi installation or PATH entry.
@@ -292,13 +294,13 @@ The host validates the originating client generation, session, workspace binding
 These checks do not request execution approval.
 
 Safe `get_commands` discovery checks the canonical packaged read-only sentinel path and its version metadata.
-Only exact Pi versions 1.3.0 and 1.5.2 enable the `user_bash` contract; version ranges are not accepted.
+Only exact Pi versions 1.3.0, 1.5.2, and 1.10.0 enable the `user_bash` contract; version ranges are not accepted.
 No command is executed to probe support, and no approval handshake is used for compatibility discovery or execution.
 The read-only policy still throws while preview-only work is active.
 A `user_bash` handler returns `undefined` to continue; only a valid `{ operations }` or `{ result }` replaces execution.
 Tool-call `{ block }` objects are invalid here.
 The earlier Pi 1.3.0 reference check observed handler failures being reported and rethrown before local execution.
-Pi 1.5.2 extracted-runtime smoke also verifies that handler failure blocks actual shell dispatch without adding a message; see [current evidence](BUNDLED_RUNTIME_VALIDATION.md#pi-152-regression-checks).
+The [extracted-runtime smoke check](BUNDLED_RUNTIME_VALIDATION.md#pi-1100-regression-checks) verifies that handler failure blocks shell dispatch without adding a message.
 
 The controlled TUI adds no pi-vscode confirmation for `user_bash`.
 Pi and installed extensions can still request their own dialogs or enforce their own permission policies.
@@ -544,6 +546,7 @@ Mermaid accepts only bounded flowcharts and sequence diagrams with complete fenc
 The first eligible diagram loads the bundled script using the resource URI and nonce from the bootstrap script.
 Message content cannot change that URI, and a failed load is not retried in that Webview.
 Before parsing, it rejects configuration directives, front matter, user CSS, HTML, image shapes, external URL syntax, and callbacks.
+Mermaid 13 renders SVG text without the optional HTML labels plugin.
 Mermaid strict mode and a second SVG sanitization pass remove links, images, foreign objects, animation elements, event handlers, and non-fragment URL references.
 No diagram binding callbacks run.
 Source remains available when parsing, layout, limits, or sanitization prevent a preview.
@@ -1120,7 +1123,7 @@ This does not lock another VS Code window; Pi owns cross-process credential-stor
 No credential file is copied, backed up, or restored by VS Code.
 
 The selected bundled or external Pi runtime loads the packaged helper through the documented `--extension` loader and public package root.
-The helper accepts exactly Pi 1.3.0 or 1.5.2, not a version range.
+The helper accepts exactly Pi 1.3.0, 1.5.2, or 1.10.0, not a version range.
 This preserves external Pi 1.3.0 support without changing isolation, approval, or credential boundaries.
 It runs with disposable working/home/agent/session directories, offline startup, no discovered extensions/MCP/tools/skills/prompts/context/themes, and an OS/runtime/proxy environment allowlist.
 Provider credentials, bridge tokens, Node hooks, and ordinary user settings are not inherited into bootstrap.
@@ -1165,6 +1168,7 @@ Under the already-held foreground operation, the host verifies packaged command 
 Public SessionManager reads return canonical `getSessionDir()` and session file, session ID, leaf and a SHA-256 digest, not entries.
 Each entry is serialized separately with an LF separator; capture rejects more than 50,000 entries or 32 MiB of serialized entry bytes.
 The response is capped at 16 KiB.
+The session directory must already exist; the read-only query does not create it.
 The read does not reset UI, change the control generation, or emit `resources_reloaded`.
 A Pi-assigned, not-yet-written session leaf resolves through its existing canonical parent without creating a file.
 This permits import from a new unsaved session; export and sharing still require a readable persisted source and matching entry digest.
