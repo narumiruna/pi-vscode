@@ -24,7 +24,7 @@ const server = createServer(async (request, response) => {
   if (!/^(?:rich-content|mermaid)\.(?:js|css)$/.test(name)) return response.writeHead(404).end();
   try {
     const content = await readFile(path.join(out, "rich-content", name));
-    response.setHeader("Content-Type", name.endsWith(".js") ? "text/javascript" : "text/css");
+    response.setHeader("Content-Type", name.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/css");
     response.end(content);
   } catch {
     response.writeHead(404).end();

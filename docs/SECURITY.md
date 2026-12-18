@@ -9,6 +9,8 @@ Changes apply to new processes or an explicitly confirmed restart, not an active
 
 Bundled paths resolve from the active extension installation on the workspace Extension Host, not from the workspace or local UI machine.
 Bundled launches require a verified package identity, entry point and runtime files, not a system `pi` or `node`.
+The extension uses `dist/cli.js` to load patched `minimatch` and `semver` dependencies.
+The VSIX excludes `dist/bundle` because Pi's prebuilt CLI bypasses npm overrides.
 Missing or invalid assets and unsupported host runtimes fail without PATH fallback, replacement-session creation, or automatic operation replay.
 These checks are not a sandbox against code that can modify the extension installation.
 
@@ -29,7 +31,7 @@ It suppresses automatic Pi version checks and ignores inherited package and mana
 Version-check suppression remains in Pi's environment and can reach descendants; it is not offline mode or a general network restriction.
 The bootstrap rejects an initial CLI `update` command before importing upstream code, including when Pi settings specify a custom `npmCommand`.
 This prevents that route from updating the packaged runtime or an unrelated global installation.
-Pinned Pi 1.5.2 has no built-in TUI `/update` route.
+Pinned Pi 1.10.0 has no built-in TUI `/update` route.
 Extension releases own bundled runtime updates.
 External Pi retains its existing environment, Node/shim lookup, package-directory behavior, and update ownership.
 Ordinary user-created terminals are unchanged; the extension adds no global Pi installation or PATH entry.
@@ -244,13 +246,13 @@ Pi must be under Sidebar rather than terminal ownership.
 The host revalidates the originating client, session, workspace, command, context mode, trust and policy before submission.
 These checks do not request execution approval.
 
-Direct shell requires a verified packaged read-only policy for exactly Pi 1.3.0 or 1.5.2.
+Direct shell requires a verified packaged read-only policy for exactly Pi 1.3.0, 1.5.2, or 1.10.0.
 Discovery runs no probe command and does not authorize execution.
 The read-only policy still throws while preview-only work is active.
 A `user_bash` handler returns `undefined` to continue; only a valid `{ operations }` or `{ result }` replaces execution.
 Tool-call `{ block }` objects are invalid here.
 The earlier Pi 1.3.0 reference check observed handler failures being reported and rethrown before local execution.
-Pi 1.5.2 extracted-runtime smoke also verifies that handler failure blocks actual shell dispatch without adding a message; see [current evidence](BUNDLED_RUNTIME_VALIDATION.md#pi-152-regression-checks).
+The [extracted-runtime smoke check](BUNDLED_RUNTIME_VALIDATION.md#pi-1100-regression-checks) verifies that handler failure blocks shell dispatch without adding a message.
 
 The controlled TUI adds no pi-vscode confirmation for `user_bash`.
 Pi and installed extensions can still request their own dialogs or enforce their own permission policies.
@@ -471,6 +473,7 @@ Resource-loading and HTML extension commands fall back to source.
 Mermaid accepts only bounded flowcharts and sequence diagrams with complete fences.
 Only the host can select the diagram script.
 Before parsing, the renderer rejects configuration directives, front matter, user CSS, HTML, image shapes, external URL syntax and callbacks.
+Mermaid 13 renders SVG text without the optional HTML labels plugin.
 Mermaid strict mode and a second SVG sanitization pass remove links, images, foreign objects, animation elements, event handlers, and non-fragment URL references.
 No diagram binding callbacks run.
 Source remains available when parsing, layout, limits, or sanitization prevent a preview.
@@ -953,7 +956,7 @@ Authentication also serializes the selected canonical Pi store within this Exten
 This does not lock another VS Code window; Pi owns cross-process credential-store synchronization.
 No credential file is copied, backed up, or restored by VS Code.
 
-The packaged helper supports only Pi 1.3.0 and 1.5.2, whether the selected runtime is bundled or external.
+The packaged helper supports only Pi 1.3.0, 1.5.2, or 1.10.0, whether the selected runtime is bundled or external.
 It runs with disposable working/home/agent/session directories, offline startup, no discovered extensions/MCP/tools/skills/prompts/context/themes, and an OS/runtime/proxy environment allowlist.
 Provider credentials, bridge tokens, Node hooks, and ordinary user settings are not inherited into bootstrap.
 Built-in provider discovery uses an empty isolated store without reading the selected store, checking credentials or fetching models.
@@ -995,6 +998,7 @@ These limits bound retained work; they are not filesystem-wide atomicity against
 The read-only session-location query requires foreground ownership, a verified packaged command and a matching response.
 It returns bounded location, identity and branch metadata and an entry digest, not the session entries.
 It must not reload resources or change the session.
+The session directory must already exist; the read-only query does not create it.
 Import can start from a new session with an assigned path but no file.
 JSONL export and sharing require a readable persisted source and matching digest.
 

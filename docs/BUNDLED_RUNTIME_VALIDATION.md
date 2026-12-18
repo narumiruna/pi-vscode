@@ -5,7 +5,7 @@ The completed plan was removed after the local acceptance checks passed.
 
 ## Contract and evidence status
 
-Pi 1.5.2 has no built-in TUI `/update` route.
+Pi 1.10.0 has no built-in TUI `/update` route.
 Extension releases own bundled updates.
 External Pi behavior and ordinary terminals are unchanged.
 
@@ -17,6 +17,28 @@ See [Runtime selection and recovery](USER_GUIDE.md#runtime-selection-and-recover
 The evidence below separates pre-change discovery from final implementation checks.
 Pending results are not passing evidence.
 No universal-platform, remote, or live-provider validation is claimed.
+
+## Pi 1.10.0 regression checks
+
+Pi's prebuilt CLI embeds its own copies of `minimatch` and `semver`.
+The extension uses the module-based CLI instead, and the VSIX excludes `dist/bundle`, including the upstream npm binary and `./rpc-entry` bundle.
+The extension uses the public SDK root and starts RPC through `dist/cli.js --mode rpc`.
+The extracted check verifies that this entry resolves `minimatch` 11.0.18 and `semver` 7.8.6 from the shipped dependencies.
+Isolated helpers and direct-shell discovery accept exactly Pi 1.3.0, 1.5.2, and 1.10.0.
+
+Local Linux x64 checks in WSL:
+
+- `npm ci`, `npm audit`, and `npm audit --omit=dev` reported no vulnerabilities.
+- `npm test` passed on Node.js 22.19.0 and 26.8.2.
+  The Windows-1252 diagnostic fixture checks rejection when Node decodes byte `0x80` differently from the editor.
+- `npm run package` on Node.js 26.8.2 created `pi.vsix`.
+- Extracted VSIX checks passed on Node.js 22.19.0 and 26.8.2, including all 122 production package notices, six native prebuilds, local native loading, image and QuickJS workers, RPC, read-only shell enforcement, updater refusal, and session transfer.
+  The checks detected no network attempts, model calls, login, live MCP calls, or changes to the extracted extension.
+- The isolated SDK check passed against the installed `dist/cli.js` with a disposable session directory.
+- Chromium checks passed for rich content, settings, and the model and thinking picker.
+
+These checks do not establish native VS Code, remote Extension Host, Windows, macOS, or live-provider compatibility.
+The remaining sections record earlier versions and do not describe the current archive.
 
 ## Pi 1.5.2 regression checks
 

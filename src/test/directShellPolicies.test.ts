@@ -65,6 +65,20 @@ test("preview-only policy blocks mutating tools and user_bash while retaining re
   assert.throws(() => p.handlers.get("user_bash")!({}, context), /preview-only/);
 });
 
+test("Pi custom messages without a prompt do not start or clear the read-only policy", async () => {
+  const p = await policy("1.10.0");
+  const start = p.handlers.get("before_agent_start");
+  const shell = p.handlers.get("user_bash");
+  assert.ok(start && shell);
+  const custom = { messageType: "custom", message: { content: `${marker}\nrequest` } };
+  start(custom, context);
+  assert.deepEqual(p.changes, []);
+  start({ messageType: "user", prompt: `${marker}\nrequest` }, context);
+  start(custom, context);
+  assert.deepEqual(p.tools(), ["read", "vscode_annotate"]);
+  assert.throws(() => shell({}, context), /preview-only/);
+});
+
 test("read-only marker requires the exact prompt prefix", async () => {
   const p = await policy();
   for (const prompt of [marker, ` ${marker}\nrequest`, `request\n${marker}\n`, `${marker} extra\nrequest`]) {
@@ -95,7 +109,7 @@ test("settlement and shutdown restore the original tools once, including repeate
 });
 
 test("discovery metadata reports the actual package VERSION without a permission sentinel", async () => {
-  for (const version of ["1.3.0", "1.5.2", "1.2.0", null]) {
+  for (const version of ["1.3.0", "1.5.2", "1.10.0", "1.2.0", null]) {
     const p = await policy(version);
     assert.deepEqual([...p.commands.keys()], ["vscode-pi-read-only-ready"]);
     const command = p.commands.get("vscode-pi-read-only-ready");

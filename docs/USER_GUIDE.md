@@ -69,10 +69,10 @@ Ordinary user-created terminals are unchanged; bundling does not install a `pi` 
 Ordinary launches reuse the Extension Host's existing `~/.pi/agent` or `PI_CODING_AGENT_DIR`, normal session storage, configured resources, and provider environment.
 No credentials, configuration, or sessions are copied, migrated, or isolated by runtime selection.
 The authentication and session helper uses temporary stores until you approve an operation on a selected store.
-User-installed Pi extensions must be compatible with Pi 1.5.2; bundled Pi does not guarantee compatibility with every extension.
+User-installed Pi extensions must be compatible with Pi 1.10.0; bundled Pi does not guarantee compatibility with every extension.
 
 Update bundled Pi through extension releases, not Pi's CLI.
-Pi 1.5.2 has no built-in TUI `/update` route.
+Pi 1.10.0 has no built-in TUI `/update` route.
 This does not change external Pi updates or commands in ordinary terminals.
 
 Settings changes affect new processes, not a running client.
@@ -85,8 +85,7 @@ An extension downgrade does not roll back shared credentials or session formats;
 
 Remote SSH, WSL, and container windows resolve the package and stores on the remote workspace Extension Host, not the local UI computer.
 A universal asset layout is not proof that every platform or remote topology has been tested.
-Pi 1.5.2 public API compatibility and Linux x64 extracted-runtime smoke passed; platform and live-provider limits remain separate.
-See [Bundled runtime validation](BUNDLED_RUNTIME_VALIDATION.md#pi-152-regression-checks) for current evidence, historical checks, and platform release gates.
+See [Bundled runtime validation](BUNDLED_RUNTIME_VALIDATION.md#pi-1100-regression-checks) for current evidence, historical checks, and platform release gates.
 
 ## Windows process launches
 
@@ -515,7 +514,7 @@ Prompt markers now use `PI_VSCODE_*`; old markers remain plain transcript text.
   Pi and installed extensions own shell permissions; pi-vscode adds no execution confirmation.
   Remove attachments; commands cannot be queued or run from the Sessions-level composer.
   Prefix a leading `!` with a backslash (`\!text`) to send literal prompt text.
-  Direct shell requires Pi 1.3.0 or 1.5.2 and a verified packaged policy.
+  Direct shell requires Pi 1.3.0, 1.5.2, or 1.10.0 and a verified packaged policy.
 - **Slash commands:** Type `/` in either Sidebar composer to list shortcuts without starting Pi.
   After connection, the list also includes extension commands, prompt templates, and skills.
   Type `/com` to find command names that contain `com`.
@@ -563,7 +562,7 @@ Open an isolated worktree in its own VS Code window before resuming its session.
 ## Pi resources, branches, and terminal ownership
 
 Resource reload and tree navigation do not send a model request.
-Pi 1.5.2 public API compatibility is statically checked; earlier Pi 1.3.0 runtime evidence remains historical.
+The bundled control extension uses the Pi 1.10.0 public API; earlier Pi 1.3.0 runtime evidence remains historical.
 
 If a control is missing, conflicts with another command, or cannot handle the session tree, Pi reports an error instead of sending a model prompt.
 
@@ -623,7 +622,7 @@ A new serializable component protocol or PTY design requires upstream support an
 
 Run **Pi: Sign In to Provider** or **Pi: Sign Out of Provider**, also available under **More…**.
 These actions require a trusted, file-backed workspace.
-The helper uses the selected Pi runtime on the workspace Extension Host and accepts only Pi **1.3.0 or 1.5.2**.
+The helper uses the selected Pi runtime on the workspace Extension Host and accepts only Pi **1.3.0, 1.5.2, or 1.10.0**.
 Unsupported installations fail without attempting another authentication route.
 
 The chooser lists built-in provider IDs and available API-key/OAuth methods without reading the selected credential store.
@@ -649,7 +648,9 @@ This is not a claim of all-provider native authentication support.
 
 Use **Pi: Export Session**, **Pi: Import Session Copy**, or **Pi: Share Session**, also available under **More…**.
 Stop active work first.
-JSONL operations require the isolated helper with exactly Pi 1.3.0 or 1.5.2; no UI transcript is used as a session backup.
+JSONL operations require the isolated helper with exactly Pi 1.3.0, 1.5.2, or 1.10.0; no UI transcript is used as a session backup.
+Pi 1.10.0 can defer creation of its session directory until the first save.
+The directory must exist before the extension can verify the session location.
 
 - **HTML export:** Pi's existing renderer, including the complete entry tree and abandoned branches; up to 32 MiB.
 - **JSONL export:** Pi SDK active-branch semantics at the captured active leaf; up to 32 MiB.

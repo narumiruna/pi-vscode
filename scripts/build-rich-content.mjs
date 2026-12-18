@@ -16,8 +16,8 @@ await cp("resources/settings.css", "out/settings/settings.css");
 
 const output = "out/rich-content";
 await mkdir(output, { recursive: true });
-// Mermaid's linked notices now belong to its separate bundle.
-await rm(`${output}/rich-content.js.LEGAL.txt`, { force: true });
+// esbuild does not replace a previous notice file when a bundle no longer has legal comments.
+for (const entry of ["rich-content", "mermaid"]) await rm(`${output}/${entry}.js.LEGAL.txt`, { force: true });
 await build({
   entryPoints: ["src/markdown.ts"],
   outfile: "out/markdown.js",
@@ -63,6 +63,11 @@ async function collect(directory) {
     } catch {
       /* Try the next conventional name. */
     }
+  }
+  try {
+    licenses.push(await readFile(path.join(directory, "THIRD_PARTY_NOTICES"), "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
   }
   for (const dependency of Object.keys(manifest.dependencies ?? {})) {
     let parent = directory;

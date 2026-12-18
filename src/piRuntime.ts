@@ -740,10 +740,11 @@ export class PiRuntimeManager implements vscode.Disposable {
         !(await hasPolicy("vscode-pi-read-only-ready", readOnlyPath, [
           "VS Code read-only direct-shell policy v1; Pi 1.3.0",
           "VS Code read-only direct-shell policy v1; Pi 1.5.2",
+          "VS Code read-only direct-shell policy v1; Pi 1.10.0",
         ]))
       )
         throw new Error(
-          "Direct shell is unavailable: verified Pi 1.3.0 or 1.5.2 read-only policy is required. No command ran.",
+          "Direct shell is unavailable: verified Pi 1.3.0, 1.5.2, or 1.10.0 read-only policy is required. No command ran.",
         );
       if (!this.state.sessionId || this.state.sessionId.length > 200 || cwd.length > 8_192)
         throw new Error("Direct shell requires a bounded verified session and working-directory identity.");

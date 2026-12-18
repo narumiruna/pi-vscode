@@ -16,6 +16,8 @@ const { verifyPackagedCommands } = require("../out/piControl.js");
 // Exercise the actual command context after opening a same-cwd file outside the configured session directory.
 async function verifySessionLocation(invocation, directory, input) {
   const env = buildIsolatedPiHelperEnvironment(directory, directory);
+  // Pi 1.10.0 defers creation until the first write. The read-only query needs an existing store.
+  await mkdir(env.PI_CODING_AGENT_SESSION_DIR, { recursive: true });
   const resources = path.resolve("resources");
   const args = buildIsolatedPiHelperArguments(path.join(resources, "pi-control.ts")).filter((value) => value !== "--no-session");
   args.push("--session", input);
@@ -63,6 +65,7 @@ async function verifySessionLocation(invocation, directory, input) {
     assert.ok(snapshot);
     assert.equal(snapshot.token, "fixture-location");
     assert.equal(snapshot.sessionFile, input);
+    assert.equal(snapshot.sessionDir, await realpath(env.PI_CODING_AGENT_SESSION_DIR));
     assert.notEqual(snapshot.sessionDir, path.dirname(input));
     const saved = validateSessionJsonl(await readFile(input));
     assert.equal(snapshot.sessionId, saved.header.id);
@@ -114,7 +117,7 @@ try {
   assert.ok(importedEntries.slice(3).every((value) => value.type === "thinking_level_change" || value.type === "model_change"), "Only Pi initialization metadata may be appended");
   assert.deepEqual(await readFile(input), source, "source must remain unchanged through SDK export/import");
   await verifySessionLocation(invocation, directory, input);
-  console.log(JSON.stringify({ executablePath, reference: "Pi 1.3.0", discovery: "passed (empty isolated store)", publicBranchExport: "passed (selected leaf b, abandoned c excluded)", publicRuntimeImport: "passed (complete tree copied, source unchanged)", modelCalls: 0, authorization: "not performed", network: "not used" }));
+  console.log(JSON.stringify({ executablePath, discovery: "passed (empty isolated store)", publicBranchExport: "passed (selected leaf b, abandoned c excluded)", publicRuntimeImport: "passed (complete tree copied, source unchanged)", modelCalls: 0, authorization: "not performed", network: "not used" }));
 } finally {
   await rm(directory, { recursive: true, force: true });
 }

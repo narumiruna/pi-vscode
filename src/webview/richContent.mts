@@ -60,8 +60,6 @@ function configure(mermaid: Mermaid): void {
     theme: activeTheme,
     maxTextSize: maxSource,
     maxEdges: 100,
-    htmlLabels: false,
-    flowchart: { htmlLabels: false },
     sequence: { useMaxWidth: true },
   });
   configuredTheme = activeTheme;
@@ -85,6 +83,7 @@ function cleanSvg(svg: string): string {
     FORBID_TAGS: ["a", "image", "foreignObject", "animate", "set"],
     RETURN_DOM_FRAGMENT: true,
   });
+  if (!fragment) return "";
   for (const element of fragment.querySelectorAll("*")) {
     for (const attribute of [...element.attributes]) {
       if (
@@ -274,14 +273,15 @@ function setContent(element: HTMLElement, html: string, resize: () => void, prev
       : undefined;
   const offset = retained?.end ?? 0;
   const suffix = html.slice(offset);
-  const fragment = DOMPurify.sanitize(suffix, {
-    USE_PROFILES: { html: true, mathMl: true },
-    ADD_TAGS: ["semantics", "annotation"],
-    ADD_ATTR: ["encoding"],
-    FORBID_TAGS: ["style", "img", "input", "form", "iframe", "object", "embed"],
-    ALLOW_DATA_ATTR: false,
-    RETURN_DOM_FRAGMENT: true,
-  });
+  const fragment =
+    DOMPurify.sanitize(suffix, {
+      USE_PROFILES: { html: true, mathMl: true },
+      ADD_TAGS: ["semantics", "annotation"],
+      ADD_ATTR: ["encoding"],
+      FORBID_TAGS: ["style", "img", "input", "form", "iframe", "object", "embed"],
+      ALLOW_DATA_ATTR: false,
+      RETURN_DOM_FRAGMENT: true,
+    }) ?? document.createDocumentFragment();
   const next = readBoundary(fragment, suffix, offset) ?? retained;
   if (next) boundaries.set(element, next);
   else boundaries.delete(element);

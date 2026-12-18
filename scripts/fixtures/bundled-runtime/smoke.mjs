@@ -195,7 +195,6 @@ async function licenses() {
     "@earendil-works/pi-tui",
     "@earendil-works/pi-telemetry",
     "proxy-agent-negotiate",
-    "standardwebhooks",
     "@aws-sdk/credential-provider-http",
     "@aws-sdk/credential-provider-login",
     "@aws-sdk/nested-clients",
@@ -229,12 +228,20 @@ async function licenses() {
     await visitModules(path.join(directory, "node_modules"));
   }
   await visitModules(path.join(extension, "node_modules"));
-  assert.equal(count, 124, "complete pinned production closure, without development packages");
-  console.log("PASS all 124 production packages have shipped notices or verified supplements");
+  assert.equal(count, 122, "complete pinned production closure, without development packages");
+  console.log(`PASS all ${count} production packages have shipped notices or verified supplements`);
 }
 
 async function assets() {
   const piMetadata = JSON.parse(await readFile(path.join(packageRoot, "package.json"), "utf8"));
+  const cli = path.join(packageRoot, "dist/cli.js");
+  assert.equal(invocation.executableArgs[1], cli);
+  await assert.rejects(access(path.join(packageRoot, "dist/bundle")), { code: "ENOENT" });
+  const fromPi = createRequire(cli);
+  for (const name of ["minimatch", "semver"]) {
+    const metadata = fromPi(`${name}/package.json`);
+    assert.equal(metadata.version, manifest.overrides[piMetadata.name][name], `Pi must resolve the patched ${name}`);
+  }
   const pi = await import(pathToFileURL(path.join(packageRoot, piMetadata.exports["."].import)).href);
   assert.equal(pi.VERSION, bundledPiVersion);
   assert.equal(
@@ -254,30 +261,31 @@ async function assets() {
     }
   }
   for (const name of [
-    "dist/bundle/rpc-entry.js",
-    "dist/bundle/chunks/image-resize-worker.js",
-    "dist/bundle/chunks/codemode-worker.js",
+    "dist/rpc-entry.js",
+    "dist/utils/image-resize-worker.js",
+    "dist/extensions/codemode/worker.js",
     "dist/modes/interactive/theme/dark.json",
     "dist/modes/interactive/theme/light.json",
     "dist/core/export-html/template.html",
     "dist/core/export-html/template.css",
     "dist/core/export-html/template.js",
     "dist/core/export-html/vendor/marked.min.js",
+    "dist/core/export-html/vendor/marked-cjk-friendly.min.js",
     "dist/core/export-html/vendor/highlight.min.js",
   ])
     await access(path.join(packageRoot, name));
   await assert.rejects(access(path.join(packageRoot, "examples/extensions/doom-overlay")), { code: "ENOENT" });
   for (const name of [
-    "pi-1.5.2-MIT.txt",
+    `pi-${bundledPiVersion}-MIT.txt`,
+    "marked-cjk-friendly-0.1.2-MIT.txt",
     "marked-18.0.11-MIT.txt",
     "highlight.js-11.9.0-BSD-3-Clause.txt",
     "proxy-agent-negotiate-1.1.0-MIT.txt",
-    "standardwebhooks-1.1.1-MIT.txt",
     "aws-sdk-Apache-2.0.txt",
     "README.md",
   ])
     assert.ok((await stat(path.join(resources, "runtime-licenses", name))).size > 100);
-  const worker = new Worker(pathToFileURL(path.join(packageRoot, "dist/bundle/chunks/image-resize-worker.js")));
+  const worker = new Worker(pathToFileURL(path.join(packageRoot, "dist/utils/image-resize-worker.js")));
   try {
     const resized = await new Promise((resolve, reject) => {
       worker.once("message", resolve);
@@ -299,11 +307,8 @@ async function assets() {
   const { CodemodeSandbox } = await import(
     pathToFileURL(path.join(codemodeRoot, codemodeMetadata.exports["."].import)).href
   );
-  for (const bundled of [false, true]) {
-    const sandbox = new CodemodeSandbox({
-      timeoutMs: 10_000,
-      ...(bundled ? { workerUrl: pathToFileURL(path.join(packageRoot, "dist/bundle/chunks/codemode-worker.js")) } : {}),
-    });
+  for (const workerUrl of [undefined, pathToFileURL(path.join(packageRoot, "dist/extensions/codemode/worker.js"))]) {
+    const sandbox = new CodemodeSandbox({ timeoutMs: 10_000, workerUrl });
     try {
       const result = await sandbox.execute("return 6 * 7;");
       assert.equal(result.ok, true);
@@ -449,7 +454,7 @@ try {
 
   for (const name of [
     "resources/pi-runtime-bootstrap.cjs",
-    "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+    "node_modules/@earendil-works/pi-coding-agent/dist/cli.js",
   ]) {
     const target = path.join(extension, name);
     await rename(target, `${target}.missing`);

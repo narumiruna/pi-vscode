@@ -35,7 +35,7 @@ const server = createServer(async (request, response) => {
     }
     response.setHeader(
       "Content-Type",
-      name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : "font/woff2",
+      name.endsWith(".js") ? "text/javascript; charset=utf-8" : name.endsWith(".css") ? "text/css" : "font/woff2",
     );
     response.end(await readFile(`out/rich-content/${name}`));
   } catch {

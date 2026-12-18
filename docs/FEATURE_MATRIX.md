@@ -26,7 +26,7 @@ Persistent Pi session files and exact legacy global bridge cleanup paths are unc
 
 | Reference capability | Pi workflow | Status / evidence |
 | --- | --- | --- |
-| Bundled default Pi runtime | Pi 1.5.2 on the workspace Extension Host, shared Pi stores, external override and reset by scope | [Runtime behavior and validation limits](#bundled-default-pi-runtime). |
+| Bundled default Pi runtime | Pi 1.10.0 on the workspace Extension Host, shared Pi stores, external override and reset by scope | [Runtime behavior and validation limits](#bundled-default-pi-runtime). |
 | Fixed primary composer status | One permanent composer area, with quiet idle space and wrapping actionable text | [Status behavior and checks](#fixed-primary-composer-status). |
 | Visible submission blockers | Non-neutral blockers share primary status; neutral empty input uses only a tooltip and accessible description | [Submission descriptions and checks](#visible-submission-blockers). |
 | Latest-output navigation | Keyboard-accessible Jump to latest, bounded New output indicator and preserved manual reading | [Reading position and checks](#latest-output-navigation). |
@@ -97,7 +97,7 @@ Persistent Pi session files and exact legacy global bridge cleanup paths are unc
 | Claude Code terminal-style interface | Open the Primary Pi session in an integrated terminal | Implemented. |
 | Claude Code subscription/model choice | Pi's provider authentication, subscription OAuth, API keys, model catalog, and thinking levels | Implemented by reusing Pi; provider subscriptions remain provider dependencies. |
 | Image-aware chat | Select or paste (Ctrl/Cmd+V) PNG, JPEG, GIF or WebP images with a supported model | [Image lifecycle](#image-aware-chat). |
-| Provider authentication | Separate sign-in and sign-out commands, masked input and explicit host and store approval; Pi 1.3.0 or 1.5.2 only | [Authentication evidence and limits](#provider-authentication). |
+| Provider authentication | Separate sign-in and sign-out commands, masked input and explicit host and store approval; Pi 1.3.0, 1.5.2, or 1.10.0 only | [Authentication evidence and limits](#provider-authentication). |
 | Session export/import | Full-tree HTML export, active-branch JSONL export and same-workspace v3 tree import as a retained copy | [Session-transfer evidence and limits](#session-exportimport). |
 | Reviewed session sharing | Inspect and redact active-branch JSONL, choose a destination and approve a non-public GitHub gist upload through `gh` | [Sharing evidence and limits](#reviewed-session-sharing). |
 | Hosted pull-request agent | Foreground/worktree sessions can use installed `git` and `gh` tools to create branches, commits, pushes, and PRs | Local orchestration implemented; GitHub credentials and hosted repository access are external dependencies. |
@@ -114,14 +114,14 @@ The choice applies to extension launches, helpers and controlled terminal handof
 
 Extension releases own bundled runtime updates.
 Bundled Pi blocks CLI `update` even with a custom `npmCommand`; external updates are unchanged.
-Pi 1.5.2 has no built-in TUI `/update` route.
+Pi 1.10.0 has no built-in TUI `/update` route.
 
 Ordinary Pi stores, credentials, sessions, resources and provider environment are reused without migration or new isolation.
 Helpers keep disposable directories and their environment allowlist.
-User-installed extensions must support Pi 1.5.2 for bundled launches; broader external runtime compatibility is not verified.
-Isolated helpers and direct-shell discovery accept exactly Pi 1.3.0 or 1.5.2, not version ranges.
+User-installed extensions must support Pi 1.10.0 for bundled launches; broader external runtime compatibility is not verified.
+Isolated helpers and direct-shell discovery accept exactly Pi 1.3.0, 1.5.2, or 1.10.0, not version ranges.
 Canonical resource metadata, safety, approval, and isolation checks remain unchanged.
-Pi 1.5.2 public API compatibility and Linux x64 extracted-runtime smoke passed; see [current evidence](BUNDLED_RUNTIME_VALIDATION.md#pi-152-regression-checks).
+See [Pi 1.10.0 regression checks](BUNDLED_RUNTIME_VALIDATION.md#pi-1100-regression-checks) for the current SDK and extracted-runtime evidence.
 Earlier Pi 1.3.0 and VS Code 1.140.0 / 1.143.0 validation below is historical and does not establish reruns for these updated dependencies.
 Settings opening does not start or validate Pi, and launch failures have no PATH fallback or operation replay.
 Trust, tool permissions, Preview/Apply, and ownership rules remain unchanged.
@@ -482,7 +482,7 @@ Invalidation retains failed-restore snapshots under the existing storage and lif
 
 ### Direct shell
 
-Direct shell supports only Pi 1.3.0 or 1.5.2.
+Direct shell supports only Pi 1.3.0, 1.5.2, or 1.10.0.
 Read-only proposal enforcement remains active.
 `!!` excludes model context, not Pi history or exports.
 Attachments and queues are rejected; shell effects are non-restorable.
@@ -688,7 +688,7 @@ Explicit restart refreshes a running Pi; sign-out does not revoke provider acces
 Tests cover tree, reference and image limits, collision-safe writes, stale, cancelled or failed activation and import destinations for unsaved sessions.
 They also check imported history during activation and reject history from replaced clients or active requests.
 Native dialogs pass on minimum/current Linux, aliases and packaged builds.
-A network-free SDK comparison for an explicit supported Pi 1.3.0 or 1.5.2 installation is available through `scripts/test-isolated-sdk.mjs`.
+A network-free SDK comparison for an explicit supported Pi 1.3.0, 1.5.2, or 1.10.0 installation is available through `scripts/test-isolated-sdk.mjs`.
 Full-tree JSONL export and legacy migration are not implemented.
 
 ### Reviewed session sharing
