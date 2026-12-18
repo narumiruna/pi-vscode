@@ -39,7 +39,7 @@ export default function (pi: ExtensionAPI) {
   };
 
   pi.on("before_agent_start", (event) => {
-    if (!event.prompt.startsWith(`${readOnlyPolicyMarker}\n`)) {
+    if (event.messageType === "custom" || !event.prompt.startsWith(`${readOnlyPolicyMarker}\n`)) {
       return;
     }
     if (!policyActive) {

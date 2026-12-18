@@ -3,7 +3,7 @@
 ## Compatibility and boundaries
 
 These controls use the existing workspace Extension Host and sidebar webview.
-VS Code 1.146.0 is the minimum supported version, with matching pinned declarations; bundled Pi is 1.5.2.
+VS Code 1.146.0 is the minimum supported version, with matching pinned declarations; bundled Pi is 1.10.0.
 No public command ID, Pi process argument, permission policy, Preview/Apply rule, session-file format, CSP, or dependency changes are required.
 
 Host validation remains authoritative.

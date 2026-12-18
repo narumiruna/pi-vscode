@@ -50,6 +50,8 @@ export const diagnosticEncodingFixtures = [
 // Label compatibility does not imply identical codec tables in every Node/ICU
 // version. Capture must reject only when actual decoding differs from the editor.
 export const diagnosticEncodingAgreementFixtures = [
+  // Node 22.19 decodes 0x80 as U+0080; newer releases match the editor’s euro sign.
+  { encoding: "windows1252", canonicalEncoding: "windows-1252", hex: "800a", text: "€\n" },
   { encoding: "big5hkscs", canonicalEncoding: "big5-hkscs", hex: "9dee0a", text: "㗎\n" },
   { encoding: "iso88591", canonicalEncoding: "iso-8859-1", hex: "800a", text: "\u0080\n" },
 ] as const;

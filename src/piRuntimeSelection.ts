@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
-export const bundledPiVersion = "1.5.2";
+export const bundledPiVersion = "1.10.0";
 const packageName = "@earendil-works/pi-coding-agent";
 
 /** Runtime fields only. Feature arguments, credentials and isolation belong to the caller. */
@@ -56,7 +56,8 @@ export function resolvePiRuntime(
     )
       throw new Error();
     const bootstrap = path.join(root, "resources", "pi-runtime-bootstrap.cjs");
-    const cli = path.join(packageRoot, "dist", "bundle", "cli.js");
+    // The prebuilt npm bin embeds old minimatch and semver copies. Use the CLI that resolves our overrides.
+    const cli = path.join(packageRoot, "dist", "cli.js");
     for (const file of [bootstrap, cli, path.join(packageRoot, "dist", "index.js")]) {
       const canonical = realpathSync(file);
       const relative = path.relative(root, canonical);

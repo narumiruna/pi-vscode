@@ -10,13 +10,13 @@ process.env.PI_SKIP_VERSION_CHECK = "1";
 
 async function start() {
   const packageRoot = path.join(__dirname, "..", "node_modules", "@earendil-works", "pi-coding-agent");
-  const cli = path.join(packageRoot, "dist", "bundle", "cli.js");
+  const cli = path.join(packageRoot, "dist", "cli.js");
   const metadata = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));
   const version = process.versions.node.split(".").map(Number);
   if (
     process.argv[2] !== cli ||
     metadata.name !== "@earendil-works/pi-coding-agent" ||
-    metadata.version !== "1.5.2" ||
+    metadata.version !== "1.10.0" ||
     metadata.bin?.pi !== "dist/bundle/cli.js" ||
     version[0] < 22 ||
     (version[0] === 22 && version[1] < 19)

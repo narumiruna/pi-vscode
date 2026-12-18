@@ -21,5 +21,7 @@ node_modules/@vscode/**
 node_modules/.bin/**
 out/test/**
 out/**/*.map
+# The prebuilt CLI embeds dependency copies that bypass the npm security overrides.
+node_modules/@earendil-works/pi-coding-agent/dist/bundle/**
 # Unused upstream example embeds GPL Doom without corresponding source.
 node_modules/@earendil-works/pi-coding-agent/examples/extensions/doom-overlay/**
