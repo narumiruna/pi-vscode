@@ -62,7 +62,7 @@ interface QueueCancellation {
 interface QueueOperations<Resource, Image> {
   readonly state: SessionQueueState & { readonly busy: boolean };
   update(changes: SessionQueueState): void;
-  checkResource(resource: Resource): Promise<void>;
+  checkResource(resource: Resource): Promise<() => void>;
   validate(queue: QueueContents): void;
   markSideEffects(): void;
   bind(): {
@@ -123,7 +123,11 @@ class SessionQueue<Resource, Image> {
     const release = this.queueGate.acquire();
     this.host.markSideEffects();
     try {
-      if (options.resource) await this.host.checkResource(options.resource);
+      if (options.resource) {
+        const assertCurrent = await this.host.checkResource(options.resource);
+        // No await between this guard and binding the instruction to its sender.
+        assertCurrent();
+      }
       const queue = this.host.state.queue ?? { steering: [], followUp: [] };
       const queueKind = kind === "steer" ? "steering" : "followUp";
       this.host.validate({
@@ -160,8 +164,8 @@ class SessionQueue<Resource, Image> {
         hasAttachments: Boolean(options.hasAttachments),
         recoveryBytes,
       };
-      this.trackedQueue[queueKind].push(record);
       const target = this.host.bind();
+      this.trackedQueue[queueKind].push(record);
       const revision = this.queueRevision;
       this.pendingInstruction = {
         record,

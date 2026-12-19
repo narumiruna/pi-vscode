@@ -211,19 +211,24 @@ export class Runtime<Resource> {
       checkResource: async (resource) => {
         const client = this.client;
         const request = this.requestLog;
+        const cwd = this.currentCwd;
         const { sessionFile, sessionId } = this.state;
         await this.assertResourceMatchesActiveWorkspace(resource);
-        if (
-          this.disposed ||
-          !context.isTrusted() ||
-          client !== this.client ||
-          request !== this.requestLog ||
-          sessionFile !== this.state.sessionFile ||
-          sessionId !== this.state.sessionId ||
-          !this.state.busy ||
-          !this.state.queueable
-        )
-          throw new Error("Pi queue origin changed before submission.");
+        return () => {
+          if (
+            this.disposed ||
+            !context.isTrusted() ||
+            client !== this.client ||
+            request !== this.requestLog ||
+            request?.cancelled ||
+            cwd !== this.currentCwd ||
+            sessionFile !== this.state.sessionFile ||
+            sessionId !== this.state.sessionId ||
+            !this.state.busy ||
+            !this.state.queueable
+          )
+            throw new Error("Pi queue origin changed before submission.");
+        };
       },
       bind: () => {
         const client = this.requireClient();

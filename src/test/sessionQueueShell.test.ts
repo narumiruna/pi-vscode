@@ -1,6 +1,33 @@
 import assert from "node:assert/strict";
 import { createSessionQueue, createSessionShell } from "../pi/sessions";
 
+test("a replacement in the microtask after resource validation cannot receive a queued instruction", async () => {
+  let generation = 1;
+  const unexpected = () => assert.fail("a stale instruction cannot bind or mutate the queue");
+  const queue = createSessionQueue({
+    state: { busy: true, queueable: true },
+    async checkResource() {
+      const original = generation;
+      queueMicrotask(() => {
+        generation++;
+      });
+      return () => {
+        if (generation !== original) throw new Error("replaced before submission");
+      };
+    },
+    bind: unexpected,
+    validate: unexpected,
+    markSideEffects() {},
+    update: unexpected,
+    disconnect: unexpected,
+    delivered: unexpected,
+    warn: unexpected,
+  });
+  await assert.rejects(queue.queueInstruction("followUp", "queued text", { resource: "file" }), /replaced/);
+  assert.equal(generation, 2);
+  assert.equal(queue.hasPendingQueueWork, false);
+});
+
 test("a rejected instruction disconnects the owner captured at dispatch, never its replacement", async () => {
   const calls: string[] = [];
   const bind = (owner: string) => ({
@@ -20,7 +47,7 @@ test("a rejected instruction disconnects the owner captured at dispatch, never i
   const queue = createSessionQueue({
     state: { busy: true, queueable: true },
     bind: () => current,
-    checkResource: async () => {},
+    checkResource: async () => () => {},
     validate() {},
     markSideEffects() {},
     update() {},
