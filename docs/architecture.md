@@ -1,0 +1,191 @@
+# Pi for VS Code architecture
+
+## System context
+
+The Sidebar and editor tabs use long-lived Pi processes for interactive conversations.
+Native `@pi` chat and inline completions start a new process for each request.
+
+The VS Code workspace Extension Host collects context, manages Pi processes, and sends results to the UI.
+Pi maintains the session, calls the configured model provider, and runs tools.
+
+**An ordinary agent request can change files without confirmation.**
+Pi and its installed extensions control tool and shell permissions.
+For a [focused edit](#focused-edit), the extension restricts tools during generation and requires **Preview** and **Apply** before it changes the document.
+
+## Components and boundaries
+
+[The manifest](../package.json) declares the views, commands, settings, and `@pi` chat participant.
+On activation, [src/extension.ts](../src/extension.ts) creates the Primary runtime for the window, checks terminal ownership, and starts the bridge.
+The runtime starts the Pi child process on demand.
+
+The diagram follows one interactive session.
+The host sends commands to Pi through remote procedure calls (RPC).
+Pi tools use a separate bridge to request VS Code services.
+The checkpoint worker reads workspace files independently of both channels.
+
+```mermaid
+flowchart TB
+    View[Sidebar or editor webview]
+    subgraph Host[Workspace Extension Host]
+        Chat[PiChatViewProvider] <--> Runtime[PiRuntimeManager]
+        Chat <--> Tracker[WorkspaceChangeTracker]
+        Runtime <--> RPC[PiRpcClient]
+        Runtime --- Server[VscodeBridgeServer]
+        Tracker <--> Worker[Checkpoint worker]
+    end
+    subgraph Child[Foreground Pi process]
+        Agent[Pi agent] <--> Bridge[pi-bridge.ts]
+        Agent <--> Tools[File and shell tools]
+    end
+    View <-->|VS Code messages| Chat
+    RPC <-->|JSON over stdin and stdout| Agent
+    Server <-->|Authenticated loopback TCP| Bridge
+    Tools -->|Read or change| Files[Workspace files]
+    Worker -.->|Read only| Files
+    Agent <--> Provider[Model provider]
+    Agent <--> History[(Session JSONL)]
+```
+
+- **View messages:** [PiChatViewProvider](../src/sidebar.ts) handles actions from the [webview](../src/sidebarHtml.ts) and sends transcript snapshots and updates.
+  The [host Markdown renderer](../src/markdown.ts) escapes raw HTML.
+  The [browser renderer](../src/webview/richContent.mts) sanitizes the result before displaying it.
+  The [webview security policy](security.md#webview-safety) blocks network connections.
+- **Host to Pi:** [PiRuntimeManager](../src/piRuntime.ts) owns the active client, session state, and request lifecycle.
+  [PiRpcClient](../src/piRpcClient.ts) starts Pi in RPC mode, writes newline-delimited JSON commands to stdin, and reads replies and events from stdout.
+  The [packaged control command](../resources/pi-control.ts) reloads resources or navigates the session tree without a model request.
+- **Pi to host:** [Pi bridge tools](../resources/pi-bridge.ts) request editor context, file opening, and notifications from the runtime's [bridge server](../src/vscodeBridge.ts).
+  Each server listens on `127.0.0.1` and requires its own token for requests and event subscriptions.
+  The bridge exposes neither arbitrary VS Code commands nor a file write method.
+
+### Other Pi processes
+
+| Entry point | Execution path |
+| --- | --- |
+| [Native `@pi` chat](../src/chat.ts) and [inline completions](../src/inlineCompletion.ts) | The [one-shot client](../src/piClient.ts) runs Pi with `--print --no-session --no-tools`. |
+| [Background tasks](../src/backgroundAgents.ts) | Each task runs in the workspace or a Git worktree with its own RPC client and no editor bridge credentials. |
+| [Provider authentication](../src/providerAuth.ts) and [session transfer](../src/sessionTransferController.ts) | The [host launcher](../src/isolatedPi.ts) starts an [isolated helper](../resources/pi-isolated-helper.ts) in a temporary directory with a restricted environment for Pi SDK operations. |
+
+## Key flows
+
+### Ordinary Sidebar request
+
+[SidebarSessions](../src/sidebarSessions.ts) checks the conversation ID and view generation on **Send** so that a late message cannot target a newly selected conversation.
+`PiChatViewProvider.runRequest` starts or reuses that conversation's client and acquires shared access to the workspace.
+
+```mermaid
+sequenceDiagram
+    participant View as Sidebar webview
+    participant Host as Extension Host
+    participant Pi as Pi process
+    View->>Host: send with entryId and bindingGeneration
+    Note over Host: Check the view and capture eligible files
+    Note over Host: Recheck trust, session and workspace
+    Host->>Pi: prompt with context and images
+    Pi-->>Host: message_update and tool events
+    Host-->>View: state or transcriptTailPatch
+    Pi-->>Host: message_end
+    Pi-->>Host: agent_settled
+    Note over Host: Compare files with expected changes
+    Host->>Pi: get_messages
+    Pi-->>Host: Session messages
+    Host-->>View: Refreshed transcript
+```
+
+- **Before submission:** [WorkspaceChangeTracker](../src/changeTracker.ts) uses a [worker thread](../src/checkpointWorker.ts) to capture the original contents of eligible files.
+  If capture fails, the host discards partial results and does not send the prompt.
+  The host rechecks trust, workspace identity, client, session, and cancellation.
+  It sends the [prompt and text context](../src/prompts.ts) and any images through stdin, not process arguments.
+- **During streaming:** The host tracks tool activity and sends either a full view snapshot or a [patch for the last assistant message](../src/sidebarTranscript.ts).
+  `message_end` ends one message, not necessarily the entire request.
+- **After `agent_settled`:** The host compares the final file contents with the changes reported by tools and refreshes history from Pi.
+  If history refresh fails, the host offers recovery without repeating the completed request.
+
+### Focused edit
+
+**Pi: Modify Selection (Preview)** captures the selection and document version in [editorActions.ts](../src/editorActions.ts).
+It prepares a request in the Primary Sidebar and waits for **Send**.
+The host checks that the document is still current and marks the prompt as read-only.
+Inside Pi, the [read-only gate](../resources/pi-read-only-gate.ts) restricts tools to an allowlist and blocks direct shell commands during generation.
+
+The [edit controller](../src/editProposalController.ts) splits the proposed replacement into changes called hunks.
+The user chooses which hunks to apply, and the Extension Host checks that the preview is still current.
+
+```mermaid
+flowchart TB
+    Ready[Proposal ready] -->|Preview selected hunks| Diff[Show VS Code diff]
+    Diff -->|Change hunks| Ready
+    Diff -->|Apply| Check{Trust, version and hunks still valid?}
+    Check -->|Yes| Apply[workspace.applyEdit]
+    Check -->|No| Blocked[Block the edit]
+    Ready -->|Reject| Rejected[Discard proposal]
+    Diff -->|Reject| Rejected
+```
+
+Changing the hunk selection invalidates the preview in the [proposal store](../src/editProposals.ts).
+On **Apply**, the host rechecks trust, the document version, and the previewed hunk selection before calling `vscode.workspace.applyEdit`.
+A changed or closed document requires a new proposal.
+
+## Data ownership
+
+- **Conversation history:** Pi owns the live session and saves its tree in a JSONL file.
+  The Primary Sidebar keeps a restore reference and a bounded [transcript cache](../src/sidebarState.ts) in VS Code `workspaceState`.
+  Other interactive sessions keep these copies in memory.
+- **Composer drafts:** The [draft store](../src/sessionDraftStore.ts) saves text in `workspaceState` only after the user opts in for that workspace.
+  It excludes attachments and is separate from Pi history.
+- **Request checkpoints:** The extension keeps [checkpoint history](../src/checkpointHistory.ts) in memory.
+  Restore covers only verified file changes, not shell effects, Git history, or the conversation.
+- **Configuration:** VS Code owns `pi.*` settings.
+  [Pi Configuration](../src/settingsPanel.ts) edits [native Pi files](../src/nativePiFiles.ts) in the global or project scope.
+  Saving does not restart a running session.
+
+### Concurrent sessions
+
+The **Primary** Sidebar session handles editor actions, review, repair, and [terminal handoff](../src/piRuntimeControl.ts) for the window.
+Selecting another Sidebar conversation or focusing an [editor session](../src/concurrentSessions.ts) does not redirect those actions.
+Auxiliary Sidebar and editor sessions share a [pool of eight slots](../src/interactiveSessionSlots.ts), but each has its own runtime and bridge.
+They share workspace files, Pi configuration, and credentials.
+
+For example, **Send** in an auxiliary Sidebar conversation goes to its own runtime.
+**Pi: Modify Selection (Preview)** still goes to Primary.
+
+```mermaid
+flowchart TB
+    Commands[Editor actions, review and repair] -->|Always| Primary[Primary runtime]
+    Sidebar[SidebarSessions] -->|If selected| Primary
+    Sidebar -->|If selected| Aux[Auxiliary Sidebar runtime]
+    Panels[ConcurrentSessions] -->|One per panel| Editor[Editor runtime]
+    subgraph Pool[Eight shared slots]
+        Aux
+        Editor
+    end
+    Primary --> Writers[SessionWriters]
+    Aux --> Writers
+    Editor --> Writers
+    Writers -->|Path available| Reserve[Reserve file path]
+    Writers -->|Different owner| Deny[Block second writer]
+```
+
+Two checks protect different resources within one window:
+
+- [SessionWriters](../src/sessionWriters.ts) allows only one interactive RPC writer per canonical session file path.
+  Terminal handoff records ownership and stops the Primary RPC writer before starting Pi in the terminal.
+  Closing the terminal does not return ownership automatically.
+- [Workspace operation locks](../src/operationLocks.ts) allow ordinary requests to overlap but require exclusive access for actions such as **Apply** and checkpoint restore.
+  Overlap prevents the host from reliably attributing changes to one request.
+  If process cleanup cannot be verified, the host blocks exclusive operations on that workspace until reload.
+
+Neither check locks other windows or external processes.
+See [change safety](security.md#change-safety) for checkpoint and restore limits.
+
+## Deployment
+
+The extension requires the Node.js workspace Extension Host.
+In a remote window, Pi runs alongside that host and uses its paths, environment, and provider configuration.
+The webview uses [locally bundled assets](../scripts/build-rich-content.mjs) on the UI side.
+
+[Runtime selection](../src/piRuntimeSelection.ts) uses [bundled Pi](../resources/pi-runtime-bootstrap.cjs) when `pi.executablePath` is blank and an external command or path otherwise.
+Invalid bundled assets stop startup without a `PATH` fallback.
+
+Interactive sessions require a [trusted, file-backed workspace](security.md#project-trust).
+Workspace Trust does not grant approval to project-local Pi resources.
+RPC launches pass `--no-approve` unless `pi.approveProjectResources` is enabled.
