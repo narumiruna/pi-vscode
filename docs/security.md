@@ -139,6 +139,10 @@ If an editor owns a saved session, Pi reveals its panel instead of starting a se
 
 The host rejects actions from stale views.
 Accepted actions, including **Stop**, input, approvals and proposal callbacks, stay bound to their original conversation, client, request and workspace.
+After asynchronous validation, the host checks the original request again before it queues an instruction.
+A session switch reserves the destination file and checks its identity before sending the switch command.
+If the host cannot verify a switch after admission, it disconnects the client instead of repeating the command.
+These checks do not lock files against external changes.
 
 ### Drafts after session replacement
 

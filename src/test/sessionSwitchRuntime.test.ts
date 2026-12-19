@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { SessionWriters } from "../pi/sessions";
 import { acquireOperation, hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
@@ -280,6 +281,26 @@ for (const change of ["deleted", "replaced", "foreign-workspace", "invalid-heade
     });
   });
 }
+
+test("a destination replaced during writer admission never reaches switch RPC", async () => {
+  await fixture(async (f) => {
+    const writers = new SessionWriters();
+    await writers.commit(f.client, f.source);
+    f.internal.options.sessionWriters = writers;
+    const reserve = writers.reserve.bind(writers);
+    vi.spyOn(writers, "reserve").mockImplementationOnce(async (owner, file) => {
+      const key = await reserve(owner, file);
+      await writeFile(file, f.header("replacement-id"));
+      return key;
+    });
+    await assert.rejects(f.runtime.switchSession(f.target, "target-id"), /verification failed before submission/);
+    assert.equal(f.switches(), 0);
+    assert.equal(f.stops(), 1);
+    assert.equal(f.runtime.currentState.connected, false);
+    assert.deepEqual(f.writes, []);
+    for (const file of [f.source, f.target]) assert.equal(await writers.reserve({}, file), file);
+  });
+});
 
 test("selected session ID rejects a same-workspace replacement before runtime admission", async () => {
   await fixture(async (f) => {

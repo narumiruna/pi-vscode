@@ -1,6 +1,10 @@
-import { constants } from "node:fs";
+import { type BigIntStats, constants, lstatSync, realpathSync } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
+
+function fingerprint(stat: BigIntStats): string {
+  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
+}
 
 export async function readSessionSwitchTarget(sessionPath: string, root: string) {
   if (!path.isAbsolute(sessionPath) || sessionPath.includes("\0")) throw new Error("Invalid Pi session path.");
@@ -24,7 +28,6 @@ export async function readSessionSwitchTarget(sessionPath: string, root: string)
       (await realpath(header.cwd)) !== root
     )
       throw new Error("Pi session identity is invalid or belongs to another working directory.");
-    const fingerprint = (stat: typeof before) => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
     const revision = fingerprint(before);
     if (
       revision !== fingerprint(await handle.stat({ bigint: true })) ||
@@ -57,7 +60,7 @@ interface SwitchOperations {
   disconnect(): Promise<void>;
 }
 
-/** Only an explicit, verified cancellation releases the destination without stopping the writer. */
+/** After dispatch, only a verified cancellation releases the destination without stopping the writer. */
 export async function switchSession(
   cwd: string,
   sessionPath: string,
@@ -75,11 +78,23 @@ export async function switchSession(
   if ((await realpath(cwd)) !== root) throw new Error("Pi workspace changed before switching session.");
   operations.checkOrigin(true);
   await operations.reserve(target.sessionFile);
+  // Writer admission can await filesystem checks. Reset listeners can also change the target synchronously.
+  const assertReady = () => {
+    operations.checkOrigin(true);
+    if (realpathSync.native(cwd) !== root) throw new Error("Pi workspace changed before switching session.");
+    if (
+      realpathSync.native(sessionPath) !== target.sessionFile ||
+      fingerprint(lstatSync(sessionPath, { bigint: true })) !== target.revision
+    )
+      throw new Error("The destination session changed before switching.");
+  };
+  let submitted = false;
   let cancelled = false;
   try {
-    operations.checkOrigin(true);
+    assertReady();
     operations.prepare();
-    operations.checkOrigin(true);
+    assertReady();
+    submitted = true;
     const result = await operations.send(target.sessionFile);
     if (isRecord(result) && result.cancelled === true) {
       operations.checkOrigin(true);
@@ -99,6 +114,12 @@ export async function switchSession(
   } catch (error) {
     if (cancelled) throw error;
     await operations.disconnect();
+    if (!submitted) {
+      throw new Error(
+        "Session switch verification failed before submission. Pi disconnected; inspect the session before reconnecting.",
+        { cause: error },
+      );
+    }
     throw new Error(
       "Pi may have switched sessions, but verification failed. Pi disconnected; inspect the session before reconnecting. Do not repeat the switch automatically.",
       { cause: error },

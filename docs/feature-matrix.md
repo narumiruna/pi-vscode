@@ -617,6 +617,7 @@ Interactive TUI, remote and other-platform checks remain unverified.
 ### In-flight instructions
 
 Queue ordinary text, text context or images.
+After checking the resource, the host rejects **Steering** and **Follow-up** if the original request has stopped or changed.
 Queued items enter the transcript only when Pi reports delivery.
 Unsupported or uncertain delivery disconnects without replay.
 Pi queue grouping settings remain native.

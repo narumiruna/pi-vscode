@@ -25,6 +25,8 @@ npm test
 npm exec --yes --package=@biomejs/biome@2.5.13 -- biome check src resources
 ```
 
+The [module tests](../src/test/moduleBoundaries.test.ts) check cross-module imports with the Node16 resolver and load the compiled extension with a mock VS Code API.
+After moving a module, check browser fixtures, native coordinators and archived worker paths separately.
 The background result tests simulate linked worktrees.
 They do not verify removal of a real linked worktree.
 
@@ -37,6 +39,15 @@ They do not verify removal of a real linked worktree.
   Rerun `npm run compile` after renderer or style changes.
 - `npm run package` runs the full test suite and **overwrites `pi.vsix`**.
 - `npm run test:bundled-runtime` checks an existing archive without rebuilding it.
+  The smoke test starts the archived checkpoint worker and verifies a before-image and the settled change.
+
+To keep an existing `pi.vsix`, first run `npm test`, then use a fresh output path:
+
+```bash
+artifact="$(mktemp -d)/pi.vsix"
+npm exec -- vsce package --out "$artifact"
+node scripts/test-bundled-runtime.mjs "$artifact"
+```
 
 #### Dependency versions
 

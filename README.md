@@ -79,6 +79,7 @@ For shortcuts, see [slash commands](docs/user-guide.md#focused-workflows), [edit
 
 Use **Pi: Switch Session** to work in another conversation while a request runs.
 Editor actions, review, repair, and terminal handoff still target the **Primary** Sidebar session, not the selected conversation.
+If the active request changes while Pi checks a queued instruction, Pi does not send it to the new request.
 If Pi blocks a draft after replacing the session, verify the session and clear the retained text before sending.
 
 See the [status icon legend](docs/user-guide.md#concurrent-sidebar-sessions) or use a screen reader to hear a session's status.

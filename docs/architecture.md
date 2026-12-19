@@ -18,6 +18,66 @@ For a [focused edit](#focused-edit), the extension restricts tools during genera
 On activation, [src/extension.ts](../src/extension.ts) creates the Primary runtime for the window, checks terminal ownership, and starts the bridge.
 The runtime starts the Pi child process on demand.
 
+### Inside the Extension Host
+
+The host is a modular monolith: one extension with 14 modules, not 14 services.
+Each module exposes one `index.ts`.
+The [boundary tests](../src/test/moduleBoundaries.test.ts) check TypeScript imports and load the compiled extension with a mock VS Code API.
+The [design decision](rfc/modular-monolith.md) explains why the modules follow Pi concepts and user tasks.
+
+The arrows show calls, including callbacks, rather than import permissions.
+For example, Sessions calls an injected submit operation without importing Runtime.
+
+```mermaid
+flowchart TB
+    subgraph VS["VS Code adapters"]
+        Commands[Commands]
+        Views[Views]
+        Chat[Chat]
+        Settings[Settings]
+    end
+    subgraph Tasks[Workflows]
+        Review[Git Review]
+        Repair[Test Repair]
+        Diagnostics[Diagnostics]
+        Edits[Edit Proposals]
+    end
+    subgraph Core["Pi"]
+        Sessions[Sessions] -->|Submit and cancel| Runtime[Runtime]
+        Runtime --> RPC[RPC]
+        Runtime --> Bridge[Bridge]
+    end
+    subgraph Files[Workspace]
+        Checkpoints[Checkpoints] -->|Restore| Operations[Operations]
+    end
+    Commands --> Review & Repair & Diagnostics
+    Review & Repair & Diagnostics -->|Read-only request| Sessions
+    Review & Repair & Diagnostics -->|Offer a change| Edits
+    Views -->|Bound request| Sessions
+    Views -->|Preview and Apply| Edits
+    Edits -->|Exclusive access| Operations
+    Sessions -->|Shared access| Operations
+    Sessions -->|Capture and settle| Checkpoints
+    Runtime -->|Read launch options| Settings
+    Chat --> Settings
+    Chat --> Print[One-shot Pi process]
+```
+
+- **Pi:** [Sessions](../src/pi/sessions/index.ts) owns request routing, queue delivery, recovery and session transitions.
+  [Runtime](../src/pi/runtime/index.ts) owns the generation of the active client, process startup, control ownership and shutdown.
+  [RPC](../src/pi/rpc/index.ts) and [Bridge](../src/pi/bridge/index.ts) implement separate communication channels.
+- **Workflows:** [Git Review](../src/workflows/gitReview/index.ts), [Test Repair](../src/workflows/testRepair/index.ts) and [Diagnostics](../src/workflows/diagnostics/index.ts) make decisions from snapshots.
+  Their host callbacks offer changes to the conversation's [Edit Proposals](../src/workflows/editProposals/index.ts) instance.
+- **Workspace:** [Operations](../src/workspace/operations/index.ts) coordinates access to each canonical workspace root.
+  [Checkpoints](../src/workspace/checkpoints/index.ts) tracks eligible changes and decides which files can be restored.
+- **VS Code:** [Commands](../src/vscode/commands/index.ts) connects editor actions to workflows.
+  [Views](../src/vscode/views/index.ts) binds each surface to a conversation and sends transcript updates.
+  [Chat](../src/vscode/chat/index.ts) controls one-shot invocations.
+  [Settings](../src/vscode/settings/index.ts) reads launch configuration and manages scoped settings.
+  The [runtime adapter](../src/runtimeHost.ts) supplies workspace, storage, terminal and editor operations to Runtime.
+
+### Interactive process boundaries
+
 The diagram follows one interactive session.
 The host sends commands to Pi through remote procedure calls (RPC).
 Pi tools use a separate bridge to request VS Code services.
@@ -27,10 +87,11 @@ The checkpoint worker reads workspace files independently of both channels.
 flowchart TB
     View[Sidebar or editor webview]
     subgraph Host[Workspace Extension Host]
-        Chat[PiChatViewProvider] <--> Runtime[Runtime]
+        Chat[PiChatViewProvider] <--> Sessions[Sessions]
+        Sessions <--> Runtime[Runtime]
         Chat <--> Tracker[WorkspaceChangeTracker]
         Runtime <--> RPC[PiRpcClient]
-        Runtime --- Server[VscodeBridgeServer]
+        Runtime --- Server[Bridge server]
         Tracker <--> Worker[Checkpoint worker]
     end
     subgraph Child[Foreground Pi process]
@@ -50,10 +111,12 @@ flowchart TB
   The [host Markdown renderer](../src/markdown.ts) escapes raw HTML.
   The [browser renderer](../src/webview/richContent.mts) sanitizes the result before displaying it.
   The [webview security policy](security.md#webview-safety) blocks network connections.
-- **Host to Pi:** [PiRuntimeManager](../src/pi/runtime/manager.ts) owns the active client, session state, and request lifecycle.
+- **Host to Pi:** [SessionDispatch](../src/pi/sessions/dispatch.ts) binds the request to a client generation, session and workspace.
+  [Runtime](../src/pi/runtime/manager.ts) supplies the active client.
   [PiRpcClient](../src/pi/rpc/client.ts) starts Pi in RPC mode, writes newline-delimited JSON commands to stdin, and reads replies and events from stdout.
   The [packaged control command](../resources/pi-control.ts) reloads resources or navigates the session tree without a model request.
-- **Pi to host:** [Pi bridge tools](../resources/pi-bridge.ts) request editor context, file opening, and notifications from the runtime's [bridge server](../src/vscodeBridge.ts).
+- **Pi to host:** [Pi bridge tools](../resources/pi-bridge.ts) request editor context, file opening, and notifications from the runtime's [bridge server](../src/pi/bridge/server.ts).
+  The server passes permitted operations to the [VS Code adapter](../src/vscodeBridge.ts).
   Each server listens on `127.0.0.1` and requires its own token for requests and event subscriptions.
   The bridge exposes neither arbitrary VS Code commands nor a file write method.
 
@@ -99,6 +162,13 @@ sequenceDiagram
   `message_end` ends one message, not necessarily the entire request.
 - **After `agent_settled`:** The host compares the final file contents with the changes reported by tools and refreshes history from Pi.
   If history refresh fails, the host offers recovery without repeating the completed request.
+
+### Stop, Steering and Follow-up
+
+**Stop** cancels pending capture and validation without sending a prompt or aborting an idle client.
+After submission it targets the client that owns the request.
+[Sessions](../src/pi/sessions/queue.ts) checks the request again after asynchronous resource validation before it sends Steering or Follow-up text.
+If delivery is uncertain, the host retains recovery information instead of replaying the instruction.
 
 ### Git Review
 
@@ -150,6 +220,16 @@ A changed or closed document requires a new proposal.
 For multi-file edits, the adapter locks the captured canonical root instead of taking a second lock on the current directory.
 It rechecks every changed target, including files without selected hunks, and submits only the previewed changes in one `WorkspaceEdit`.
 
+### Test Repair and Diagnostics
+
+[Test Repair](../src/workflows/testRepair/index.ts) validates the test command and limits a repair to two attempts.
+The [command adapter](../src/vscode/commands/testRepairController.ts) checks the workspace and source before it changes the document.
+A rerun requires approval and a successful save.
+
+[Diagnostics](../src/workflows/diagnostics/index.ts) matches replacements to captured paths and rejects unknown or duplicate targets.
+The [adapter](../src/vscode/commands/workspaceDiagnosticsController.ts) observes diagnostics after Apply.
+An unavailable observation does not mean the errors are fixed.
+
 ## Data ownership
 
 - **Conversation history:** Pi owns the live session and saves its tree in a JSONL file.
@@ -189,6 +269,11 @@ flowchart TB
     Writers -->|Path available| Reserve[Reserve file path]
     Writers -->|Different owner| Deny[Block second writer]
 ```
+
+[Session switching](../src/pi/sessions/transitions.ts) reserves the destination while the source still has a writer.
+It rechecks the destination after admission and verifies the active session after the RPC.
+An uncertain switch disconnects the client instead of repeating the operation.
+[Session transfer](../src/vscode/commands/sessionTransferController.ts) uses operations that expire when the foreground callback ends.
 
 Two checks protect different resources within one window:
 

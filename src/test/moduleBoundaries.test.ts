@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { installVscodeMock } from "./vscodeMock";
 
 type Node = import("typescript/ast", { with: { "resolution-mode": "import" }}).Node;
 type ResolvedModule = import("typescript/sync", { with: { "resolution-mode": "import" }}).ResolvedModule;
@@ -126,7 +127,7 @@ function checkBoundaries(graph: Map<string, string[]>) {
         }
         const next = owner(target);
         if (next && next !== name) visit(next, chain);
-        else files.add(target);
+        files.add(target);
       }
     }
     checked.add(name);
@@ -143,6 +144,31 @@ test("production imports respect workflow and VS Code adapter boundaries", async
       [...graph].some(([file, targets]) => owner(file) !== name && targets.includes(entry)),
       `Unused ${entry}`,
     );
+  }
+});
+
+test("the extension loads a callable API from all 14 module entries, not just type declarations", () => {
+  const entries = ["pi", "workflows", "workspace", "vscode"].flatMap((group) =>
+    readdirSync(path.resolve("src", group), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => group + "/" + entry.name),
+  );
+  assert.equal(entries.length, 14);
+  assert.deepEqual(entries.sort(), [...modules].sort());
+  const mock = installVscodeMock();
+  try {
+    require("../extension");
+    for (const name of entries) {
+      const entry = require.resolve("../" + name);
+      const loaded = require.cache[entry];
+      assert(loaded, `No runtime consumer for ${name}`);
+      assert(
+        Object.values(loaded.exports).some((value) => typeof value === "function"),
+        `Empty API: ${name}`,
+      );
+    }
+  } finally {
+    mock.restore();
   }
 });
 
@@ -235,7 +261,7 @@ test.each([
   ["workflows/gitReview", "pi/rpc"],
 ])("reject %s -> %s even through shared code", async (name, target) => {
   assert(forbidden(name, target === "vscode" ? target : `${target}/index.ts`));
-  if (!modules.includes(name)) return;
+  assert(modules.includes(name));
   const graph = await fixture({
     [`${name}/helper.ts`]: 'import "../../shared";',
     "shared.ts": target === "vscode" ? 'import "vscode";' : `export * from "./${target}";`,
