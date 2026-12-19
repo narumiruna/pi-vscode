@@ -134,11 +134,13 @@ test("workflow commands are contributed, registered, documented and keep minimum
   assert.ok(cleanupIndex >= 0 && cleanupIndex < entry.indexOf("new PiRuntimeManager(context, logger,"));
   assert.ok(entry.indexOf('createOutputChannel("Pi", { log: true })') < cleanupIndex);
   for (const [command, controller, register] of [
-    ["reviewStagedChanges", "gitReviewController", "registerGitReview"],
-    ["reviewChanges", "gitReviewController", "registerGitReview"],
-    ["showReviewFindings", "gitReviewController", "registerGitReview"],
+    ["reviewStagedChanges"],
+    ["reviewChanges"],
+    ["showReviewFindings"],
+    ["askReviewFinding"],
+    ["fixReviewFinding"],
+    ["showStagedFindings"],
     ["fixWorkspaceDiagnostics", "workspaceDiagnosticsController", "registerWorkspaceDiagnostics"],
-    ["showStagedFindings", "gitReviewController", "registerGitReview"],
     ["repairFailedTest", "testRepairController", "registerTestRepair"],
     ["askDebugContext", "debugContextController", "registerDebugContext"],
   ]) {
@@ -147,6 +149,7 @@ test("workflow commands are contributed, registered, documented and keep minimum
       manifest.contributes.commands.find((item) => item.command === id)?.enablement ?? "",
       /isWorkspaceTrusted/,
     );
+    if (!controller) continue; // loggingActivation.test.ts checks review registration during activation.
     assert.ok(readFileSync(`src/${controller}.ts`, "utf8").includes(`"${id}"`));
     assert.ok(entry.includes(`${register}(context, runtime, conversation)`));
   }

@@ -584,7 +584,7 @@ Entries in **Problems** open immutable text labelled with the review scope and t
 Open the row's Quick Fix (lightbulb) menu and choose **Ask Pi About Finding**.
 **Fix Finding with Pi (Preview)** is available only when the writable target exactly matches the captured after-image.
 These entries are not live diagnostics.
-Run a new review if an action is stale.
+Run a new review if an action is stale or the Primary Pi client has restarted, even if you reopened the same session.
 
 ### Repair and restore
 

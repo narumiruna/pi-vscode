@@ -541,9 +541,12 @@ Foreground deletion and startup-failure tests verify that cleanup warnings reach
 
 ### Git change review
 
+Git review uses Primary even when an auxiliary session is selected.
+A changed snapshot or a replacement Primary client invalidates pending work.
 Hosted pull-request APIs are out of scope.
 
-**Evidence:** Coverage includes real Git fixtures and host tests.
+**Evidence:** [Workflow tests](../src/test/gitReviewWorkflow.test.ts) run without VS Code.
+[Sidebar tests](../src/test/sidebarSessions.test.ts) change the Git index during request preparation and check that no stale prompt reaches Pi.
 
 ### Semantic code context
 

@@ -31,6 +31,7 @@ test.each([
     let actionProvider: any;
     let proposal: EditProposalInput | undefined;
     let requests = 0;
+    let proposals = 0;
     let changeDuringResponse = false;
     const document = {
       uri: MockUri.file(path.join(workspace, "a.ts")),
@@ -88,7 +89,7 @@ test.each([
       replace() {}
     };
     vscode.workspace.applyEdit = async () => assert.fail("A stale finding must never apply");
-    const { registerGitReview } = require("../gitReviewController") as typeof import("../gitReviewController");
+    const { registerGitReview } = require("../vscode/commands") as typeof import("../vscode/commands");
     registerGitReview(context, runtime, {
       sendRequest: async (request, _contexts, options) => {
         requests++;
@@ -106,6 +107,7 @@ test.each([
         return response;
       },
       addEditProposal: (input) => {
+        proposals++;
         proposal = input;
         return "p";
       },
@@ -141,6 +143,7 @@ test.each([
       document.text = "bad\n";
       changeDuringResponse = true;
       await assert.rejects(fixFinding(uri.query, 0), /target changed/);
+      assert.equal(proposals, 0);
       assert.equal(Boolean(proposal), false);
       changeDuringResponse = false;
       await fixFinding(uri.query, 0);
@@ -217,7 +220,11 @@ test.each([
       };
       await proposal.onApply();
       assert.equal(applied, true);
+      assert.equal(proposals, 3);
       assert.equal(canonicalDocument.text, "bad\n", "The separate canonical buffer is never edited");
+      await vscode.registrations.get("pi.reviewChanges")();
+      await assert.rejects(proposal.onPreview(), /expired/);
+      await assert.rejects(proposal.onApply(), /expired/);
       proposal.onDispose?.();
     } finally {
       for (const item of context.subscriptions) item.dispose();

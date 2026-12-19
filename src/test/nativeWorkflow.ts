@@ -8,9 +8,9 @@ import { addMultiFileEditProposal, registerEditPreviewProvider } from "../editPr
 import { EditProposalStore } from "../editProposals";
 import { captureGitReview } from "../gitSnapshots";
 import { PiRuntimeManager } from "../piRuntime";
-import { ReviewFindingStore } from "../reviewFindings";
 import type { CodeContextResult } from "../semanticContext";
 import { queryCodeContext } from "../semanticContext";
+import { ReviewFindingStore } from "../vscode/views/reviewFindings";
 import { VscodeBridgeServer } from "../vscodeBridge";
 import { vscodeBridgePortEnvironmentKey, vscodeBridgeTokenEnvironmentKey } from "../vscodeBridgeProtocol";
 import { verifyNativeAuthTransfer } from "./nativeAuthTransfer";
@@ -110,7 +110,7 @@ export async function run(): Promise<void> {
   const file = staged.files.find((file) => file.after?.length)!;
   const record = store.publish({
     snapshot: staged,
-    folder: root,
+    target: { workspace: root.fsPath, root: root.fsPath, generation: 1 },
     result: {
       incomplete: false,
       findings: [

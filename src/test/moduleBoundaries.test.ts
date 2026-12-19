@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+type Node = import("typescript/ast", { with: { "resolution-mode": "import" }}).Node;
+type ResolvedModule = import("typescript/sync", { with: { "resolution-mode": "import" }}).ResolvedModule;
+
+const workflow = "workflows/gitReview";
+const modules = [workflow, "vscode/commands", "vscode/views"];
+const owner = (file: string) => modules.find((name) => file.startsWith(`${name}/`));
+const hostOnly = new Set([
+  "vscode",
+  "piRuntime.ts", // PiRuntimeManager
+  "sidebar.ts", // PiChatViewProvider
+  "piRpcClient.ts",
+  "piClient.ts",
+  "piProcess.ts",
+  "piSpawn.ts",
+  "rpcFrame.ts",
+  "vscodeBridge.ts",
+  "vscodeBridgeProtocol.ts",
+  "../resources/pi-bridge.ts",
+  "@earendil-works/pi-coding-agent",
+]);
+const hostDirectories = ["vscode/", "pi/runtime/", "pi/rpc/", "pi/bridge/"];
+
+async function dependencies(root = path.resolve("src"), fixtureFiles?: string[]) {
+  const { API, ModuleKind, ModuleResolutionKind } = await import("typescript/sync");
+  const ast = await import("typescript/ast");
+  using api = new API();
+  const { fileNames, options } = api.parseConfigFile("tsconfig.json");
+  assert.equal(options.module, ModuleKind.Node16);
+  assert.equal(options.moduleResolution, ModuleResolutionKind.Node16);
+  const relative = (file: string) => path.relative(root, file).split(path.sep).join("/");
+  const files = (fixtureFiles ?? fileNames).filter((file) => !relative(file).startsWith("test/"));
+  using program = api.createProgram(files, { ...options, rootDir: root });
+  using resolver = api.createModuleResolver(options);
+  const graph = new Map<string, string[]>();
+  for (const file of files) {
+    const source = program.getSourceFile(file);
+    assert(source, file);
+    const targets: string[] = [];
+    const from = relative(file);
+    graph.set(from, targets);
+    function add(name: string, resolved: ResolvedModule | undefined) {
+      if (owner(from) && name.startsWith(".")) assert(resolved, `Unresolved import: ${from} -> ${name}`);
+      targets.push(resolved && !resolved.isExternalLibraryImport ? relative(resolved.resolvedFileName) : name);
+    }
+    // TypeScript includes type-only imports, re-exports and literal import() expressions here.
+    for (const specifier of source.imports) {
+      assert(ast.isStringLiteralLikeNode(specifier));
+      add(specifier.text, program.getResolvedModuleFromModuleSpecifier(specifier));
+    }
+    // Plain CommonJS require() calls in .ts files are not in source.imports.
+    source.forEachChild(function visit(node: Node) {
+      if (ast.isCallExpression(node) && ast.isIdentifier(node.expression) && node.expression.text === "require") {
+        const [arg] = node.arguments;
+        if (arg && ast.isStringLiteralLikeNode(arg)) {
+          add(arg.text, resolver.resolveModuleName(arg.text, path.dirname(file), ModuleKind.CommonJS).resolvedModule);
+        }
+      }
+      node.forEachChild(visit);
+    });
+  }
+  return graph;
+}
+
+function checkBoundaries(graph: Map<string, string[]>) {
+  for (const [source, targets] of graph) {
+    for (const target of targets) {
+      const name = owner(target);
+      if (name && name !== owner(source) && target !== `${name}/index.ts`) {
+        assert.fail(`Private import: ${source} -> ${target}`);
+      }
+    }
+  }
+
+  const checked = new Set<string>();
+  function visit(name: string, ancestors: string[]) {
+    if (checked.has(name)) return;
+    const chain = [...ancestors, name];
+    assert(!ancestors.includes(name), `Module cycle: ${chain.join(" -> ")}`);
+    const files = new Set([...graph.keys()].filter((file) => owner(file) === name));
+    assert(files.has(`${name}/index.ts`), `Missing ${name}/index.ts`);
+    // The set is also a queue: follow each helper or barrel once per module.
+    for (const source of files) {
+      for (const target of graph.get(source) ?? []) {
+        if (name === workflow && (hostOnly.has(target) || hostDirectories.some((dir) => target.startsWith(dir)))) {
+          assert.fail(`Forbidden workflow dependency: ${source} -> ${target}`);
+        }
+        const next = owner(target);
+        if (next && next !== name) visit(next, chain);
+        else files.add(target);
+      }
+    }
+    checked.add(name);
+  }
+  for (const name of modules) visit(name, []);
+}
+
+test("production imports respect the Git Review pilot boundaries", async () => {
+  checkBoundaries(await dependencies());
+});
+
+async function fixture(overrides: Record<string, string> = {}) {
+  const root = mkdtempSync(path.join(tmpdir(), "pi-boundaries-"));
+  try {
+    const files = {
+      "workflows/gitReview/index.ts": 'export { review, type Finding } from "./review.js";',
+      "workflows/gitReview/review.ts": "export const review = 1; export type Finding = string;",
+      "vscode/commands/index.ts": 'import { review } from "../../workflows/gitReview";',
+      "vscode/views/index.ts": 'import type { Finding } from "../../workflows/gitReview/index.js";',
+      "extension.ts": 'import "./vscode/commands"; import "./vscode/views"; import "./sidebar";',
+      "sidebar.ts": 'import "vscode"; import "./legacyHelper";',
+      "legacyHelper.ts": 'import "./sidebar";',
+      "test/internal.ts": 'import "../workflows/gitReview/review";',
+      ...overrides,
+    };
+    const roots: string[] = [];
+    for (const [file, text] of Object.entries(files)) {
+      const target = path.join(root, file);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, text);
+      roots.push(target);
+    }
+    return await dependencies(root, roots);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("Node16 resolves value and type imports to the public API and its re-export to the private file", async () => {
+  const graph = await fixture();
+  assert.deepEqual(graph.get("vscode/commands/index.ts"), ["workflows/gitReview/index.ts"]);
+  assert.deepEqual(graph.get("vscode/views/index.ts"), ["workflows/gitReview/index.ts"]);
+  assert.deepEqual(graph.get("workflows/gitReview/index.ts"), ["workflows/gitReview/review.ts"]);
+  checkBoundaries(graph);
+});
+
+test.each([
+  'import type { Finding } from "./workflows/gitReview/review";',
+  'export * from "./workflows/gitReview/review.js";',
+  'const review = import("./workflows/gitReview/review.js");',
+  'const review = require("./workflows/gitReview/review");',
+])("production code cannot bypass the public API: %s", async (code) => {
+  const graph = await fixture({ "legacy.ts": code });
+  assert.throws(() => checkBoundaries(graph), /Private import: legacy.ts/);
+});
+
+test("a cycle between adapter modules through a helper is forbidden", async () => {
+  const graph = await fixture({
+    "vscode/commands/index.ts": 'import "../../helper";',
+    "helper.ts": 'export * from "./vscode/views";',
+    "vscode/views/other.ts": 'import type {} from "../commands";',
+  });
+  assert.throws(() => checkBoundaries(graph), /Module cycle/);
+});
+
+test("Git Review cannot import VS Code types", async () => {
+  const graph = await fixture({ "workflows/gitReview/helper.ts": 'import type * as vscode from "vscode";' });
+  assert.throws(() => checkBoundaries(graph), /Forbidden workflow dependency/);
+});
+
+test.each(["piRuntime", "sidebar", "piRpcClient", "vscodeBridge", "vscode/views/index"])(
+  "Git Review cannot reach %s through a helper and an aliased re-export",
+  async (implementation) => {
+    const graph = await fixture({
+      "workflows/gitReview/helper.ts": 'import type { Alias } from "../../shared";',
+      "shared.ts": 'export * from "./barrel";',
+      "barrel.ts": `export type { Hidden as Alias } from "./${implementation}";`,
+      [`${implementation}.ts`]: "export class Hidden {}",
+    });
+    assert.throws(() => checkBoundaries(graph), /Forbidden workflow dependency/);
+  },
+);

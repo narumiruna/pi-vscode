@@ -1,4 +1,4 @@
-import type { GitReviewSnapshot } from "./gitSnapshots";
+import type { GitReviewSnapshot } from "../../gitSnapshots";
 
 export interface GitFinding {
   readonly path: string;

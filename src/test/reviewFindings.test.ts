@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { installVscodeMock, MockUri } from "./vscodeMock";
+import { installVscodeMock } from "./vscodeMock";
 
 const vscode = installVscodeMock();
 test("captured review Problems documents retain exact sides, replace per scope, bound history and dispose", () => {
@@ -13,12 +13,12 @@ test("captured review Problems documents retain exact sides, replace per scope, 
       disposed = true;
     },
   });
-  const { ReviewFindingStore } = require("../reviewFindings") as typeof import("../reviewFindings");
+  const { ReviewFindingStore } =
+    require("../vscode/views/reviewFindings") as typeof import("../vscode/views/reviewFindings");
   const store = new ReviewFindingStore();
   const publish = (root: string, kind = "staged") =>
     store.publish({
-      folder: MockUri.file(root),
-      sessionId: "s",
+      target: { workspace: root, root, generation: 1, sessionId: "s" },
       snapshot: {
         repository: { root, gitDir: `${root}/.git`, commonDir: `${root}/.git` },
         revision: { head: null, index: "digest" },

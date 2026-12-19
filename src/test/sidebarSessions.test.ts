@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gitEnvironment } from "../gitSnapshots";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
@@ -254,6 +256,7 @@ async function fixture(
   try {
     if (options.resolveView !== false) await resolveView();
     await action({
+      context,
       root,
       state,
       environment,
@@ -293,6 +296,62 @@ async function fixture(
     await rm(root, { recursive: true, force: true });
   }
 }
+
+test("staged review uses Primary and rejects index changes during request preparation", async () => {
+  await fixture(async (f) => {
+    const { registerGitReview } = require("../vscode/commands") as typeof import("../vscode/commands");
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: f.root, env: gitEnvironment() });
+    git("init", "-q");
+    const file = path.join(f.root, "example.ts");
+    await writeFile(file, "index-only\n");
+    git("add", "example.ts");
+    await writeFile(file, "worktree-only\n");
+    const aux = await f.open();
+    assert.equal(f.displayed(), aux);
+    const primary = f.clients.get(f.runtime);
+    const errors = vi.spyOn(mock.window, "showErrorMessage");
+    const open = mock.workspace.openTextDocument;
+    const show = mock.window.showTextDocument;
+    mock.workspace.openTextDocument = async (uri: MockUri) => ({ uri });
+    mock.window.showTextDocument = async () => {};
+    try {
+      registerGitReview(f.context, f.runtime, f.primary);
+      const review = mock.registrations.get("pi.reviewStagedChanges");
+      const pending = review();
+      await vi.waitFor(() => assert.equal(primary.active, true), { timeout: 5000 });
+      primary.complete('{"findings":[],"incomplete":false}');
+      await pending;
+      assert.equal(primary.prompts.length, 1);
+      assert.match(primary.prompts[0], /PI_VSCODE_POLICY: read-only/);
+      assert.match(primary.prompts[0], /index-only/);
+      assert.doesNotMatch(primary.prompts[0], /worktree-only/);
+      assert.deepEqual(f.clients.get(aux.runtime).prompts, []);
+      assert.equal(errors.mock.calls.length, 0);
+
+      const original = f.runtime.prompt.bind(f.runtime);
+      const preparing = deferred<void>();
+      const resume = deferred<void>();
+      vi.spyOn(f.runtime, "prompt").mockImplementationOnce(async (...args: unknown[]) => {
+        preparing.resolve();
+        await resume.promise;
+        return original(...args);
+      });
+      const changed = review();
+      await preparing.promise;
+      git("add", "example.ts");
+      resume.resolve();
+      await vi.waitFor(() => assert.ok(primary.active || errors.mock.calls.length), { timeout: 5000 });
+      if (primary.active) primary.complete('{"findings":[],"incomplete":false}');
+      await changed;
+      assert.equal(primary.prompts.length, 1, "do not dispatch a confirmed but stale review");
+      assert.match(String(errors.mock.calls[0]?.[0]), /stale/);
+    } finally {
+      errors.mockRestore();
+      mock.workspace.openTextDocument = open;
+      mock.window.showTextDocument = show;
+    }
+  });
+}, 15_000);
 
 test("one Sidebar view runs A/B concurrently and opens fresh C while both remain busy", async () => {
   await fixture(async (f) => {

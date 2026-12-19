@@ -1,18 +1,10 @@
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
-import type { GitFinding, GitReviewResult } from "./gitReview";
-import { type GitReviewSnapshot, scopeLabel } from "./gitSnapshots";
+import { scopeLabel } from "../../gitSnapshots";
+import type { GitFinding, ReviewRecord } from "../../workflows/gitReview";
 
 const scheme = "pi-review";
 const maxReviews = 8;
-export interface ReviewRecord {
-  readonly id: string;
-  readonly snapshot: GitReviewSnapshot;
-  readonly result: GitReviewResult;
-  readonly folder: vscode.Uri;
-  readonly sessionId?: string;
-}
-
 export class ReviewFindingStore implements vscode.TextDocumentContentProvider, vscode.Disposable {
   private readonly records = new Map<string, ReviewRecord>();
   private readonly contents = new Map<string, string>();
@@ -28,7 +20,8 @@ export class ReviewFindingStore implements vscode.TextDocumentContentProvider, v
       )
         this.remove(record.id);
     }
-    while (this.records.size >= maxReviews) this.remove(this.records.keys().next().value!);
+    const oldest = this.records.keys().next();
+    if (this.records.size >= maxReviews && !oldest.done) this.remove(oldest.value);
     const record = { ...input, id: randomUUID() };
     this.records.set(record.id, record);
     for (const file of record.snapshot.files.filter((file) => !file.skipped)) {

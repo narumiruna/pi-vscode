@@ -100,6 +100,22 @@ sequenceDiagram
 - **After `agent_settled`:** The host compares the final file contents with the changes reported by tools and refreshes history from Pi.
   If history refresh fails, the host offers recovery without repeating the completed request.
 
+### Git Review
+
+[Review commands](../src/vscode/commands/index.ts) bind a review to the selected workspace and the Primary Pi client.
+The [Git Review workflow](../src/workflows/gitReview/index.ts) selects the scope, checks findings against the captured text, and decides whether a finding can lead to an edit.
+It receives operations for Git, Pi, and editor access instead of importing VS Code or the runtime.
+
+The user inspects and confirms the snapshot before the command sends it.
+The workflow checks the snapshot after confirmation and again while the Sidebar prepares the read-only request.
+The final synchronous checks reject a cancelled request or a replaced client, session, or workspace.
+After settlement and history refresh, the workflow checks the target and snapshot again before [publishing findings](../src/vscode/views/index.ts).
+
+A fix uses the same read-only request path.
+The host keeps the original document and version and passes a review-specific validation callback to the [edit controller](../src/editProposalController.ts).
+Both **Preview** and **Apply** run that callback.
+The workflow cannot write the document.
+
 ### Focused edit
 
 **Pi: Modify Selection (Preview)** captures the selection and document version in [editorActions.ts](../src/editorActions.ts).

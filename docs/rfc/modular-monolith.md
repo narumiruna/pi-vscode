@@ -1,6 +1,7 @@
 # RFC: Pi + Workflows — a Pi-first modular monolith for VS Code
 
-**Status:** Draft
+**Status:** Draft with a [Git Review pilot](../architecture.md#git-review) in place.
+The remaining module moves are proposals, not part of this pilot.
 
 **Decision requested:** Adopt the **Pi + Workflows** layout and test it with Git Review.
 Pi defines session behavior, workflows decide how to use Pi for a task, and VS Code supplies the controls and editor access.
@@ -12,8 +13,8 @@ Decide whether to migrate more features only after evaluating the pilot.
 The [current architecture](../architecture.md) separates the webview, the workspace Extension Host, and Pi processes.
 Inside the Extension Host, a feature can still depend on the view that displays it and the runtime that executes it.
 
-For example, [Git Review](../../src/gitReviewController.ts) receives both `PiRuntimeManager` and `PiConversationController`.
-It checks session state, sends a read-only request, and can offer a fix for a finding.
+Before the pilot, one Git Review controller received both `PiRuntimeManager` and `PiConversationController`.
+It checked session state, sent a read-only request, and could offer a fix for a finding.
 The [conversation interface](../../src/conversationController.ts) combines `sendRequest` and `addEditProposal`.
 [PiChatViewProvider](../../src/sidebar.ts) implements both, owns the proposal store, and coordinates request completion with history refresh.
 
@@ -130,7 +131,7 @@ Do not create a module for every Pi noun: selecting a model belongs to Sessions 
    Modules under `src/pi/`, `src/workflows/`, and `src/workspace/` must not import `src/vscode/` or the `vscode` API.
    Inject the required VS Code operations in `src/extension.ts`.
 3. Keep a functional core: write rules that depend only on their inputs as pure functions.
-   For example, [parseGitReview](../../src/gitReview.ts) evaluates a response against a snapshot, and [selectedReplacement](../../src/editHunks.ts) computes text from selected hunks.
+   For example, [parseGitReview](../../src/workflows/gitReview/findings.ts) evaluates a response against a snapshot, and [selectedReplacement](../../src/editHunks.ts) computes text from selected hunks.
    Keep Git commands, RPC, dialogs, and document edits outside these functions.
 4. Check the migrated boundaries in `src/test/` using TypeScript module resolution.
    Reject imports of another module's private files, cycles between migrated modules, and imports that violate the rules above.
@@ -163,8 +164,8 @@ Do not change the webview content security policy or move authorization into the
 Start with **Pi: Review Staged Changes** and follow a finding through **Fix Review Finding (Preview)**.
 This exercises both session access and proposal creation without first moving the entire request lifecycle out of the Sidebar.
 
-The pilot would give Git Review three operations instead of the full runtime and conversation controller.
-These are proposed internal contracts, not Pi SDK methods or new commands.
+The [pilot workflow](../../src/workflows/gitReview/index.ts) uses three operations for session and proposal access instead of receiving the full runtime and conversation controller.
+These are internal contracts, not Pi SDK methods or new commands.
 
 | Operation | Contract |
 | --- | --- |
@@ -172,9 +173,9 @@ These are proposed internal contracts, not Pi SDK methods or new commands.
 | `promptReadOnly` | Use the bound session's existing request path, enforce read-only generation, and run the response handler under the existing request guard. |
 | `proposeFix` | Register a replacement with the captured document identity, version, and a review-specific validation callback, without applying it. |
 
-The VS Code integration would handle snapshot inspection, confirmation, finding presentation, and access to open documents.
-It would give Git Review the captured text, a version, and an opaque document reference, not a mutable editor document.
-During the pilot, the three operations can delegate to the existing controller and proposal store.
+The VS Code integration handles snapshot inspection, confirmation, finding presentation, and access to open documents.
+It gives Git Review the captured text, a version, and operations bound to the document, not a mutable editor document.
+The three operations delegate to the existing controller and proposal store.
 Only the integration code needs access to those implementations.
 
 ```mermaid
@@ -213,11 +214,10 @@ Keep one active implementation of each operation so a rollback never requires re
 
 1. **Establish the baseline.**
    Cover the current review, cancellation, stale-result, and fix behavior before changing the call path.
-   [Manifest tests](../../src/test/manifest.test.ts) currently check controller filenames and registration call text.
-   When wiring changes, replace the affected source-text assertions with checks of registered commands and their behavior, retaining manifest and trust checks.
+   Keep [manifest and trust checks](../../src/test/manifest.test.ts) separate from [command registration](../../src/test/loggingActivation.test.ts) and [behavior tests](../../src/test/workflowControllers.test.ts).
 2. **Move Git Review behind its public API.**
-   Move [finding validation](../../src/gitReview.ts) and the review decisions from [the controller](../../src/gitReviewController.ts) into `src/workflows/gitReview/`.
-   Keep command registration in `src/vscode/commands/` and [finding presentation](../../src/reviewFindings.ts) in `src/vscode/views/`.
+   Keep [finding validation](../../src/workflows/gitReview/findings.ts) and review decisions in `src/workflows/gitReview/`.
+   Keep [command registration](../../src/vscode/commands/index.ts) in `src/vscode/commands/` and [finding presentation](../../src/vscode/views/index.ts) in `src/vscode/views/`.
    Wire the workflow to Primary and the existing proposal store in `src/extension.ts`.
    Run the boundary check without requiring the rest of the proposed directories to exist.
 3. **Evaluate before expanding.**
@@ -237,7 +237,7 @@ Keep one active implementation of each operation so a rollback never requires re
 
 Run `npm test` for each implementation change, including the new boundary and behavior tests.
 Use the [native Extension Host checks](../development.md#native-vs-code-checks) for registration and trust changes and the [browser checks](../development.md#browser-checks) for any affected webview paths.
-These are proposed verification steps, not results for an implemented refactor.
+Use the [module boundary tests](../../src/test/moduleBoundaries.test.ts) to check direct and indirect imports, including type-only imports.
 
 ## Alternatives and trade-offs
 
@@ -255,6 +255,6 @@ Its value depends on removing concrete dependencies, not on the number of new di
 
 ## Questions for reviewers
 
-1. Is Git Review the right pilot, or would extracting Edit Proposals first reduce the risk of moving review callbacks?
+1. Does the Git Review pilot provide enough evidence to migrate Edit Proposals next?
 2. Should Git Review supply a validation callback to Edit Proposals, or should the host keep it behind an opaque review ID with explicit expiry?
-3. Are the proposed import checks sufficient to enforce the boundary, or should the pilot also reject indirect dependencies on VS Code through existing helpers?
+3. Which import checks should apply to the next module before it can replace its current controller?

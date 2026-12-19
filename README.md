@@ -105,7 +105,7 @@ Other platforms, remote hosts, reload, and live providers require separate check
 | Task | Entry point |
 | --- | --- |
 | Review Git changes | **Pi: Review Changes**, then **Pi: Show Review Findings**. |
-| Review staged changes | **Pi: Review Staged Changes**, then **Pi: Show Staged Findings**. |
+| Review staged changes | **Pi: Review Staged Changes**, then **Pi: Show Staged Findings**. [Review again](docs/user-guide.md#review-changes) if Primary restarts. |
 | Repair diagnostics | **Pi: Fix Workspace Diagnostics (Preview)**. |
 | Repair a failed test | **Pi: Repair Failed Test (Preview)**. |
 | Ask about paused Node.js values | **Pi: Ask Debug Context**. |
