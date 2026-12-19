@@ -9,7 +9,7 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
-const { SessionTrashUnavailableError } = require("../pi/runtime") as typeof import("../pi/runtime");
+const { SessionTrashUnavailableError } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
 afterAll(() => mock.restore());
 

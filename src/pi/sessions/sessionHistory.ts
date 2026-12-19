@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { constants, type Dirent } from "node:fs";
 import { type FileHandle, lstat, open, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
-import { parseAgentPrompt } from "./prompts";
+import { parseAgentPrompt } from "../../prompts";
 
 const maxHeaderBytes = 16_385;
 const maxHeadBytes = 256 * 1024;

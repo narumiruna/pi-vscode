@@ -164,8 +164,8 @@ for (const conflict of ["busy", "steering", "followUp", "pending", "awaiting", "
       if (conflict === "steering" || conflict === "followUp")
         f.internal.state.queue = { steering: [], followUp: [], [conflict]: ["queued instruction"] };
       if (conflict === "pending") f.internal.state.pendingQueue = { steering: [{ id: "pending" }], followUp: [] };
-      if (conflict === "awaiting") f.internal.awaitingQueueStarts.push({ id: "awaiting" });
-      if (conflict === "queue-operation") release = f.internal.queueGate.acquire();
+      if (conflict === "awaiting") f.internal.queue.awaitingQueueStarts.push({ id: "awaiting" });
+      if (conflict === "queue-operation") release = f.internal.queue.queueGate.acquire();
       if (conflict === "dialog") Object.defineProperty(f.runtime, "hasPendingExtensionDialogs", { get: () => true });
       const before = { ...f.internal.state };
       try {

@@ -1,4 +1,10 @@
-import type { ConversationRequestLifecycle } from "./index";
+export interface RequestLifecycle {
+  readonly canRetry: boolean;
+  readonly wasCancelled: boolean;
+  cancel(): void;
+  throwIfCancelled(): void;
+  completeExecution(): void;
+}
 
 export interface RequestChecks {
   readonly preflight?: (signal: AbortSignal) => Promise<void>;
@@ -7,8 +13,8 @@ export interface RequestChecks {
 
 export type RequestFailure = "dispatch" | "side-effects" | "history" | "follow-up";
 
-interface RequestOperations {
-  readonly lifecycle: ConversationRequestLifecycle;
+export interface RequestOperations {
+  readonly lifecycle: RequestLifecycle;
   readonly signal: AbortSignal;
   readonly checks?: RequestChecks;
   readonly isCurrent: () => boolean;
@@ -34,6 +40,7 @@ export async function executeSessionRequest(operations: RequestOperations): Prom
     if (signal.aborted || !operations.isCurrent()) throw new Error("Pi session changed before submission.");
   };
   let failure: RequestFailure = "dispatch";
+  let settlementStarted = false;
   try {
     const response = await operations.submit(async () => {
       assertOrigin();
@@ -52,6 +59,7 @@ export async function executeSessionRequest(operations: RequestOperations): Prom
     if (response === undefined) throw new Error("Pi completed without an assistant response for this request.");
     lifecycle.completeExecution();
     failure = "follow-up";
+    settlementStarted = true;
     await operations.finishCheckpoint("completed");
     failure = "history";
     await operations.refreshHistory();
@@ -59,7 +67,7 @@ export async function executeSessionRequest(operations: RequestOperations): Prom
     if (typeof response === "string") await operations.onResponse?.(response);
     return typeof response === "string" ? response : "";
   } catch (error) {
-    await operations.finishCheckpoint(lifecycle.wasCancelled ? "cancelled" : "completed");
+    if (!settlementStarted) await operations.finishCheckpoint(lifecycle.wasCancelled ? "cancelled" : "completed");
     operations.failed(failure === "dispatch" && !lifecycle.canRetry ? "side-effects" : failure, error);
     throw error;
   }

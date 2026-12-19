@@ -127,7 +127,7 @@ test("direct shell dispatches without host confirmation and retains locks while 
     assert.equal(f.executions(), 2);
     assert.equal(hasOperation(f.root), false);
     assert.equal(f.runtime.currentState.busy, false);
-    assert.equal(f.internal.shellActive, undefined);
+    assert.equal(f.internal.shell.isActive, false);
   });
 });
 
@@ -343,7 +343,7 @@ test("Stop during final asynchronous validation keeps the submission unaccepted 
     let stopped = false;
     let accepted = false;
     f.client.getState = async () => {
-      if (f.internal.shellActive) {
+      if (f.internal.shell.isActive) {
         await f.runtime.abort();
         stopped = true;
       }
@@ -359,7 +359,7 @@ test("Stop during final asynchronous validation keeps the submission unaccepted 
     assert.equal(accepted, false);
     assert.equal(f.executions(), 0);
     assert.equal(hasOperation(f.root), false);
-    assert.equal(f.internal.shellActive, undefined);
+    assert.equal(f.internal.shell.isActive, false);
   });
 });
 

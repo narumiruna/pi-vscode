@@ -5,6 +5,7 @@ import path from "node:path";
 import type * as vscode from "vscode";
 import type { IsolatedPiRequest } from "../isolatedPi";
 import { resolveNativeAgentDirectory } from "../nativePiFiles";
+import type { SessionTransferOperations } from "../pi/runtime";
 import type { VscodeRuntime } from "../runtimeHost";
 import { hashSessionEntries, validateSessionJsonl } from "../sessionTransfer";
 import { installVscodeMock } from "./vscodeMock";
@@ -59,37 +60,19 @@ async function fixture() {
   let switched = 0;
   const notices: string[] = [];
   const requests: IsolatedPiRequest[] = [];
-  const checks = async () => {
+  const checks = async (signal?: AbortSignal) => {
+    if (signal?.aborted) throw new Error("Session transfer cancelled.");
     if (stale) throw new Error("Pi operation origin changed.");
   };
-  const client = {
-    getTree: async () => ({ entries: [], leafId: "a" }),
-    getState: async () => ({ sessionFile: source, sessionId: "fixture" }),
-    switchSession: async (_target: string) => {
-      switched++;
-      return { cancelled: true };
-    },
-    exportHtml: async (target: string) => {
+  const transfer: SessionTransferOperations = {
+    assertCurrent: checks,
+    exportHtml: async (target, signal) => {
+      await checks(signal);
       await writeFile(target, "<!doctype html><p>full Pi renderer</p>");
       return target;
     },
-  };
-  const runtime = {
-    currentCwd: root,
-    currentState: { sessionFile: source, sessionId: "fixture" },
-    withWorkspaceOperation: async (_label: string, action: (check: () => Promise<void>) => Promise<void>) => {
-      await checks();
-      return action(checks);
-    },
-    withForegroundOperation: async (
-      _label: string,
-      action: (client: unknown, check: () => Promise<void>) => Promise<void>,
-    ) => {
-      await checks();
-      return action(client, checks);
-    },
-    getSessionTransferSnapshot: async (_client: unknown, check: () => Promise<void>, expectedLeaf?: string | null) => {
-      await check();
+    snapshot: async (expectedLeaf, signal) => {
+      await checks(signal);
       assert.ok(expectedLeaf === undefined || expectedLeaf === "a");
       return {
         sessionDir: root,
@@ -99,9 +82,22 @@ async function fixture() {
         entriesHash: hashSessionEntries(validateSessionJsonl(bytes).entries),
       };
     },
-    activateImportedSession: async (_client: unknown, target: string) => {
-      await client.switchSession(target);
+    activate: async (_target, signal) => {
+      await checks(signal);
+      switched++;
       throw new Error("cancelled");
+    },
+  };
+  const runtime = {
+    currentCwd: root,
+    currentState: { sessionFile: source, sessionId: "fixture" },
+    withWorkspaceOperation: async (_label: string, action: (check: () => Promise<void>) => Promise<void>) => {
+      await checks();
+      return action(checks);
+    },
+    withSessionTransfer: async <T>(_label: string, action: (operations: SessionTransferOperations) => Promise<T>) => {
+      await checks();
+      return action(transfer);
     },
   } as unknown as VscodeRuntime;
   mock.window.withProgress = async (_options: unknown, action: any) =>
@@ -140,7 +136,7 @@ async function fixture() {
     bytes,
     context,
     runtime,
-    client,
+    transfer,
     notices,
     requests,
     cleanup,
@@ -372,7 +368,7 @@ for (const operation of ["html", "jsonl", "import", "share", "failed-html"] as c
       await symlink(temporary, alias, "junction");
       vi.stubEnv(process.platform === "win32" ? "TEMP" : "TMPDIR", alias);
       const staged: string[] = [];
-      vi.spyOn(f.client, "exportHtml").mockImplementation(async (output) => {
+      vi.spyOn(f.transfer, "exportHtml").mockImplementation(async (output) => {
         staged.push(output);
         assert.equal(await realpath(path.dirname(output)), path.dirname(output));
         if (operation === "failed-html") throw new Error("fixture HTML failure");
@@ -450,7 +446,12 @@ test("cancelled import activation retains a unique copy and source, without clea
       f.notices.push(message);
       return "Import Copy";
     };
+    const snapshots = vi.spyOn(f.transfer, "snapshot");
     await mock.registrations.get("pi.importSession")();
+    assert.deepEqual(
+      snapshots.mock.calls.map(([leaf]) => leaf),
+      [undefined, "a", "a"],
+    );
     const copies = (await readdir(f.root)).filter((name) => name.startsWith("import-"));
     assert.equal(copies.length, 1);
     assert.deepEqual(await readFile(path.join(f.root, copies[0] ?? "missing")), f.bytes);
@@ -516,8 +517,8 @@ test("import into an externally resumed session uses Pi's configured directory, 
   try {
     const configured = path.join(f.root, "configured-sessions");
     await mkdir(configured);
-    const query = f.runtime.getSessionTransferSnapshot.bind(f.runtime);
-    vi.spyOn(f.runtime, "getSessionTransferSnapshot").mockImplementation(async (...args) => ({
+    const query = f.transfer.snapshot;
+    vi.spyOn(f.transfer, "snapshot").mockImplementation(async (...args) => ({
       ...(await query(...args)),
       sessionDir: configured,
     }));
@@ -553,9 +554,9 @@ test("same-leaf persisted body mismatch rejects export before SDK handoff", asyn
 test("same-leaf in-memory change after upload approval rejects the inspected payload", async () => {
   const f = await fixture();
   try {
-    const query = f.runtime.getSessionTransferSnapshot.bind(f.runtime);
+    const query = f.transfer.snapshot;
     let changed = false;
-    vi.spyOn(f.runtime, "getSessionTransferSnapshot").mockImplementation(async (...args) => {
+    vi.spyOn(f.transfer, "snapshot").mockImplementation(async (...args) => {
       const snapshot = await query(...args);
       return changed ? { ...snapshot, entriesHash: "f".repeat(64) } : snapshot;
     });

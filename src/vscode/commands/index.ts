@@ -29,7 +29,7 @@ import { ReviewViews } from "../views";
 
 export function registerGitReview(
   context: vscode.ExtensionContext,
-  runtime: VscodeRuntime,
+  runtime: Pick<VscodeRuntime, "currentState" | "currentCwd" | "ensureStarted" | "clientGeneration">,
   conversation: PiConversationController,
 ): void {
   const documents = new WorkflowDocuments();

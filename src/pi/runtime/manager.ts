@@ -1,45 +1,34 @@
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { constants } from "node:fs";
-import { lstat, open, realpath } from "node:fs/promises";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
-import {
-  type BashResultView,
-  shellAbortDeadlineMs,
-  shellExecutionDeadlineMs,
-  validateShellCommand,
-} from "../../directShell";
-import { type ExtensionDialogRequest, ExtensionDialogRequests } from "../../extensionDialogRequests";
+import type { BashResultView } from "../../directShell";
 import { type Logger, nullLogger, type OperationId, safeErrorCategory, safeErrorCode } from "../../logging";
 import { markWorkspaceCleanupUnverified } from "../../workspace/operations";
 import { type Bridge, vscodeAnnotationTokenEnvironmentKey, vscodeBridgeExtensionEnvironmentKey } from "../bridge";
-import {
-  type PiRpcClient,
-  type PiRpcClientOptions,
-  type PiRpcEvent,
-  type PiRpcImage,
-  type PiRpcQueue,
-  parseRpcQueue,
-} from "../rpc";
+import { type PiRpcClient, type PiRpcClientOptions, type PiRpcEvent, type PiRpcImage, parseRpcQueue } from "../rpc";
 import {
   assertAssignedSessionWorkspace,
   assertSessionWorkspace,
-  ConversationResponseCapture,
+  createSessionQueue,
+  createSessionShell,
   ExclusiveOperationGate,
-  MissingSessionFileError,
-  SessionInUseError,
-  type SessionWriters,
-} from "../sessions";
-import { PiRuntimeControl } from "./control";
-import { type Annotations, type Disposable, type RuntimeEmitter, type RuntimeHost, sessionPathKey } from "./host";
-import {
+  type ExtensionDialogRequest,
+  ExtensionDialogRequests,
   emptyPendingQueue,
-  emptyState,
-  type PendingQueueInstruction,
-  type PiRuntimePendingQueue,
-  type PiRuntimeState,
-  type QueueInstructionDeliveredEvent,
-  runtimeSessionIdentityChanged,
-} from "./state";
+  isTrashUnavailableError,
+  MissingSessionFileError,
+  type QueueInstructionOptions,
+  readSessionSwitchTarget,
+  SessionInUseError,
+  SessionTrashUnavailableError,
+  type SessionWriters,
+  selectModel,
+  switchSession,
+  waitForSessionSettlement,
+} from "../sessions";
+import { PiRuntimeControl, type PiSessionTransferSnapshot } from "./control";
+import { type Annotations, type Disposable, type RuntimeEmitter, type RuntimeHost, sessionPathKey } from "./host";
+import { emptyState, type PiRuntimeState, runtimeSessionIdentityChanged } from "./state";
 
 let nextRuntimeGeneration = 0;
 
@@ -53,59 +42,6 @@ export interface PiRuntimeOptions<Resource> {
   readonly initialSession?: { readonly file: string; readonly sessionId?: string };
   readonly sessionWriters?: Pick<SessionWriters, "reserve" | "commit" | "retire" | "release" | "cancelReservation">;
 }
-const maxQueueRecoveryBytes = 30 * 1024 * 1024;
-const maxPendingQueueDisplayCharacters = 1_000;
-
-export class SessionTrashUnavailableError extends Error {
-  public constructor(
-    public readonly sessionFile: string,
-    options?: ErrorOptions,
-    public readonly operationId: OperationId = "op-0",
-  ) {
-    super("This file provider cannot move the conversation to Trash.", options);
-    this.name = "SessionTrashUnavailableError";
-  }
-}
-
-export function isTrashUnavailableError(error: unknown): boolean {
-  const code = isRecord(error) && typeof error.code === "string" ? error.code.toLowerCase() : "";
-  const message = (
-    isRecord(error) && typeof error.message === "string" ? error.message : formatError(error)
-  ).toLowerCase();
-  return (
-    code === "notsupported" ||
-    code === "not_supported" ||
-    /trash.{0,80}(?:unavailable|unsupported|not supported|not implemented)/.test(message) ||
-    /(?:provider|filesystem).{0,40}(?:does not support|unsupported).{0,40}trash/.test(message)
-  );
-}
-
-export type DeleteConversationOutcome =
-  | { readonly status: "deleted"; readonly permanently: boolean }
-  | { readonly status: "kept" }
-  | { readonly status: "failed"; readonly error: unknown; readonly permanently: boolean };
-
-export async function deleteConversationWithTrashFallback(actions: {
-  readonly moveToTrash: () => Promise<void>;
-  readonly confirmPermanent: (error: SessionTrashUnavailableError) => Promise<boolean>;
-  readonly deletePermanently: (error: SessionTrashUnavailableError) => Promise<void>;
-}): Promise<DeleteConversationOutcome> {
-  let trashUnavailable: SessionTrashUnavailableError;
-  try {
-    await actions.moveToTrash();
-    return { status: "deleted", permanently: false };
-  } catch (error) {
-    if (!(error instanceof SessionTrashUnavailableError)) return { status: "failed", error, permanently: false };
-    trashUnavailable = error;
-  }
-  if (!(await actions.confirmPermanent(trashUnavailable))) return { status: "kept" };
-  try {
-    await actions.deletePermanently(trashUnavailable);
-    return { status: "deleted", permanently: true };
-  } catch (error) {
-    return { status: "failed", error, permanently: true };
-  }
-}
 
 export class NativeRuntimeControlAppliedError extends Error {
   public constructor() {
@@ -114,27 +50,6 @@ export class NativeRuntimeControlAppliedError extends Error {
     );
     this.name = "NativeRuntimeControlAppliedError";
   }
-}
-
-interface QueueInstructionOptions<Resource> {
-  readonly instructionId?: string;
-  readonly images?: readonly PiRpcImage[];
-  readonly resource?: Resource;
-  readonly recoveryText?: string;
-  readonly restoreAttachments?: () => void;
-  readonly hasAttachments?: boolean;
-  readonly recoveryBytes?: number;
-}
-
-type RuntimeQueueKind = "steering" | "followUp";
-interface TrackedQueueInstruction {
-  readonly id: string;
-  readonly kind: RuntimeQueueKind;
-  readonly message: string;
-  readonly recoveryText: string;
-  readonly restoreAttachments?: () => void;
-  readonly hasAttachments: boolean;
-  readonly recoveryBytes: number;
 }
 
 interface RuntimeRequestLog {
@@ -198,24 +113,24 @@ export type RuntimeControls<Resource> = Pick<
   | "openInTerminal"
   | "returnFromTerminal"
   | "withWorkspaceOperation"
+  | "withSessionTransfer"
   | "configureNativeRuntimeControl"
   | "setNativeRuntimeControl"
 >;
 
-type RuntimeTransfer<Resource> = Pick<
-  Runtime<Resource>,
-  "withForegroundOperation" | "activateImportedSession" | "getSessionTransferSnapshot"
->;
+/** These operations expire when the foreground transfer callback settles. */
+export interface SessionTransferOperations {
+  assertCurrent(signal?: AbortSignal): Promise<void>;
+  snapshot(expectedLeafId?: string | null, signal?: AbortSignal): Promise<PiSessionTransferSnapshot>;
+  exportHtml(output: string, signal?: AbortSignal): Promise<string>;
+  activate(target: string, signal?: AbortSignal): Promise<void>;
+}
 
 export function createRuntime<Resource>(
   host: RuntimeHost<Resource>,
   logger: Logger = nullLogger,
   options: PiRuntimeOptions<Resource> = {},
-): RuntimeLifecycle<Resource> &
-  RuntimeWindow<Resource> &
-  RuntimeRequests<Resource> &
-  RuntimeControls<Resource> &
-  RuntimeTransfer<Resource> {
+): RuntimeLifecycle<Resource> & RuntimeWindow<Resource> & RuntimeRequests<Resource> & RuntimeControls<Resource> {
   return new Runtime(host, logger, options);
 }
 
@@ -251,37 +166,12 @@ export class Runtime<Resource> {
     | { readonly uri: Resource; readonly identity: string; readonly root: string }
     | undefined;
   private state: PiRuntimeState;
-  private readonly queueGate = new ExclusiveOperationGate("Wait for the current queue operation.");
+  private readonly queue: ReturnType<typeof createSessionQueue<Resource, PiRpcImage>>;
+  private readonly shell = createSessionShell();
   private readonly ownership = new ExclusiveOperationGate("Wait for the current Pi request or session operation.");
   private refreshRevision = 0;
   private readonly control: PiRuntimeControl<Resource>;
-  private queueStopping = false;
   private promptActive = false;
-  private shellActive:
-    | {
-        readonly id: string;
-        readonly client: PiRpcClient;
-        readonly sessionId: string;
-        readonly sessionFile?: string;
-        readonly cwd: string;
-        readonly workspacePath: string;
-        readonly assertCurrent: () => Promise<void>;
-        cancelled: boolean;
-        execution?: Promise<BashResultView>;
-        stopping?: Promise<void>;
-      }
-    | undefined;
-  private queueRevision = 0;
-  private readonly trackedQueue: Record<RuntimeQueueKind, TrackedQueueInstruction[]> = { steering: [], followUp: [] };
-  private readonly awaitingQueueStarts: TrackedQueueInstruction[] = [];
-  private readonly recoveredAttachmentHandles = new Map<
-    string,
-    { readonly restore: () => void; readonly bytes: number }
-  >();
-  private pendingInstruction:
-    | { record: TrackedQueueInstruction; minimumOccurrences: number; observed: boolean; delivered: boolean }
-    | undefined;
-
   public readonly onEvent: RuntimeEmitter<PiRpcEvent>["event"];
   public readonly onDidChangeState: RuntimeEmitter<PiRuntimeState>["event"];
 
@@ -309,6 +199,46 @@ export class Runtime<Resource> {
     }
     this.state = emptyState();
     const runtime = this;
+    this.queue = createSessionQueue<Resource, PiRpcImage>({
+      get state() {
+        return runtime.state;
+      },
+      update: (changes) => this.updateState(changes),
+      validate: parseRpcQueue,
+      markSideEffects: () => {
+        if (this.requestLog) this.requestLog.sideEffects = true;
+      },
+      checkResource: async (resource) => {
+        const client = this.client;
+        const request = this.requestLog;
+        const { sessionFile, sessionId } = this.state;
+        await this.assertResourceMatchesActiveWorkspace(resource);
+        if (
+          this.disposed ||
+          !context.isTrusted() ||
+          client !== this.client ||
+          request !== this.requestLog ||
+          sessionFile !== this.state.sessionFile ||
+          sessionId !== this.state.sessionId ||
+          !this.state.busy ||
+          !this.state.queueable
+        )
+          throw new Error("Pi queue origin changed before submission.");
+      },
+      bind: () => {
+        const client = this.requireClient();
+        return {
+          send: (kind, text, images) => client[kind](text, images),
+          clear: () => client.clearQueue(),
+          disconnect: () => client.stop(),
+        };
+      },
+      disconnect: () => {
+        void this.client?.stop();
+      },
+      delivered: (instruction) => this.eventEmitter.fire({ type: "queue_instruction_delivered", instruction }),
+      warn: (warning) => this.emitWarning(warning),
+    });
     this.control = new PiRuntimeControl({
       context,
       editorSession: this.isAdditionalSession,
@@ -358,18 +288,7 @@ export class Runtime<Resource> {
   }
 
   private get hasPendingQueueWork(): boolean {
-    return (
-      this.queueGate.isPending ||
-      this.queueStopping ||
-      Boolean(
-        this.pendingInstruction ||
-          this.state.queue?.steering.length ||
-          this.state.queue?.followUp.length ||
-          this.state.pendingQueue?.steering.length ||
-          this.state.pendingQueue?.followUp.length ||
-          this.awaitingQueueStarts.length,
-      )
-    );
+    return this.queue.hasPendingQueueWork;
   }
 
   private logWarning(
@@ -539,7 +458,7 @@ export class Runtime<Resource> {
         this.annotationScope !== scope ||
         this.currentCwd !== cwd ||
         (this.ownership.isPending && !this.promptActive) ||
-        this.shellActive
+        this.shell.isActive
       )
         throw new Error("Annotations require the current foreground sidebar session.");
       this.control.assertSidebarOwnership();
@@ -680,9 +599,7 @@ export class Runtime<Resource> {
       const settled = this.createSettledWaiter();
       void settled.promise.catch(() => undefined);
       this.promptActive = true;
-      this.trackedQueue.steering.splice(0);
-      this.trackedQueue.followUp.splice(0);
-      this.awaitingQueueStarts.splice(0);
+      this.queue.resetQueueTracking();
       this.updateState({
         busy: true,
         queueable: allowQueue,
@@ -735,397 +652,119 @@ export class Runtime<Resource> {
   ): Promise<BashResultView | undefined> {
     return this.withForegroundOperation("direct shell", async (client, assertCurrent) => {
       this.requestLog = request;
-      validateShellCommand(command);
-      if (this.state.busy || this.state.queue?.steering.length || this.state.queue?.followUp.length)
-        throw new Error("Direct shell requires an idle session with no queued work.");
-      const folder = this.context.workspace(this.resource);
-      if (folder?.scheme !== "file") throw new Error("Direct shell requires a file-backed workspace.");
-      const cwd = await realpath(this.currentCwd);
-      if ((await realpath(folder.path)) !== cwd)
-        throw new Error("Direct shell workspace differs from Pi's working directory.");
-      // The shared owner verifies existing headers and the canonical launch binding for unsaved sessions.
-      await assertCurrent();
-      const commands = await client.getCommands();
-      const readOnlyPath = path.join(this.context.extensionRoot, "resources", "pi-read-only-gate.ts");
-      const hasPolicy = async (name: string, sourcePath: string, descriptions: readonly string[]): Promise<boolean> => {
-        const matches = commands.filter((value) => isRecord(value) && value.name === name);
-        const value = matches[0];
-        if (
-          matches.length !== 1 ||
-          !isRecord(value) ||
-          value.source !== "extension" ||
-          typeof value.description !== "string" ||
-          !descriptions.includes(value.description) ||
-          !isRecord(value.sourceInfo) ||
-          typeof value.sourceInfo.path !== "string"
-        )
-          return false;
-        try {
-          return (await realpath(value.sourceInfo.path)) === (await realpath(sourcePath));
-        } catch {
-          return false;
-        }
-      };
-      if (
-        !(await hasPolicy("vscode-pi-read-only-ready", readOnlyPath, [
-          "VS Code read-only direct-shell policy v1; Pi 1.3.0",
-          "VS Code read-only direct-shell policy v1; Pi 1.5.2",
-          "VS Code read-only direct-shell policy v1; Pi 1.10.0",
-        ]))
-      )
-        throw new Error(
-          "Direct shell is unavailable: verified Pi 1.3.0, 1.5.2, or 1.10.0 read-only policy is required. No command ran.",
-        );
-      if (!this.state.sessionId || this.state.sessionId.length > 200 || cwd.length > 8_192)
-        throw new Error("Direct shell requires a bounded verified session and working-directory identity.");
-      await assertCurrent();
-      const shell = {
-        id: randomUUID(),
-        client,
-        sessionId: this.state.sessionId,
-        sessionFile: this.state.sessionFile,
-        cwd,
-        workspacePath: folder.path,
-        assertCurrent,
-        cancelled: false,
-        execution: undefined as Promise<BashResultView> | undefined,
-        stopping: undefined as Promise<void> | undefined,
-      };
-      this.shellActive = shell;
-      // The shared owner projects busy while its state stays idle for assertCurrent.
-      this.updateState({ queueable: false });
-      let result: BashResultView = { output: "", cancelled: false, truncated: false };
-      let submitted = false;
-      try {
-        await this.assertShellOrigin(shell);
-        submitted = true;
-        request.submitted = true;
-        request.generation = this.generation;
-        this.eventEmitter.fire({
-          type: "shell_execution",
-          id: shell.id,
-          command,
-          excludeFromContext,
-          result,
-          state: "running",
-        });
-        shell.execution = client.bash(command, excludeFromContext, (update) => {
-          if (
-            this.shellActive !== shell ||
-            this.client !== client ||
-            this.state.sessionId !== shell.sessionId ||
-            this.state.sessionFile !== shell.sessionFile
-          )
-            return;
-          result = update;
-          this.eventEmitter.fire({
-            type: "shell_execution",
-            id: shell.id,
-            command,
-            excludeFromContext,
-            result,
-            state: "running",
-          });
-        });
-        onAccepted?.();
-        try {
-          result = await withDeadline(
-            shell.execution,
-            shellExecutionDeadlineMs,
-            "Direct shell reached its execution deadline.",
-          );
-        } catch (error) {
-          await this.stopShell(shell);
-          throw error;
-        }
-        if (shell.stopping) await shell.stopping;
-        if (!shell.cancelled) await this.assertShellOrigin(shell);
-        const finalState = await client.getState();
-        if (finalState.sessionId !== shell.sessionId || stringField(finalState, "sessionFile") !== shell.sessionFile)
-          throw new Error("Pi session changed while shell was running; output belongs to the original session.");
-        this.eventEmitter.fire({
-          type: "shell_execution",
-          id: shell.id,
-          command,
-          excludeFromContext,
-          result,
-          state: "finished",
-        });
-        if (onHistory) {
-          const history = await client.getMessages();
-          await shell.assertCurrent();
-          await onHistory(history);
-        }
-        await this.refreshStateAfterCommand(false, "Direct shell");
-        return result;
-      } catch (error) {
-        if (submitted) {
-          try {
-            if (this.client === client) await this.stopClient();
-            else await this.stopDetachedClient(client);
-          } catch (cleanupError) {
-            this.markClientCleanupUnverified(client);
+      const runtime = this;
+      return this.shell.execute(
+        {
+          get sessionId() {
+            return runtime.state.sessionId;
+          },
+          get sessionFile() {
+            return runtime.state.sessionFile;
+          },
+          get cwd() {
+            return runtime.currentCwd;
+          },
+          get workspacePath() {
+            const folder = runtime.context.workspace(runtime.resource);
+            return folder?.scheme === "file" ? folder.path : undefined;
+          },
+          get idle() {
+            return !runtime.state.busy && !runtime.hasPendingQueueWork;
+          },
+          get trusted() {
+            return runtime.context.isTrusted() && !runtime.disposed;
+          },
+          get running() {
+            return client.isRunning;
+          },
+          get binding(): "current" | "disconnected" | "replaced" {
+            return runtime.client === client ? "current" : runtime.client ? "replaced" : "disconnected";
+          },
+          assertCurrent,
+          verifyPolicy: () => this.verifyShellPolicy(client),
+          run: (update) => {
+            request.submitted = true;
+            request.generation = this.generation;
+            return client.bash(command, excludeFromContext, update);
+          },
+          abort: () => client.abortBash(),
+          disconnect: () => (this.client === client ? this.stopClient() : this.stopDetachedClient(client)),
+          quarantine: () => this.markClientCleanupUnverified(client),
+          warn: (message) =>
             this.emitWarning(
-              {
-                type: "runtime_warning",
-                warningCode: "cleanup-unverified",
-                message: `Shell cleanup failed after an uncertain execution. ${formatError(cleanupError)}`,
-              },
+              { type: "runtime_warning", warningCode: "cleanup-unverified", message },
               this.clientGenerations.get(client),
-            );
-          } finally {
-            if (!this.client) this.updateState({ connected: false, busy: false, queueable: false });
-          }
-          if (
-            this.shellActive === shell &&
-            (!this.client || this.client === client) &&
-            this.state.sessionId === shell.sessionId &&
-            this.state.sessionFile === shell.sessionFile
-          )
-            this.eventEmitter.fire({
-              type: "shell_execution",
-              id: shell.id,
-              command,
-              excludeFromContext,
-              result,
-              state: "uncertain",
-            });
-          throw new Error(
-            `Direct shell did not complete reliably. Do not repeat it automatically. Inspect processes, Source Control, and external effects. ${formatError(error)}`,
-          );
-        }
-        throw error;
-      } finally {
-        if (this.shellActive === shell) {
-          this.shellActive = undefined;
-          if (!this.client || this.client === client) this.updateState({ busy: false, queueable: false });
-        }
-      }
+            ),
+          readIdentity: async () => {
+            const actual = await client.getState();
+            return { sessionId: stringField(actual, "sessionId"), sessionFile: stringField(actual, "sessionFile") };
+          },
+          readHistory: () => client.getMessages(),
+          refresh: () => this.refreshStateAfterCommand(false, "Direct shell"),
+          update: (changes) => this.updateState(changes),
+          progress: (id, state, result) =>
+            this.eventEmitter.fire({ type: "shell_execution", id, command, excludeFromContext, result, state }),
+        },
+        command,
+        onAccepted,
+        onHistory,
+      );
     });
   }
 
-  private async assertShellOrigin(shell: NonNullable<Runtime<Resource>["shellActive"]>): Promise<void> {
-    await shell.assertCurrent();
-    if (
-      !this.context.isTrusted() ||
-      this.shellActive !== shell ||
-      shell.cancelled ||
-      this.client !== shell.client ||
-      !shell.client.isRunning ||
-      this.state.sessionId !== shell.sessionId ||
-      this.state.sessionFile !== shell.sessionFile ||
-      (await realpath(this.currentCwd)) !== shell.cwd ||
-      (await realpath(shell.workspacePath)) !== shell.cwd
-    )
-      throw new Error("Direct shell origin is stale or belongs to another workspace/session.");
-    // Repeat synchronous identity checks after the asynchronous canonical checks.
-    if (
-      !this.context.isTrusted() ||
-      this.shellActive !== shell ||
-      shell.cancelled ||
-      this.client !== shell.client ||
-      this.state.sessionId !== shell.sessionId ||
-      this.state.sessionFile !== shell.sessionFile
-    )
-      throw new Error("Direct shell origin changed during validation.");
-  }
-
-  private async stopShell(shell: NonNullable<Runtime<Resource>["shellActive"]>): Promise<void> {
-    shell.cancelled = true;
-    const execution = shell.execution;
-    if (!execution) return;
-    if (shell.stopping) return shell.stopping;
-    shell.stopping = (async () => {
+  private async verifyShellPolicy(client: PiRpcClient): Promise<void> {
+    const commands = await client.getCommands();
+    const readOnlyPath = path.join(this.context.extensionRoot, "resources", "pi-read-only-gate.ts");
+    const hasPolicy = async (name: string, sourcePath: string, descriptions: readonly string[]): Promise<boolean> => {
+      const matches = commands.filter((value) => isRecord(value) && value.name === name);
+      const value = matches[0];
+      if (
+        matches.length !== 1 ||
+        !isRecord(value) ||
+        value.source !== "extension" ||
+        typeof value.description !== "string" ||
+        !descriptions.includes(value.description) ||
+        !isRecord(value.sourceInfo) ||
+        typeof value.sourceInfo.path !== "string"
+      )
+        return false;
       try {
-        await withDeadline(shell.client.abortBash(), shellAbortDeadlineMs, "Shell abort was not acknowledged.");
-        await withDeadline(execution, shellAbortDeadlineMs, "Shell did not settle after abort.");
-        this.markClientCleanupUnverified(shell.client);
-        this.emitWarning(
-          {
-            type: "runtime_warning",
-            warningCode: "cleanup-unverified",
-            message:
-              "The shell acknowledged cancellation and returned a final result. Escaped descendants may remain; Windows descendant cleanup is unverified. Inspect processes and effects before conflicting work.",
-          },
-          this.clientGenerations.get(shell.client),
-        );
-      } catch (error) {
-        this.markClientCleanupUnverified(shell.client);
-        if (this.client === shell.client) await this.stopClient();
-        else await this.stopDetachedClient(shell.client);
-        this.emitWarning(
-          {
-            type: "runtime_warning",
-            warningCode: "cleanup-unverified",
-            message: `Direct shell disconnected without verified settlement. Escaped or Windows descendants may remain. ${formatError(error)}`,
-          },
-          this.clientGenerations.get(shell.client),
-        );
-        throw error;
+        return (await realpath(value.sourceInfo.path)) === (await realpath(sourcePath));
+      } catch {
+        return false;
       }
-    })();
-    return shell.stopping;
+    };
+    if (
+      !(await hasPolicy("vscode-pi-read-only-ready", readOnlyPath, [
+        "VS Code read-only direct-shell policy v1; Pi 1.3.0",
+        "VS Code read-only direct-shell policy v1; Pi 1.5.2",
+        "VS Code read-only direct-shell policy v1; Pi 1.10.0",
+      ]))
+    )
+      throw new Error(
+        "Direct shell is unavailable: verified Pi 1.3.0, 1.5.2, or 1.10.0 read-only policy is required. No command ran.",
+      );
   }
 
-  public async queueInstruction(
+  public queueInstruction(
     kind: "steer" | "followUp",
     text: string,
-    options: QueueInstructionOptions<Resource> = {},
+    options?: QueueInstructionOptions<Resource, PiRpcImage>,
   ): Promise<void> {
-    if (!this.state.busy || !this.state.queueable || this.queueStopping || text.trimStart().startsWith("/"))
-      throw new Error(
-        "Only an active ordinary composer request accepts queued instructions that are not slash commands.",
-      );
-    const release = this.queueGate.acquire();
-    if (this.requestLog) this.requestLog.sideEffects = true;
-    try {
-      if (options.resource) await this.assertResourceMatchesActiveWorkspace(options.resource);
-      const queue = this.state.queue ?? { steering: [], followUp: [] };
-      const queueKind = kind === "steer" ? "steering" : "followUp";
-      parseRpcQueue({
-        steering: queueKind === "steering" ? [...queue.steering, text] : queue.steering,
-        followUp: queueKind === "followUp" ? [...queue.followUp, text] : queue.followUp,
-      });
-      this.seedTrackedQueue(queue);
-      const recoveryBytes = options.recoveryBytes ?? 0;
-      const pendingRecoveryBytes = [
-        ...this.trackedQueue.steering,
-        ...this.trackedQueue.followUp,
-        ...this.awaitingQueueStarts,
-      ].reduce((total, record) => total + record.recoveryBytes, 0);
-      const recoveredBytes = [...this.recoveredAttachmentHandles.values()].reduce(
-        (total, handle) => total + handle.bytes,
-        0,
-      );
-      if (
-        !Number.isSafeInteger(recoveryBytes) ||
-        recoveryBytes < 0 ||
-        recoveredBytes + pendingRecoveryBytes + recoveryBytes > maxQueueRecoveryBytes
-      ) {
-        throw new Error("Queued attachment snapshots exceed the 30 MiB in-memory recovery limit.");
-      }
-      const id = options.instructionId ?? randomUUID();
-      if (!id || id.length > 200 || this.hasQueueInstruction(id))
-        throw new Error("Queued instruction identity is invalid or already active.");
-      const record: TrackedQueueInstruction = {
-        id,
-        kind: queueKind,
-        message: text,
-        recoveryText: options.recoveryText ?? text,
-        restoreAttachments: options.restoreAttachments,
-        hasAttachments: Boolean(options.hasAttachments),
-        recoveryBytes,
-      };
-      this.trackedQueue[queueKind].push(record);
-      const client = this.requireClient();
-      const revision = this.queueRevision;
-      this.pendingInstruction = {
-        record,
-        minimumOccurrences: queue[queueKind].filter((item) => item === text).length,
-        observed: false,
-        delivered: false,
-      };
-      try {
-        await client[kind](text, options.images);
-        if (
-          !this.state.busy ||
-          !this.state.queueable ||
-          this.queueRevision === revision ||
-          (!this.pendingInstruction.observed && !this.pendingInstruction.delivered)
-        )
-          throw new Error(
-            "Pi settled during acceptance or did not report the queued instruction; delivery is uncertain.",
-          );
-      } catch (error) {
-        const delivered = this.pendingInstruction?.record.id === record.id && this.pendingInstruction.delivered;
-        // process_exit owns recovery, including an unacknowledged submission.
-        await client.stop();
-        if (delivered) {
-          this.emitWarning({
-            type: "runtime_warning",
-            warningCode: "queue-delivered",
-            message: `Pi delivered the queued instruction but its acknowledgement failed. Pi disconnected without replay. ${formatError(error)}`,
-          });
-          return;
-        }
-        throw new Error(
-          `Queue acceptance is uncertain or unsupported. Pi disconnected; do not blindly resend. ${formatError(error)}`,
-        );
-      }
-    } finally {
-      this.pendingInstruction = undefined;
-      release();
-    }
+    return this.queue.queueInstruction(kind, text, options);
   }
 
-  public async clearInstructions(): Promise<void> {
-    if (!this.state.queueable) throw new Error("This request does not own a composer queue.");
-    const release = this.queueGate.acquire();
-    this.queueStopping = true;
-    try {
-      const client = this.requireClient();
-      try {
-        const cleared = await client.clearQueue();
-        this.completeQueueClear(cleared);
-      } catch (error) {
-        await client.stop();
-        throw new Error(`Queue clearing unsupported/uncertain; disconnected without replay. ${formatError(error)}`);
-      }
-    } finally {
-      release();
-      this.queueStopping = false;
-    }
-  }
-
-  private completeQueueClear(cleared: PiRpcQueue): void {
-    if (this.awaitingQueueStarts.length)
-      throw new Error("A queued instruction left the pending queue without a delivery event.");
-    this.recoverQueue(this.takeClearedInstructions(cleared), false);
-    this.updateState({ queue: { steering: [], followUp: [] }, pendingQueue: emptyPendingQueue() });
+  public clearInstructions(): Promise<void> {
+    return this.queue.clearInstructions();
   }
 
   public restoreRecoveredDraftAttachments(id: string): void {
-    const draft = this.state.recoveredDrafts?.find((candidate) => candidate.id === id);
-    if (!draft) throw new Error("This recovered queue draft is no longer available.");
-    const handle = this.recoveredAttachmentHandles.get(id);
-    if (!handle) return;
-    handle.restore();
-    this.recoveredAttachmentHandles.delete(id);
-    this.updateState({
-      recoveredDrafts: this.state.recoveredDrafts?.map((candidate) =>
-        candidate.id === id ? { ...candidate, hasAttachments: false } : candidate,
-      ),
-    });
-  }
-
-  private recoverQueue(records: readonly TrackedQueueInstruction[], uncertain: boolean): void {
-    const existing = this.state.recoveredDrafts ?? [];
-    const additions = records.map((record) => {
-      const id = randomUUID();
-      if (record.restoreAttachments)
-        this.recoveredAttachmentHandles.set(id, { restore: record.restoreAttachments, bytes: record.recoveryBytes });
-      return { id, text: record.recoveryText, uncertain, ...(record.hasAttachments ? { hasAttachments: true } : {}) };
-    });
-    const candidates = [...existing, ...additions];
-    const retainedReversed: typeof candidates = [];
-    let retainedBytes = 0;
-    for (let index = candidates.length - 1; index >= 0 && retainedReversed.length < 20; index -= 1) {
-      const candidate = candidates[index];
-      const bytes = this.recoveredAttachmentHandles.get(candidate.id)?.bytes ?? 0;
-      if (retainedBytes + bytes > maxQueueRecoveryBytes) continue;
-      retainedBytes += bytes;
-      retainedReversed.push(candidate);
-    }
-    const recoveredDrafts = retainedReversed.reverse();
-    const retained = new Set(recoveredDrafts.map((draft) => draft.id));
-    for (const id of this.recoveredAttachmentHandles.keys())
-      if (!retained.has(id)) this.recoveredAttachmentHandles.delete(id);
-    this.updateState({ recoveredDrafts });
+    this.queue.restoreRecoveredDraftAttachments(id);
   }
 
   public async abort(): Promise<void> {
     if (this.requestLog) this.requestLog.cancelled = true;
-    if (this.shellActive) return this.stopShell(this.shellActive);
+    if (this.shell.isActive) return this.shell.stop();
     const client = this.client;
     if (!client) return;
     try {
@@ -1134,27 +773,11 @@ export class Runtime<Resource> {
       await client.stop();
       throw new Error(`Pi disconnected after a dialog cancellation write failed. ${formatError(error)}`);
     }
-    if (this.queueGate.isPending) {
-      await client.stop();
-      throw new Error(
-        "Pi disconnected during an ambiguous queue operation. Check recovered drafts; no automatic replay.",
-      );
-    }
-    this.queueStopping = true;
-    const release = this.queueGate.acquire();
-    try {
-      const cleared = await client.clearQueue();
-      this.completeQueueClear(cleared);
-      await client.abort();
-    } catch (error) {
-      await client.stop();
-      throw new Error(
-        `Could not guarantee clear-queue before abort. Pi disconnected; pending delivery is uncertain. ${formatError(error)}`,
-      );
-    } finally {
-      release();
-      this.queueStopping = false;
-    }
+    return this.queue.abort({
+      clear: () => client.clearQueue(),
+      abort: () => client.abort(),
+      disconnect: () => client.stop(),
+    });
   }
 
   public async newSession(): Promise<void> {
@@ -1167,7 +790,7 @@ export class Runtime<Resource> {
       this.resetExtensionUi();
       const result = await this.requireClient().newSession();
       if (isRecord(result) && result.cancelled) throw new Error("Pi cancelled the session switch.");
-      this.resetQueueTracking();
+      this.queue.resetQueueTracking();
       this.updateState({ queue: { steering: [], followUp: [] }, pendingQueue: emptyPendingQueue(), queueable: false });
       await this.refreshState(true);
     });
@@ -1307,8 +930,8 @@ export class Runtime<Resource> {
       });
       warnings.push(`Session storage cleanup failed: ${formatError(error)}`);
     }
-    this.recoveredAttachmentHandles.clear();
-    this.resetQueueTracking();
+    this.queue.clearRecovery();
+    this.queue.resetQueueTracking();
     this.state = emptyState();
     this.stateEmitter.fire(this.state);
     try {
@@ -1329,7 +952,7 @@ export class Runtime<Resource> {
   }
 
   public async setSessionName(name: string): Promise<void> {
-    if (this.shellActive) throw new Error("Wait for direct shell before renaming the session.");
+    if (this.shell.isActive) throw new Error("Wait for direct shell before renaming the session.");
     await this.ensureStarted(this.resource);
     await this.requireClient().setSessionName(name);
     await this.refreshState(false);
@@ -1347,10 +970,6 @@ export class Runtime<Resource> {
           approveProjectResources: this.context.projectResourcesApproved(),
         });
       const launchPolicy = policy();
-      const root = await realpath(cwd);
-      const target = await readSessionSwitchTarget(sessionPath, root);
-      if (expectedSessionId !== undefined && target.sessionId !== expectedSessionId)
-        throw new Error("The destination session no longer matches the selected session.");
       const assertSwitchOrigin = (checkSession = false) => {
         this.control.assertSidebarOwnership();
         const folder = this.context.workspace(resource) ?? this.context.workspace();
@@ -1372,61 +991,39 @@ export class Runtime<Resource> {
         )
           throw new Error("Pi session switch origin changed. Inspect the current session before trying again.");
       };
-      await assertCurrent();
-      // Validate again after asynchronous origin checks; a picker destination can be removed or replaced.
-      const currentTarget = await readSessionSwitchTarget(sessionPath, root);
-      if (JSON.stringify(currentTarget) !== JSON.stringify(target))
-        throw new Error("The destination session changed before switching.");
-      if ((await realpath(cwd)) !== root) throw new Error("Pi workspace changed before switching session.");
-      assertSwitchOrigin(true);
-      this.refreshRevision += 1;
-      await this.options.sessionWriters?.reserve(client, target.sessionFile);
-      let cancelled = false;
-      try {
-        assertSwitchOrigin(true);
-        this.control.invalidate();
-        // Pi can emit new extension UI during switch_session, so retain the existing pre-dispatch reset.
-        this.resetExtensionUi();
-        assertSwitchOrigin(true);
-        const result = await client.switchSession(target.sessionFile);
-        cancelled = isRecord(result) && result.cancelled === true;
-        if (cancelled) {
-          cancelled = false;
-          assertSwitchOrigin(true);
-          await this.options.sessionWriters?.cancelReservation(client, target.sessionFile);
-          assertSwitchOrigin(true);
-          cancelled = true;
-          throw new Error("Pi cancelled the session switch.");
-        }
-        assertSwitchOrigin();
-        await this.refreshState(true, true, target);
-        if ((await realpath(cwd)) !== root) throw new Error("Pi workspace changed during session switch.");
-        assertSwitchOrigin();
-        if (this.state.sessionFile !== target.sessionFile || this.state.sessionId !== target.sessionId)
-          throw new Error("Pi could not verify the destination session as active.");
-        this.resetQueueTracking();
-        this.updateState({
-          queue: { steering: [], followUp: [] },
-          pendingQueue: emptyPendingQueue(),
-          queueable: false,
-        });
-      } catch (error) {
-        if (cancelled) throw error;
-        // A lost RPC response can also hide a completed switch. Never retain a usable, stale session.
-        if (this.client === client) {
-          try {
-            await this.stopClient();
-          } finally {
-            if (!this.client) this.updateState({ connected: false, busy: false, queueable: false });
-          }
-        } else {
-          await this.stopDetachedClient(client);
-        }
-        throw new Error(
-          "Pi may have switched sessions, but verification failed. Pi disconnected; inspect the session before reconnecting. Do not repeat the switch automatically.",
-          { cause: error },
-        );
-      }
+      await switchSession(cwd, sessionPath, expectedSessionId, {
+        checkOrigin: assertSwitchOrigin,
+        validateSource: assertCurrent,
+        reserve: async (file) => {
+          this.refreshRevision++;
+          await this.options.sessionWriters?.reserve(client, file);
+        },
+        prepare: () => {
+          this.control.invalidate();
+          this.resetExtensionUi();
+        },
+        send: (file) => client.switchSession(file),
+        cancelReservation: async (file) => this.options.sessionWriters?.cancelReservation(client, file),
+        refresh: (target) => this.refreshState(true, true, target),
+        current: () => this.state,
+        clearQueue: () => {
+          this.queue.resetQueueTracking();
+          this.updateState({
+            queue: { steering: [], followUp: [] },
+            pendingQueue: emptyPendingQueue(),
+            queueable: false,
+          });
+        },
+        disconnect: async () => {
+          if (this.client === client) {
+            try {
+              await this.stopClient();
+            } finally {
+              if (!this.client) this.updateState({ connected: false, busy: false, queueable: false });
+            }
+          } else await this.stopDetachedClient(client);
+        },
+      });
     });
   }
 
@@ -1446,22 +1043,24 @@ export class Runtime<Resource> {
     });
   }
 
-  public async setModel(provider: string, modelId: string): Promise<void> {
-    return this.owned(async () => {
-      if (this.state.busy) throw new Error("Wait for Pi before changing the model.");
-      await this.ensureStarted(this.resource);
-      await this.requireClient().setModel(provider, modelId);
-      await this.refreshState(true);
-    });
+  public setModel(provider: string, modelId: string): Promise<void> {
+    return this.changeModel({ provider, modelId });
   }
 
-  public async setThinkingLevel(level: string): Promise<void> {
-    return this.owned(async () => {
-      if (this.state.busy) throw new Error("Wait for Pi before changing thinking level.");
-      await this.ensureStarted(this.resource);
-      await this.requireClient().setThinkingLevel(level);
-      await this.refreshState(false);
-    });
+  public setThinkingLevel(level: string): Promise<void> {
+    return this.changeModel({ level });
+  }
+
+  private changeModel(choice: Parameters<typeof selectModel>[0]): Promise<void> {
+    return this.owned(() =>
+      selectModel(choice, {
+        busy: this.state.busy,
+        start: () => this.ensureStarted(this.resource),
+        setModel: (provider, id) => this.requireClient().setModel(provider, id),
+        setThinkingLevel: (level) => this.requireClient().setThinkingLevel(level),
+        refresh: (includeCatalogs) => this.refreshState(includeCatalogs),
+      }),
+    );
   }
 
   /** Public setters apply now AND request GLOBAL persistence. RPC does not verify durability. */
@@ -1513,7 +1112,7 @@ export class Runtime<Resource> {
 
   public async getMessages(): Promise<unknown[]> {
     await this.ensureStarted(this.resource);
-    if (this.state.busy || this.promptActive || this.shellActive)
+    if (this.state.busy || this.promptActive || this.shell.isActive)
       throw new Error("Wait for Pi execution before reading history.");
     const client = this.requireClient();
     const sessionId = this.state.sessionId;
@@ -1526,7 +1125,7 @@ export class Runtime<Resource> {
       sessionFile !== this.state.sessionFile ||
       this.state.busy ||
       this.promptActive ||
-      this.shellActive
+      this.shell.isActive
     )
       throw new Error("Pi history belongs to an expired client or session, or active execution.");
     return messages;
@@ -1554,7 +1153,7 @@ export class Runtime<Resource> {
     return this.control.withWorkspaceOperation(label, action);
   }
 
-  public withForegroundOperation<T>(
+  private withForegroundOperation<T>(
     label: string,
     action: (client: PiRpcClient, assertCurrent: () => Promise<void>) => Promise<T>,
   ): Promise<T> {
@@ -1604,19 +1203,51 @@ export class Runtime<Resource> {
     return this.control.returnFromTerminal();
   }
 
-  /** Read the active store and entry digest without acquiring a second foreground lock. */
-  public getSessionTransferSnapshot(
-    client: PiRpcClient,
-    assertCurrent: () => Promise<void>,
-    expectedLeafId?: string | null,
-  ) {
-    if (!this.ownership.isPending || client !== this.client)
-      throw new Error("The session snapshot requires the held foreground operation.");
-    return this.control.getSessionTransferSnapshot(client, assertCurrent, expectedLeafId);
+  public async withSessionTransfer<T>(
+    label: string,
+    action: (transfer: SessionTransferOperations) => Promise<T>,
+  ): Promise<T> {
+    if (this.isAdditionalSession)
+      throw new Error("Session transfer is available only in the primary Pi sidebar session.");
+    return this.withForegroundOperation(label, async (client, assertCurrent) => {
+      // A later operation may own the same client. Its lock cannot extend this callback's lifetime.
+      let active = true;
+      const assertScope = (signal?: AbortSignal): void => {
+        if (!active || this.disposed || !this.ownership.isPending || client !== this.client || !client.isRunning)
+          throw new Error("The Pi session transfer has expired.");
+        if (signal?.aborted) throw new Error("Session transfer cancelled.");
+      };
+      const check = async (signal?: AbortSignal): Promise<void> => {
+        assertScope(signal);
+        await assertCurrent();
+        assertScope(signal);
+      };
+      try {
+        return await action({
+          assertCurrent: check,
+          snapshot: (expectedLeafId, signal) =>
+            this.control.getSessionTransferSnapshot(client, () => check(signal), expectedLeafId),
+          exportHtml: async (output, signal) => {
+            await check(signal);
+            return client.exportHtml(output);
+          },
+          activate: async (target, signal) => {
+            assertScope(signal);
+            await this.activateImportedSession(client, target, () => check(signal));
+          },
+        });
+      } finally {
+        active = false;
+      }
+    });
   }
 
-  /** Activate a validated retained import while the caller holds withForegroundOperation. Never retries. */
-  public async activateImportedSession(client: PiRpcClient, target: string): Promise<void> {
+  /** Activate a validated retained import under the original foreground operation. Never retries. */
+  private async activateImportedSession(
+    client: PiRpcClient,
+    target: string,
+    assertCurrent: () => Promise<void>,
+  ): Promise<void> {
     if (
       !this.ownership.isPending ||
       client !== this.client ||
@@ -1636,9 +1267,10 @@ export class Runtime<Resource> {
       !this.context.isTrusted()
     )
       throw new Error("The imported session or workspace changed before activation.");
+    await assertCurrent();
     this.control.invalidate();
     this.resetExtensionUi();
-    this.resetQueueTracking();
+    this.queue.resetQueueTracking();
     try {
       const result = await client.switchSession(target);
       if (isRecord(result) && result.cancelled) throw new Error("Pi cancelled the import activation.");
@@ -2085,7 +1717,7 @@ export class Runtime<Resource> {
     }
     this.state = {
       connected: true,
-      busy: Boolean(this.shellActive) || this.promptActive || Boolean(rpcState.isStreaming),
+      busy: Boolean(this.shell.isActive) || this.promptActive || Boolean(rpcState.isStreaming),
       model: recordField(rpcState, "model"),
       thinkingLevel: stringField(rpcState, "thinkingLevel"),
       steeringMode:
@@ -2113,167 +1745,6 @@ export class Runtime<Resource> {
       recoveredDrafts: this.state.recoveredDrafts,
     };
     this.stateEmitter.fire(this.state);
-  }
-
-  private seedTrackedQueue(queue: PiRpcQueue): void {
-    for (const kind of ["steering", "followUp"] as const) {
-      const tracked = this.trackedQueue[kind];
-      const remote = queue[kind];
-      if (!tracked.length) tracked.push(...remote.map((text) => this.textOnlyQueueRecord(kind, text)));
-    }
-  }
-
-  private reconcileTrackedQueue(queue: PiRpcQueue): TrackedQueueInstruction[] {
-    const reconciled: Record<RuntimeQueueKind, TrackedQueueInstruction[]> = { steering: [], followUp: [] };
-    const delivered: Record<RuntimeQueueKind, TrackedQueueInstruction[]> = { steering: [], followUp: [] };
-    for (const kind of ["steering", "followUp"] as const) {
-      const records = [...this.trackedQueue[kind]];
-      const remote = queue[kind];
-      const pending = this.pendingInstruction;
-      const protectedPending = pending?.record.kind === kind && !pending.observed ? pending.record : undefined;
-      const protectedIndex = protectedPending ? records.findIndex((record) => record.id === protectedPending.id) : -1;
-      if (protectedIndex >= 0) records.splice(protectedIndex, 1);
-      if (!records.length) {
-        records.push(...remote.map((text) => this.textOnlyQueueRecord(kind, text)));
-      } else {
-        const texts = records.map((record) => record.message);
-        let deliveredCount = -1;
-        for (let offset = 0; offset <= texts.length; offset += 1) {
-          if (arraysEqual(texts.slice(offset), remote)) {
-            deliveredCount = offset;
-            break;
-          }
-        }
-        if (deliveredCount >= 0) {
-          delivered[kind].push(...records.splice(0, deliveredCount));
-        } else if (arraysEqual(remote.slice(0, texts.length), texts)) {
-          records.push(...remote.slice(texts.length).map((text) => this.textOnlyQueueRecord(kind, text)));
-        } else {
-          throw new Error(`Pi reported an inconsistent ${kind === "steering" ? "steering" : "follow-up"} queue.`);
-        }
-      }
-      if (protectedPending && !records.some((record) => record.id === protectedPending.id))
-        records.push(protectedPending);
-      reconciled[kind] = records;
-    }
-    this.trackedQueue.steering.splice(0, this.trackedQueue.steering.length, ...reconciled.steering);
-    this.trackedQueue.followUp.splice(0, this.trackedQueue.followUp.length, ...reconciled.followUp);
-    return [...delivered.steering, ...delivered.followUp];
-  }
-
-  private takeClearedInstructions(cleared: PiRpcQueue): TrackedQueueInstruction[] {
-    const validated: Record<RuntimeQueueKind, TrackedQueueInstruction[]> = { steering: [], followUp: [] };
-    for (const kind of ["steering", "followUp"] as const) {
-      const tracked = this.trackedQueue[kind];
-      const remote = cleared[kind];
-      const records = tracked.length ? [...tracked] : remote.map((text) => this.textOnlyQueueRecord(kind, text));
-      if (
-        !arraysEqual(
-          records.map((record) => record.message),
-          remote,
-        )
-      ) {
-        throw new Error(`Pi cleared an unexpected ${kind === "steering" ? "steering" : "follow-up"} queue.`);
-      }
-      validated[kind] = records;
-    }
-    this.trackedQueue.steering.splice(0);
-    this.trackedQueue.followUp.splice(0);
-    return [...validated.steering, ...validated.followUp];
-  }
-
-  private textOnlyQueueRecord(kind: RuntimeQueueKind, text: string): TrackedQueueInstruction {
-    return { id: randomUUID(), kind, message: text, recoveryText: text, hasAttachments: false, recoveryBytes: 0 };
-  }
-
-  private resetQueueTracking(): void {
-    this.trackedQueue.steering.splice(0);
-    this.trackedQueue.followUp.splice(0);
-    this.awaitingQueueStarts.splice(0);
-    this.pendingInstruction = undefined;
-  }
-
-  private recoverInterruptedQueue(client: PiRpcClient | undefined): void {
-    if (!client || this.client !== client) return;
-    const queue = this.state.queue ?? { steering: [], followUp: [] };
-    const records: TrackedQueueInstruction[] = [...this.awaitingQueueStarts];
-    const pending = this.pendingInstruction;
-    const unobservedPending = pending && !pending.observed ? pending.record : undefined;
-    for (const kind of ["steering", "followUp"] as const) {
-      // An unobserved submission cannot identify a record in the last reported queue.
-      const tracked = this.trackedQueue[kind].filter((record) => record.id !== unobservedPending?.id);
-      const remote = queue[kind];
-      let delivered = -1;
-      if (remote.length > 0) {
-        const texts = tracked.map((record) => record.message);
-        for (let offset = 0; offset <= texts.length; offset += 1) {
-          if (arraysEqual(texts.slice(offset), remote)) {
-            delivered = offset;
-            break;
-          }
-        }
-      }
-      if (delivered >= 0) {
-        records.push(...tracked.slice(delivered));
-        continue;
-      }
-      for (let index = 0; index < remote.length; index += 1) {
-        const text = remote[index];
-        const record = tracked[index];
-        records.push(record?.message === text ? record : this.textOnlyQueueRecord(kind, text));
-      }
-      for (const record of tracked) {
-        if (record.id !== pending?.record.id && !records.some((candidate) => candidate.id === record.id))
-          records.push(record);
-      }
-    }
-    if (
-      pending &&
-      !pending.delivered &&
-      (!pending.observed || !queue[pending.record.kind].includes(pending.record.message)) &&
-      !records.some((record) => record.id === pending.record.id)
-    )
-      records.push(pending.record);
-    this.resetQueueTracking();
-    this.recoverQueue(records, true);
-    this.updateState({ queue: { steering: [], followUp: [] }, pendingQueue: emptyPendingQueue() });
-  }
-
-  private hasQueueInstruction(id: string): boolean {
-    return [...this.trackedQueue.steering, ...this.trackedQueue.followUp, ...this.awaitingQueueStarts].some(
-      (record) => record.id === id,
-    );
-  }
-
-  private pendingQueueState(): PiRuntimePendingQueue {
-    const awaiting = (kind: RuntimeQueueKind) =>
-      this.awaitingQueueStarts.filter((record) => record.kind === kind).map((record) => publicQueueInstruction(record));
-    return {
-      steering: [
-        ...awaiting("steering"),
-        ...this.trackedQueue.steering.map((record) => publicQueueInstruction(record)),
-      ],
-      followUp: [
-        ...awaiting("followUp"),
-        ...this.trackedQueue.followUp.map((record) => publicQueueInstruction(record)),
-      ],
-    };
-  }
-
-  private confirmQueueStart(event: PiRpcEvent): void {
-    const text = userMessageText(event);
-    if (text === undefined) return;
-    const index = this.awaitingQueueStarts.findIndex((record) => record.message === text);
-    if (index < 0) return;
-    const [record] = this.awaitingQueueStarts.splice(index, 1);
-    if (!record) return;
-    if (this.pendingInstruction?.record.id === record.id) this.pendingInstruction.delivered = true;
-    const delivered: QueueInstructionDeliveredEvent = {
-      type: "queue_instruction_delivered",
-      instruction: publicQueueInstruction(record),
-    };
-    this.eventEmitter.fire(delivered);
-    this.updateState({ pendingQueue: this.pendingQueueState() });
   }
 
   private handleEvent(event: PiRpcEvent): void {
@@ -2330,57 +1801,14 @@ export class Runtime<Resource> {
     if (event.type === "queue_update") {
       const queue = parseRpcQueue(event);
       if (this.requestLog && (queue.steering.length || queue.followUp.length)) this.requestLog.sideEffects = true;
-      const pending = this.pendingInstruction;
-      if (pending) {
-        const occurrences = queue[pending.record.kind].filter((text) => text === pending.record.message).length;
-        if (occurrences > pending.minimumOccurrences) pending.observed = true;
-        else pending.minimumOccurrences = Math.min(pending.minimumOccurrences, occurrences);
-      }
-      this.queueRevision++;
-      if (!this.queueStopping) {
-        try {
-          const awaitingStarts = this.reconcileTrackedQueue(queue);
-          for (const record of awaitingStarts) {
-            if (!this.awaitingQueueStarts.some((candidate) => candidate.id === record.id))
-              this.awaitingQueueStarts.push(record);
-          }
-        } catch (error) {
-          this.emitWarning({
-            type: "runtime_warning",
-            warningCode: "queue-uncertain",
-            message: `${formatError(error)} Pi disconnected without replay.`,
-          });
-          void this.client?.stop();
-          return;
-        }
-      }
-      this.updateState({ queue, pendingQueue: this.pendingQueueState() });
-      if (this.queueStopping && (queue.steering.length || queue.followUp.length)) {
-        void this.client?.stop();
-        this.emitWarning({
-          type: "runtime_warning",
-          warningCode: "queue-uncertain",
-          message: "Queue changed during cancellation; disconnected to prevent hidden continuation.",
-        });
-      }
+      this.queue.observe(queue);
     } else if (event.type === "message_start") {
-      this.confirmQueueStart(event);
+      this.queue.confirmQueueStart(userMessageText(event));
     } else if (event.type === "agent_start") {
       this.updateState({ busy: true });
     } else if (event.type === "agent_settled") {
       this.promptActive = false;
-      this.trackedQueue.steering.splice(0);
-      this.trackedQueue.followUp.splice(0);
-      if (this.awaitingQueueStarts.length) {
-        const uncertain = this.awaitingQueueStarts.splice(0);
-        this.recoverQueue(uncertain, true);
-        this.emitWarning({
-          type: "runtime_warning",
-          warningCode: "queue-uncertain",
-          message:
-            "Pi settled after removing queued instructions without matching user-message delivery events. Review recovered drafts before resending.",
-        });
-      }
+      this.queue.settle();
       this.updateState({
         busy: false,
         queueable: false,
@@ -2405,7 +1833,7 @@ export class Runtime<Resource> {
       });
     } else if (event.type === "process_exit") {
       this.promptActive = false;
-      this.recoverInterruptedQueue(this.client);
+      if (this.client) this.queue.recoverInterruptedQueue();
       this.clientSubscription?.dispose();
       this.clientSubscription = undefined;
       this.client = undefined;
@@ -2419,50 +1847,8 @@ export class Runtime<Resource> {
     }
   }
 
-  private createSettledWaiter(timeoutMs = 30 * 60 * 1_000): {
-    promise: Promise<string | undefined>;
-    dispose: () => void;
-  } {
-    const response = new ConversationResponseCapture();
-    let finish: (() => void) | undefined;
-    let subscription: Disposable | undefined;
-    let timeout: NodeJS.Timeout | undefined;
-    const promise = new Promise<string | undefined>((resolve, reject) => {
-      finish = () => resolve(undefined);
-      timeout = setTimeout(() => {
-        subscription?.dispose();
-        reject(new Error("Timed out waiting for Pi to settle."));
-      }, timeoutMs);
-      subscription = this.onEvent((event) => {
-        response.accept(event);
-        if (event.type === "agent_settled") {
-          if (timeout) {
-            clearTimeout(timeout);
-          }
-          subscription?.dispose();
-          resolve(response.response);
-        } else if (event.type === "process_exit" || event.type === "runtime_shutdown") {
-          if (timeout) {
-            clearTimeout(timeout);
-          }
-          subscription?.dispose();
-          reject(new Error("Pi exited before completing the request."));
-        }
-      });
-    });
-    return {
-      promise,
-      dispose: () => {
-        if (timeout) {
-          clearTimeout(timeout);
-          timeout = undefined;
-        }
-        subscription?.dispose();
-        subscription = undefined;
-        finish?.();
-        finish = undefined;
-      },
-    };
+  private createSettledWaiter(timeoutMs?: number) {
+    return waitForSessionSettlement(this.onEvent, timeoutMs);
   }
 
   private updateState(changes: Partial<PiRuntimeState>): void {
@@ -2562,7 +1948,7 @@ export class Runtime<Resource> {
     this.invalidateExtensionDialogs();
     this.resetExtensionUi();
     const client = this.client;
-    this.recoverInterruptedQueue(client);
+    if (client) this.queue.recoverInterruptedQueue();
     this.clientSubscription?.dispose();
     this.clientSubscription = undefined;
     this.client = undefined;
@@ -2580,55 +1966,6 @@ export class Runtime<Resource> {
 }
 
 /** A bounded header and file snapshot; no transcript content enters switch validation. */
-async function readSessionSwitchTarget(sessionPath: string, root: string) {
-  if (!path.isAbsolute(sessionPath) || sessionPath.includes("\0")) throw new Error("Invalid Pi session path.");
-  const sessionFile = await realpath(sessionPath);
-  const handle = await open(sessionPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const before = await handle.stat({ bigint: true });
-    if (!before.isFile()) throw new Error("Pi session is not a regular file.");
-    const bytes = Buffer.alloc(16_384);
-    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
-    const newline = bytes.subarray(0, bytesRead).indexOf(10);
-    if (newline < 0) throw new Error("Pi session header is missing or oversized.");
-    const header: unknown = JSON.parse(bytes.subarray(0, newline).toString("utf8"));
-    if (
-      !isRecord(header) ||
-      header.type !== "session" ||
-      typeof header.id !== "string" ||
-      !header.id ||
-      typeof header.cwd !== "string" ||
-      !path.isAbsolute(header.cwd) ||
-      (await realpath(header.cwd)) !== root
-    )
-      throw new Error("Pi session identity is invalid or belongs to another working directory.");
-    const fingerprint = (stat: typeof before) => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
-    const revision = fingerprint(before);
-    if (
-      revision !== fingerprint(await handle.stat({ bigint: true })) ||
-      revision !== fingerprint(await lstat(sessionPath, { bigint: true })) ||
-      sessionFile !== (await realpath(sessionPath))
-    )
-      throw new Error("The destination session changed during validation.");
-    return { sessionFile, sessionId: header.id, revision };
-  } finally {
-    await handle.close();
-  }
-}
-
-function publicQueueInstruction(record: TrackedQueueInstruction): PendingQueueInstruction {
-  const text =
-    record.recoveryText.length > maxPendingQueueDisplayCharacters
-      ? `${record.recoveryText.slice(0, maxPendingQueueDisplayCharacters - 1)}…`
-      : record.recoveryText;
-  return {
-    id: record.id,
-    kind: record.kind,
-    text,
-    hasAttachments: record.hasAttachments,
-  };
-}
-
 function userMessageText(event: PiRpcEvent): string | undefined {
   if (event.type !== "message_start" || !isRecord(event.message) || event.message.role !== "user") return undefined;
   const content = event.message.content;
@@ -2652,10 +1989,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function arraysEqual(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
-}
-
 function annotationTokenMatches(value: unknown, expected: string): boolean {
   if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) return false;
   return timingSafeEqual(Buffer.from(value, "hex"), Buffer.from(expected, "hex"));
@@ -2663,18 +1996,4 @@ function annotationTokenMatches(value: unknown, expected: string): boolean {
 
 function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-async function withDeadline<T>(operation: Promise<T>, milliseconds: number, message: string): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      operation,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error(message)), milliseconds);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
 }

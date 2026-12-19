@@ -16,7 +16,7 @@ import {
 
 export function registerDebugContext(
   context: vscode.ExtensionContext,
-  runtime: VscodeRuntime,
+  runtime: Pick<VscodeRuntime, "currentState" | "ensureStarted" | "currentCwd">,
   conversation: PiConversationController,
 ): void {
   const tracker = new DebugPauseTracker();

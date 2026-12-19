@@ -555,7 +555,7 @@ test("request ownership and Ready wait for one asynchronous checkpoint settlemen
 
 test("saved-session refresh runs once after a reply and does not delay Ready or hold its lease", async () => {
   await fixture(async (f) => {
-    const sessionHistory = require("../sessionHistory") as typeof import("../sessionHistory");
+    const sessionHistory = require("../pi/sessions/sessionHistory") as typeof import("../pi/sessions/sessionHistory");
     const { hasOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
     const scan = deferred<Awaited<ReturnType<typeof sessionHistory.listRecentPiSessions>>>();
     const list = vi.spyOn(sessionHistory, "listRecentPiSessions").mockReturnValue(scan.promise);
@@ -581,7 +581,7 @@ test("saved-session refresh runs once after a reply and does not delay Ready or 
 
 test("a delayed automatic scan cannot replace a newer explicit Sessions refresh", async () => {
   await fixture(async (f) => {
-    const sessionHistory = require("../sessionHistory") as typeof import("../sessionHistory");
+    const sessionHistory = require("../pi/sessions/sessionHistory") as typeof import("../pi/sessions/sessionHistory");
     const delayed = deferred<Awaited<ReturnType<typeof sessionHistory.listRecentPiSessions>>>();
     const list = vi
       .spyOn(sessionHistory, "listRecentPiSessions")
@@ -608,7 +608,7 @@ test("a delayed automatic scan cannot replace a newer explicit Sessions refresh"
 
 test("automatic saved-session scans coalesce concurrent completions and retain the latest result", async () => {
   await fixture(async (f) => {
-    const sessionHistory = require("../sessionHistory") as typeof import("../sessionHistory");
+    const sessionHistory = require("../pi/sessions/sessionHistory") as typeof import("../pi/sessions/sessionHistory");
     const first = deferred<Awaited<ReturnType<typeof sessionHistory.listRecentPiSessions>>>();
     const second = deferred<Awaited<ReturnType<typeof sessionHistory.listRecentPiSessions>>>();
     const list = vi
@@ -1562,10 +1562,10 @@ test.each(["same-owner", "cross-owner"] as const)(
       const [olderIndex, newerIndex] = ["older-index", "newer-index"].map((id) => [
         { key: id, path: path.join(f.root, `${id}.jsonl`), sessionId: id, title: id, updatedAt: 0 },
       ]);
-      const olderScan = deferred<import("../sessionHistory").PiSessionSummary[]>();
-      const newerScan = deferred<import("../sessionHistory").PiSessionSummary[]>();
+      const olderScan = deferred<import("../pi/sessions/sessionHistory").PiSessionSummary[]>();
+      const newerScan = deferred<import("../pi/sessions/sessionHistory").PiSessionSummary[]>();
       const scans = vi
-        .spyOn(require("../sessionHistory"), "listRecentPiSessions")
+        .spyOn(require("../pi/sessions/sessionHistory"), "listRecentPiSessions")
         .mockImplementationOnce(() => olderScan.promise)
         .mockImplementationOnce(() => newerScan.promise);
       const pending: Promise<void>[] = [];
@@ -1605,9 +1605,9 @@ test("selection changes without a newer scan preserve the saved index on stale r
     const [retainedIndex, staleIndex] = ["retained-index", "stale-index"].map((id) => [
       { key: id, path: path.join(f.root, `${id}.jsonl`), sessionId: id, title: id, updatedAt: 0 },
     ]);
-    const staleScan = deferred<import("../sessionHistory").PiSessionSummary[]>();
+    const staleScan = deferred<import("../pi/sessions/sessionHistory").PiSessionSummary[]>();
     const scans = vi
-      .spyOn(require("../sessionHistory"), "listRecentPiSessions")
+      .spyOn(require("../pi/sessions/sessionHistory"), "listRecentPiSessions")
       .mockResolvedValueOnce(retainedIndex)
       .mockImplementationOnce(() => staleScan.promise);
     const pending: Promise<void>[] = [];
@@ -2238,7 +2238,7 @@ test.each(["pi.switchSession", "pi.previousSession", "pi.nextSession"])(
         mock.workspace.isTrusted = false;
         const picker = vi.fn();
         mock.window.showQuickPick = picker;
-        const scan = vi.spyOn(require("../sessionHistory"), "listRecentPiSessions");
+        const scan = vi.spyOn(require("../pi/sessions/sessionHistory"), "listRecentPiSessions");
         try {
           await assert.rejects(mock.registrations.get(command)(), /trust/i);
           assert.equal(f.starts.length, 0);
@@ -2264,7 +2264,7 @@ test.each(["terminal ownership", "writer admission"])(
         const startup = vi.spyOn(f.runtime, "ensureStarted").mockRejectedValueOnce(new Error(reason));
         const picker = vi.fn();
         mock.window.showQuickPick = picker;
-        const scan = vi.spyOn(require("../sessionHistory"), "listRecentPiSessions");
+        const scan = vi.spyOn(require("../pi/sessions/sessionHistory"), "listRecentPiSessions");
         try {
           await assert.rejects(mock.registrations.get("pi.switchSession")(), new RegExp(reason));
           assert.equal(startup.mock.calls.length, 1);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { listRecentPiSessions, piSessionKey } from "../sessionHistory";
+import { listRecentPiSessions, piSessionKey } from "../pi/sessions/sessionHistory";
 
 function session(entries: readonly Record<string, unknown>[]): string {
   return entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";

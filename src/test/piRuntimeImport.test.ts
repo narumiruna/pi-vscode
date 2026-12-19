@@ -5,6 +5,7 @@ import path from "node:path";
 import type * as vscode from "vscode";
 import type { PiRpcClient, PiRpcEvent } from "../pi/rpc";
 import type { PiRuntimeState } from "../pi/runtime";
+import { hasOperation } from "../workspace/operations";
 import { installVscodeMock } from "./vscodeMock";
 
 const mock = installVscodeMock();
@@ -19,13 +20,14 @@ for (const outcome of ["success", "cancelled", "switch-failed", "refresh-failed"
     const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
     const runtime = createVscodeRuntime({
       extensionUri: mock.Uri.file(process.cwd()),
-      workspaceState: { update: async () => {} },
+      workspaceState: { get: () => undefined, update: async () => {} },
       environmentVariableCollection: { clear() {} },
     } as unknown as vscode.ExtensionContext);
     const internal = runtime as unknown as {
       client: PiRpcClient;
       state: PiRuntimeState;
-      owned<T>(action: () => Promise<T>): Promise<T>;
+      control: { clientStarted(): void };
+      activateImportedSession(client: PiRpcClient, target: string, assertCurrent: () => Promise<void>): Promise<void>;
       refreshState: (catalog: boolean, strict?: boolean) => Promise<void>;
     };
     const events: PiRpcEvent[] = [];
@@ -37,7 +39,10 @@ for (const outcome of ["success", "cancelled", "switch-failed", "refresh-failed"
       get isRunning() {
         return running;
       },
-      switchSession: async () => {
+      getState: async () => ({ sessionId: "old", sessionFile: path.join(root, "old.jsonl") }),
+      switchSession: async (destination: string) => {
+        assert.equal(destination, target);
+        assert.equal(hasOperation(root), true);
         switches++;
         order.push("switch");
         assert.equal(events.at(-1)?.type, "extension_ui_reset", "old dialogs must reset before switch");
@@ -56,7 +61,9 @@ for (const outcome of ["success", "cancelled", "switch-failed", "refresh-failed"
       sessionFile: path.join(root, "old.jsonl"),
       connected: true,
     };
+    internal.control.clientStarted();
     internal.refreshState = async (_catalog, strict) => {
+      assert.equal(hasOperation(root), true);
       order.push(strict ? "refresh-strict" : "refresh-recovery");
       if (outcome === "refresh-failed" && strict) throw new Error("catalog failure");
       if (outcome !== "cancelled" && outcome !== "switch-failed")
@@ -67,8 +74,11 @@ for (const outcome of ["success", "cancelled", "switch-failed", "refresh-failed"
         };
     };
     try {
-      await assert.rejects(runtime.activateImportedSession(client, target), /no longer owns/);
-      const action = () => internal.owned(() => runtime.activateImportedSession(client, target));
+      await assert.rejects(
+        internal.activateImportedSession(client, target, async () => {}),
+        /no longer owns/,
+      );
+      const action = () => runtime.withSessionTransfer("import", (transfer) => transfer.activate(target));
       if (outcome === "success") {
         await action();
         assert.equal(events.at(-1)?.type, "session_imported");
@@ -80,9 +90,71 @@ for (const outcome of ["success", "cancelled", "switch-failed", "refresh-failed"
       }
       assert.equal(switches, 1, "uncertain or cancelled activation must not be replayed");
       assert.equal(runtime.currentState.busy, false, "operation ownership must be released");
+      assert.equal(hasOperation(root), false);
     } finally {
       runtime.dispose();
       await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test("late transfer callbacks cannot borrow a later foreground operation on the same client", async () => {
+  mock.workspace.workspaceFolders = [{ uri: mock.Uri.file(process.cwd()) }];
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
+    extensionUri: mock.Uri.file(process.cwd()),
+    workspaceState: { get: () => undefined },
+    environmentVariableCollection: { clear() {} },
+  } as unknown as vscode.ExtensionContext);
+  const internal = runtime as unknown as {
+    client: PiRpcClient | undefined;
+    control: { clientStarted(): void };
+  };
+  const getState = vi.fn(async () => ({}));
+  const exportHtml = vi.fn(async (output: string) => output);
+  const client = { isRunning: true, getState, exportHtml };
+  internal.client = client as unknown as PiRpcClient;
+  internal.control.clientStarted();
+  try {
+    const previous = await runtime.withSessionTransfer("prepare import", async (transfer) => transfer);
+    await assert.rejects(previous.assertCurrent(), /expired/);
+    await runtime.withSessionTransfer("export", async (current) => {
+      const reads = getState.mock.calls.length;
+      await assert.rejects(previous.snapshot(null), /expired/);
+      await assert.rejects(previous.activate("old.jsonl"), /expired/);
+      await assert.rejects(previous.exportHtml("old.html"), /expired/);
+      assert.equal(getState.mock.calls.length, reads);
+      const cancelled = new AbortController();
+      getState.mockImplementationOnce(async () => {
+        cancelled.abort();
+        return {};
+      });
+      await assert.rejects(current.snapshot(null, cancelled.signal), /cancelled/);
+      assert.equal(await current.exportHtml("new.html"), "new.html");
+      internal.client = { ...client } as unknown as PiRpcClient;
+      await assert.rejects(current.exportHtml("replacement.html"), /expired/);
+    });
+    assert.deepEqual(exportHtml.mock.calls, [["new.html"]]);
+  } finally {
+    internal.client = undefined;
+    runtime.dispose();
+  }
+});
+
+for (const role of ["sidebarSession", "editorSession"] as const) {
+  test(`${role} cannot start a Primary session transfer`, async () => {
+    const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+    const context = {
+      extensionUri: mock.Uri.file(process.cwd()),
+      environmentVariableCollection: { clear() {} },
+    } as unknown as vscode.ExtensionContext;
+    const runtime = createVscodeRuntime(context, undefined, { [role]: true });
+    try {
+      const action = vi.fn(async () => {});
+      await assert.rejects(runtime.withSessionTransfer("import", action), /primary Pi sidebar/);
+      assert.equal(action.mock.calls.length, 0);
+    } finally {
+      runtime.dispose();
     }
   });
 }

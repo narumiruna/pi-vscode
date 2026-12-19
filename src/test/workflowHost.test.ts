@@ -538,9 +538,11 @@ for (const operation of ["clearInstructions", "abort"] as const) {
         client: unknown;
         handleEvent(event: Record<string, unknown>): void;
         updateState(state: Record<string, unknown>): void;
-        readonly queueStopping: boolean;
-        readonly queueGate: { readonly isPending: boolean };
-        readonly awaitingQueueStarts: readonly unknown[];
+        readonly queue: {
+          readonly queueStopping: boolean;
+          readonly queueGate: { readonly isPending: boolean };
+          readonly awaitingQueueStarts: readonly unknown[];
+        };
       };
       const calls: string[] = [];
       const restored = { steering: 0, followUp: 0 };
@@ -614,15 +616,15 @@ for (const operation of ["clearInstructions", "abort"] as const) {
         if (outcome === "missing-start") {
           queued = { steering: [], followUp: ["followUp"] };
           internal.handleEvent({ type: "queue_update", ...queued });
-          assert.equal(internal.awaitingQueueStarts.length, 1);
+          assert.equal(internal.queue.awaitingQueueStarts.length, 1);
         }
         const clearing = runtime[operation]();
         const completion =
           outcome === "success"
             ? clearing
             : assert.rejects(clearing, outcome === "missing-start" ? /without a delivery event/ : /Abort failed/);
-        assert.equal(internal.queueStopping, true);
-        assert.equal(internal.queueGate.isPending, true);
+        assert.equal(internal.queue.queueStopping, true);
+        assert.equal(internal.queue.queueGate.isPending, true);
         const draftsBeforeAcknowledgement = runtime.currentState.recoveredDrafts;
         assert.equal(draftsBeforeAcknowledgement, undefined, "do not recover before clear acknowledgement");
         await assert.rejects(runtime.queueInstruction("steer", "must not enter clearing queue"), /ordinary composer/);
@@ -638,8 +640,8 @@ for (const operation of ["clearInstructions", "abort"] as const) {
         );
         assert.deepEqual(runtime.currentState.queue, { steering: [], followUp: [] });
         assert.deepEqual(runtime.currentState.pendingQueue, { steering: [], followUp: [] });
-        assert.equal(internal.queueStopping, false);
-        assert.equal(internal.queueGate.isPending, false);
+        assert.equal(internal.queue.queueStopping, false);
+        assert.equal(internal.queue.queueGate.isPending, false);
         assert.equal(runtime.currentState.connected, outcome === "success");
         assert.deepEqual(restored, { steering: 0, followUp: 0 }, "recovery never restores attachments automatically");
         for (const draft of runtime.currentState.recoveredDrafts ?? []) {
@@ -691,7 +693,7 @@ test("runtime correlates duplicate queue delivery starts in FIFO order and recov
     hasAttachments: false,
     recoveryBytes: 0,
   });
-  internal.trackedQueue.steering.push(record("first"), record("second"));
+  internal.queue.trackedQueue.steering.push(record("first"), record("second"));
   internal.updateState({
     connected: true,
     busy: true,
@@ -724,7 +726,7 @@ test("runtime correlates duplicate queue delivery starts in FIFO order and recov
     });
     assert.deepEqual(delivered, ["first", "second"]);
 
-    internal.trackedQueue.followUp.push({
+    internal.queue.trackedQueue.followUp.push({
       id: "missing",
       kind: "followUp",
       message: "later",
@@ -752,7 +754,7 @@ test("awaiting queue delivery snapshots count toward the recovery byte cap", asy
     environmentVariableCollection: { clear() {} },
   } as any);
   const internal = runtime as any;
-  internal.awaitingQueueStarts.push({
+  internal.queue.awaitingQueueStarts.push({
     id: "awaiting",
     kind: "steering",
     message: "first",
@@ -768,7 +770,7 @@ test("awaiting queue delivery snapshots count toward the recovery byte cap", asy
       /30 MiB/,
     );
     assert.equal(
-      internal.trackedQueue.followUp.length,
+      internal.queue.trackedQueue.followUp.length,
       0,
       "the over-budget instruction is rejected before queue mutation",
     );
@@ -789,7 +791,7 @@ test("process exit recovers only the undelivered queue suffix with its attachmen
   internal.client = { isRunning: true, onEvent: () => ({ dispose() {} }), stop: async () => {} };
   let deliveredRestores = 0;
   let remainingRestores = 0;
-  internal.trackedQueue.steering.push(
+  internal.queue.trackedQueue.steering.push(
     {
       id: "delivered",
       kind: "steering",
@@ -1746,22 +1748,22 @@ test("ordinary queue reconciliation validates both kinds before retiring deliver
     recoveryBytes: 20,
     restoreAttachments() {},
   };
-  internal.trackedQueue.steering.push(delivered, remaining);
-  internal.trackedQueue.followUp.push(followUp);
+  internal.queue.trackedQueue.steering.push(delivered, remaining);
+  internal.queue.trackedQueue.followUp.push(followUp);
   try {
     assert.throws(
-      () => internal.reconcileTrackedQueue({ steering: ["remaining"], followUp: ["unexpected"] }),
+      () => internal.queue.reconcileTrackedQueue({ steering: ["remaining"], followUp: ["unexpected"] }),
       /inconsistent follow-up queue/,
     );
     assert.deepEqual(
-      internal.trackedQueue.steering,
+      internal.queue.trackedQueue.steering,
       [delivered, remaining],
       "a later mismatch cannot retire the delivered steering attachment owner",
     );
-    assert.deepEqual(internal.trackedQueue.followUp, [followUp]);
-    internal.reconcileTrackedQueue({ steering: ["remaining"], followUp: ["follow"] });
-    assert.deepEqual(internal.trackedQueue.steering, [remaining]);
-    assert.deepEqual(internal.trackedQueue.followUp, [followUp]);
+    assert.deepEqual(internal.queue.trackedQueue.followUp, [followUp]);
+    internal.queue.reconcileTrackedQueue({ steering: ["remaining"], followUp: ["follow"] });
+    assert.deepEqual(internal.queue.trackedQueue.steering, [remaining]);
+    assert.deepEqual(internal.queue.trackedQueue.followUp, [followUp]);
   } finally {
     runtime.dispose();
     vscode.restore();
@@ -1794,30 +1796,34 @@ test("cleared queue validation preserves both attachment ledgers until every que
     recoveryBytes: 20,
     restoreAttachments() {},
   };
-  internal.trackedQueue.steering.push(steering);
-  internal.trackedQueue.followUp.push(followUp);
+  internal.queue.trackedQueue.steering.push(steering);
+  internal.queue.trackedQueue.followUp.push(followUp);
   try {
     assert.throws(
-      () => internal.takeClearedInstructions({ steering: ["unexpected"], followUp: ["follow"] }),
+      () => internal.queue.takeClearedInstructions({ steering: ["unexpected"], followUp: ["follow"] }),
       /unexpected steering queue/,
     );
-    assert.deepEqual(internal.trackedQueue.steering, [steering]);
-    assert.deepEqual(internal.trackedQueue.followUp, [followUp], "a steering mismatch preserves follow-up ownership");
+    assert.deepEqual(internal.queue.trackedQueue.steering, [steering]);
+    assert.deepEqual(
+      internal.queue.trackedQueue.followUp,
+      [followUp],
+      "a steering mismatch preserves follow-up ownership",
+    );
     assert.throws(
-      () => internal.takeClearedInstructions({ steering: ["steer"], followUp: ["unexpected"] }),
+      () => internal.queue.takeClearedInstructions({ steering: ["steer"], followUp: ["unexpected"] }),
       /unexpected follow-up queue/,
     );
     assert.deepEqual(
-      internal.trackedQueue.steering,
+      internal.queue.trackedQueue.steering,
       [steering],
       "a later mismatch cannot discard validated steering attachment ownership",
     );
-    assert.deepEqual(internal.trackedQueue.followUp, [followUp]);
-    assert.deepEqual(internal.takeClearedInstructions({ steering: ["steer"], followUp: ["follow"] }), [
+    assert.deepEqual(internal.queue.trackedQueue.followUp, [followUp]);
+    assert.deepEqual(internal.queue.takeClearedInstructions({ steering: ["steer"], followUp: ["follow"] }), [
       steering,
       followUp,
     ]);
-    assert.deepEqual(internal.trackedQueue, { steering: [], followUp: [] });
+    assert.deepEqual(internal.queue.trackedQueue, { steering: [], followUp: [] });
   } finally {
     runtime.dispose();
     vscode.restore();

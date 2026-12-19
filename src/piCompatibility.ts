@@ -1,7 +1,10 @@
 import * as vscode from "vscode";
 import type { VscodeRuntime } from "./runtimeHost";
 
-export function registerPiCompatibility(context: vscode.ExtensionContext, runtime: VscodeRuntime): void {
+export function registerPiCompatibility(
+  context: vscode.ExtensionContext,
+  runtime: Pick<VscodeRuntime, "openInTerminal">,
+): void {
   context.subscriptions.push(
     vscode.commands.registerCommand("pi.extensionUiCompatibility", async () => {
       const choice = await vscode.window.showInformationMessage(

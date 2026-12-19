@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -23,21 +22,26 @@ import { ImageAssetCache, ImageAssetDeliveryTracker } from "./imageAssets";
 import { type LogEvent, type Logger, type LogMetadata, nullLogger, safeErrorCategory, safeErrorCode } from "./logging";
 import { escapeHtml, MarkdownRenderer } from "./markdown";
 import type { PiRpcEvent, PiRpcImage } from "./pi/rpc";
-import { deleteConversationWithTrashFallback, runtimeSessionIdentityChanged } from "./pi/runtime";
+import { runtimeSessionIdentityChanged } from "./pi/runtime";
 import {
   ConversationRequestGate,
   ConversationRequestLifecycle,
   type ConversationRequestOrigin,
   ConversationSideEffectTracker,
   conversationRequestBehavior,
+  deleteConversationWithTrashFallback,
   ExclusiveOperationGate,
+  listRecentPiSessions,
+  type PiSessionSummary,
+  piSessionKey,
+  type RequestFailure,
+  SessionDispatch,
   shouldTrackConversationChanges,
 } from "./pi/sessions";
 import { type AgentRequestPolicy, buildAgentPrompt, type ChatReferenceContext } from "./prompts";
 import type { VscodeRuntime } from "./runtimeHost";
 import { isSessionDraftMessage, SessionDraftController } from "./sessionDraftController";
 import { SessionDraftStore } from "./sessionDraftStore";
-import { listRecentPiSessions, type PiSessionSummary, piSessionKey } from "./sessionHistory";
 import { registerSessionTransfer } from "./sessionTransferController";
 import { SidebarAssistantStream } from "./sidebarAssistantStream";
 import {
@@ -84,7 +88,6 @@ import { discoverSlashCommands, parseSidebarSlashCommand } from "./slashCommands
 import { type EditProposalInput, EditProposalWorkflow } from "./workflows/editProposals";
 import { WorkflowDocuments } from "./workflowUi";
 import type { CheckpointStatus, TrackedFileChange } from "./workspace/checkpoints";
-import { acquireAgentOperation } from "./workspace/operations";
 
 const viewId = "pi.chatView";
 const storageKey = "pi.sidebar.messages.v1";
@@ -239,7 +242,7 @@ export class PiChatViewProvider
   private transcriptRevision = 0;
   private lastTranscript: { messages: readonly SidebarMessage[]; tailHtml: string } | undefined;
   private foregroundCancellable = false;
-  private pendingDispatch: AbortController | undefined;
+  private readonly dispatch = new SessionDispatch(this.requestLifecycle);
   private noticeRevision = 0;
   private recentSessions: PiSessionSummary[] = [];
   private sessionRefreshRevision = 0;
@@ -418,7 +421,7 @@ export class PiChatViewProvider
 
   public dispose(): void {
     this.disposed = true;
-    this.pendingDispatch?.abort();
+    this.dispatch.invalidate();
     this.changeTracker.cancelPendingSettlement();
     this.invalidateHistory();
     this.sessionRefreshRevision += 1;
@@ -703,9 +706,7 @@ export class PiChatViewProvider
           }
           break;
         case "cancel":
-          this.requestLifecycle.cancel();
-          if (this.pendingDispatch) this.pendingDispatch.abort();
-          else await this.runtime.abort();
+          await this.dispatch.stop(() => this.runtime.abort());
           this.queuedTranscriptPresentations.clear();
           this.status = "Stopped · Check history and effects before sending again";
           this.postState();
@@ -1619,6 +1620,7 @@ export class PiChatViewProvider
     transcriptAttachments?: readonly TranscriptAttachment[],
     requestGateAlreadyHeld = false,
   ): Promise<string> {
+    if (this.disposed) throw new Error("Pi request was cancelled.");
     const text = request.trim();
     const slashCommand = (origin === "composer" || origin === "retry") && text.startsWith("/");
     if (slashCommand && (contexts.length || images.length)) {
@@ -1654,172 +1656,130 @@ export class PiChatViewProvider
     this.currentRequestSideEffects.reset();
     this.historyRecoveryAvailable = false;
     let responseCaptured = false;
-    let synchronizingHistory = false;
-    let releaseOperation = () => {};
-    let overlapped = false;
-    let preparedCheckpoint: Awaited<ReturnType<WorkspaceChangeTracker["prepareRequest"]>> | undefined;
-    const dispatchWatchers: vscode.Disposable[] = [];
-    const clearDispatchWatchers = () => {
-      for (const watcher of dispatchWatchers.splice(0)) watcher.dispose();
-    };
-    const dispatch = new AbortController();
-    this.pendingDispatch = dispatch;
+    let failure: RequestFailure | undefined;
     try {
-      await this.runtime.ensureStarted(resource ?? this.surface?.resource);
-      const session = this.submissionSessionIdentity();
-      const generation = this.runtime.clientGeneration;
-      const cwd = this.runtime.currentCwd;
-      const root = await realpath(cwd);
-      const rootIdentity = statSync(root, { bigint: true });
-      if (dispatch.signal.aborted || this.disposed) throw new Error("Pi request was cancelled.");
-      const originMatches = () =>
-        this.runtime.clientGeneration === generation && this.submissionSessionIdentity() === session;
-      if (!originMatches()) throw new Error("Pi session changed before submission.");
-      dispatchWatchers.push(
-        this.runtime.onDidChangeState(() => {
-          if (!originMatches()) dispatch.abort();
+      const response = await this.dispatch.run({
+        start: () => this.runtime.ensureStarted(resource ?? this.surface?.resource),
+        origin: () => ({
+          identity: this.submissionSessionIdentity(),
+          generation: this.runtime.clientGeneration,
+          cwd: this.runtime.currentCwd,
         }),
-        vscode.workspace.onDidChangeWorkspaceFolders(() => dispatch.abort()),
-      );
-      releaseOperation = acquireAgentOperation(
-        root,
-        "foreground Pi request",
-        () => {
-          overlapped = true;
-          this.changeTracker.invalidateConcurrentRequest();
-        },
-        this.changeTracker,
-      );
-      if (historyOrigin !== undefined) await this.restoreLatestHistoryForSubmission(historyOrigin);
-      const submittedTranscriptAttachments = transcriptAttachments ?? [
-        ...contexts.flatMap((context) => contextTranscriptAttachment(context.label) ?? []),
-        ...images.flatMap((image, index) => {
-          const asset = this.imageAssets.store(image.mimeType, image.data);
-          if (!asset) return [];
-          const fullLabel = `Image ${index + 1}`;
-          return [
-            {
-              type: "image" as const,
-              assetId: asset.id,
-              label: shortTranscriptLabel(fullLabel),
-              fullLabel,
-              mimeType: asset.mimeType,
-              width: asset.width,
-              height: asset.height,
-              availability: "available" as const,
-            },
+        watchSession: (check) => this.runtime.onDidChangeState(check),
+        watchWorkspace: (invalidate) => vscode.workspace.onDidChangeWorkspaceFolders(invalidate),
+        owner: this.changeTracker,
+        overlap: () => this.changeTracker.invalidateConcurrentRequest(),
+        present: async () => {
+          if (historyOrigin !== undefined) await this.restoreLatestHistoryForSubmission(historyOrigin);
+          const submittedTranscriptAttachments = transcriptAttachments ?? [
+            ...contexts.flatMap((context) => contextTranscriptAttachment(context.label) ?? []),
+            ...images.flatMap((image, index) => {
+              const asset = this.imageAssets.store(image.mimeType, image.data);
+              if (!asset) return [];
+              const fullLabel = `Image ${index + 1}`;
+              return [
+                {
+                  type: "image" as const,
+                  assetId: asset.id,
+                  label: shortTranscriptLabel(fullLabel),
+                  fullLabel,
+                  mimeType: asset.mimeType,
+                  width: asset.width,
+                  height: asset.height,
+                  availability: "available" as const,
+                },
+              ];
+            }),
           ];
-        }),
-      ];
-      this.retryRequest = retryable
-        ? {
-            request: text,
-            contexts: [...contexts],
-            images: [...images],
+          this.retryRequest = retryable
+            ? {
+                request: text,
+                contexts: [...contexts],
+                images: [...images],
+                resource,
+                instructions,
+                policy,
+                transcriptAttachments: submittedTranscriptAttachments,
+              }
+            : undefined;
+          this.messages = limitSidebarMessages(
+            [
+              ...this.messages,
+              {
+                id: randomUUID(),
+                role: "user",
+                content: text,
+                ...(submittedTranscriptAttachments.length ? { attachments: submittedTranscriptAttachments } : {}),
+              },
+            ],
+            maxMessages,
+            maxStoredCharacters,
+          );
+          this.assistantStream = undefined;
+          this.status = "Sending to Pi…";
+          await this.persistMessages();
+          if (shouldTrackConversationChanges(policy)) this.changes = [];
+          this.postState();
+        },
+        checks,
+        accepted: behavior.clearComposerOnAccepted ? onAccepted : undefined,
+        submit: (prepare, accepted) =>
+          this.runtime.prompt(
+            slashCommand ? text : buildAgentPrompt(text, contexts, instructions, policy),
             resource,
-            instructions,
-            policy,
-            transcriptAttachments: submittedTranscriptAttachments,
-          }
-        : undefined;
-      this.messages = limitSidebarMessages(
-        [
-          ...this.messages,
-          {
-            id: randomUUID(),
-            role: "user",
-            content: text,
-            ...(submittedTranscriptAttachments.length ? { attachments: submittedTranscriptAttachments } : {}),
-          },
-        ],
-        maxMessages,
-        maxStoredCharacters,
-      );
-      this.assistantStream = undefined;
-      this.status = "Sending to Pi…";
-      await this.persistMessages();
-      if (shouldTrackConversationChanges(policy)) this.changes = [];
-      this.postState();
-
-      const response = await this.runtime.prompt(
-        slashCommand ? text : buildAgentPrompt(text, contexts, instructions, policy),
-        resource,
-        images,
-        behavior.clearComposerOnAccepted ? onAccepted : undefined,
-        async () => {
-          this.requestLifecycle.throwIfCancelled();
-          checks?.validate?.();
-          if (checks?.preflight) await checks.preflight(dispatch.signal);
-          if (!originMatches() || dispatch.signal.aborted) throw new Error("Pi session changed before submission.");
-          if (shouldTrackConversationChanges(policy)) {
-            preparedCheckpoint = await this.changeTracker.prepareRequest(
-              root,
-              this.runtime.currentState.sessionId ?? "unknown",
-              dispatch.signal,
-            );
-          }
-          return () => {
-            this.requestLifecycle.throwIfCancelled();
-            if (!originMatches() || dispatch.signal.aborted || realpathSync.native(cwd) !== root)
-              throw new Error("Pi session or workspace changed before submission.");
-            const currentRoot = statSync(root, { bigint: true });
-            if (currentRoot.dev !== rootIdentity.dev || currentRoot.ino !== rootIdentity.ino)
-              throw new Error("Pi session or workspace changed before submission.");
-            checks?.validate?.();
-            if (preparedCheckpoint) {
-              preparedCheckpoint.commit(overlapped);
-              this.trackCurrentRequestChanges = true;
-              const capturedSession = this.runtime.currentState;
-              this.checkpointOwner = () => {
-                try {
-                  return (
-                    !this.disposed &&
-                    vscode.workspace.isTrusted &&
-                    this.requestGate.isPending &&
-                    this.runtime.clientGeneration === generation &&
-                    !runtimeSessionIdentityChanged(capturedSession, this.runtime.currentState) &&
-                    this.runtime.currentCwd === cwd &&
-                    realpathSync.native(cwd) === root
-                  );
-                } catch {
-                  return false;
-                }
-              };
+            images,
+            accepted,
+            prepare,
+            origin === "composer" && !onResponse && policy === undefined && !text.startsWith("/"),
+            retryable,
+          ),
+        capture: shouldTrackConversationChanges(policy)
+          ? (root, signal) =>
+              this.changeTracker.prepareRequest(root, this.runtime.currentState.sessionId ?? "unknown", signal)
+          : undefined,
+        track: (isCurrent) => {
+          this.trackCurrentRequestChanges = true;
+          const capturedSession = this.runtime.currentState;
+          this.checkpointOwner = () => {
+            try {
+              return (
+                !this.disposed &&
+                vscode.workspace.isTrusted &&
+                this.requestGate.isPending &&
+                !runtimeSessionIdentityChanged(capturedSession, this.runtime.currentState) &&
+                isCurrent()
+              );
+            } catch {
+              return false;
             }
-            clearDispatchWatchers();
-            this.pendingDispatch = undefined;
           };
         },
-        origin === "composer" && !onResponse && policy === undefined && !text.startsWith("/"),
-        retryable,
-      );
-      this.foregroundCancellable = false;
-      if (this.requestLifecycle.wasCancelled && (response === undefined || typeof response === "string")) {
-        throw new Error("Pi request was cancelled.");
-      }
-      if (response === undefined) {
-        if (this.currentRequestSideEffects.mayHaveSideEffects) {
-          this.requestLifecycle.completeExecution();
-        }
-        throw new Error("Pi completed without an assistant response for this request.");
-      }
-      responseCaptured = true;
-      this.requestLifecycle.completeExecution();
-      this.retryRequest = undefined;
-      await this.finishCheckpoint("completed");
-      synchronizingHistory = true;
-      await this.syncMessagesFromPi(false, undefined, "history-refresh", true);
-      synchronizingHistory = false;
-      if (typeof response === "string") await onResponse?.(response);
+        settled: () => {
+          this.foregroundCancellable = false;
+        },
+        finishCheckpoint: (status) => this.finishCheckpoint(status),
+        refreshHistory: async () => {
+          responseCaptured = true;
+          this.retryRequest = undefined;
+          await this.syncMessagesFromPi(false, undefined, "history-refresh", true);
+        },
+        onResponse,
+        failed: (stage) => {
+          failure = stage;
+        },
+        drain: async () => {
+          this.foregroundCancellable = false;
+          await this.runtime.shutdownCompletion?.catch(() => {});
+          await this.checkpointSettlement;
+          this.checkpointSettlement = undefined;
+          this.checkpointOwner = undefined;
+        },
+      });
       this.status = "Ready";
       sidebarOutcome = "completed";
       this.postState();
-      return typeof response === "string" ? response : "";
+      return response;
     } catch (error) {
-      if (this.currentRequestSideEffects.mayHaveSideEffects) {
-        this.requestLifecycle.completeExecution();
-      }
-      await this.finishCheckpoint(this.requestLifecycle.wasCancelled ? "cancelled" : "completed");
       sidebarOutcome = this.requestLifecycle.wasCancelled ? "stopped" : "failed";
       const message = formatError(error);
       if (!this.requestLifecycle.canRetry) {
@@ -1832,7 +1792,7 @@ export class PiChatViewProvider
             "warning",
             true,
           );
-        } else if (synchronizingHistory) {
+        } else if (failure === "history") {
           const failure = historySyncFailureState(this.runtime.currentState.connected);
           this.historyRecoveryAvailable = failure.historyRecoveryAvailable;
           this.status = failure.historyRecoveryAvailable ? "Pi completed · History refresh failed" : failure.status;
@@ -1875,14 +1835,6 @@ export class PiChatViewProvider
       throw error;
     } finally {
       this.foregroundCancellable = false;
-      this.pendingDispatch = undefined;
-      preparedCheckpoint?.dispose();
-      clearDispatchWatchers();
-      await this.runtime.shutdownCompletion?.catch(() => {});
-      await this.checkpointSettlement;
-      this.checkpointSettlement = undefined;
-      this.checkpointOwner = undefined;
-      releaseOperation();
       releaseRequest();
       if (this.sidebarSessions) {
         this.sidebarSessions.requestFinished(
@@ -2474,7 +2426,7 @@ export class PiChatViewProvider
   }
 
   private handleRuntimeEvent(event: PiRpcEvent): void {
-    if (event.type === "process_exit") this.pendingDispatch?.abort();
+    if (event.type === "process_exit") this.dispatch.invalidate();
     if (
       [
         "message_end",

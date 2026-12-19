@@ -1,10 +1,14 @@
-import { realpath } from "node:fs/promises";
 import * as vscode from "vscode";
 import { WorkspaceChangeTracker } from "./changeTracker";
 import type { ExtensionUiDialogs } from "./extensionUiDialogs";
 import type { Logger } from "./logging";
-import type { SessionWriters } from "./pi/sessions";
-import { ExclusiveOperationGate, InteractiveSessionSlots } from "./pi/sessions";
+import {
+  ExclusiveOperationGate,
+  InteractiveSessionSlots,
+  SessionAdmission,
+  type SessionWriters,
+  verifySessionWorkspace,
+} from "./pi/sessions";
 import { createVscodeRuntime, type VscodeRuntime } from "./runtimeHost";
 import { PiChatViewProvider } from "./sidebar";
 import { requireTrustedFile } from "./workflowUi";
@@ -15,9 +19,9 @@ interface EditorSession {
   readonly provider: PiChatViewProvider;
   readonly tracker: WorkspaceChangeTracker;
   readonly subscriptions: vscode.Disposable[];
-  readonly releaseSlot: () => void;
-  closing?: Promise<void>;
-  cleanupUnverified?: boolean;
+  readonly admission: SessionAdmission;
+  readonly closing?: Promise<void>;
+  readonly cleanupUnverified: boolean;
 }
 
 /** Each native editor tab owns one interactive process; focus is not execution authority. */
@@ -42,119 +46,127 @@ export class ConcurrentSessions implements vscode.Disposable {
     );
   }
 
+  private async workspace() {
+    const cwd = this.primaryRuntime.currentCwd;
+    const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd));
+    if (folder?.uri.scheme !== "file") throw new Error("A file-backed workspace is required.");
+    // Keep the opened URI for scoped settings; canonical paths are only for safety checks and locks.
+    const resource = folder.uri;
+    const folderIdentity = resource.toString();
+    const assertBinding = () => {
+      this.assertAvailable();
+      requireTrustedFile(resource);
+      if (
+        this.primaryRuntime.currentCwd !== cwd ||
+        vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd))?.uri.toString() !== folderIdentity ||
+        vscode.workspace.getWorkspaceFolder(resource)?.uri.toString() !== folderIdentity
+      )
+        throw new Error("Pi workspace changed.");
+    };
+
+    const root = await verifySessionWorkspace(cwd, resource.fsPath, assertBinding);
+    assertBinding();
+    const choice = await vscode.window.showWarningMessage(
+      "Open an independent Pi session in an editor tab? Sessions can run at the same time and change the same workspace files. They are not isolated. Closing a tab stops only that session; saved Pi history remains. Editor actions and terminal handoff stay in the sidebar.",
+      { modal: true },
+      "Open Session",
+    );
+
+    if (choice !== "Open Session") return undefined;
+    assertBinding();
+    await verifySessionWorkspace(cwd, resource.fsPath, assertBinding, root);
+    return { resource, root, assertBinding };
+  }
+
   public async open(): Promise<void> {
     const release = this.creation.acquire();
-    let releaseSlot: (() => void) | undefined;
+    const admission = new SessionAdmission();
+    let runtime: VscodeRuntime | undefined;
+    let tracker: WorkspaceChangeTracker | undefined;
+    let panel: vscode.WebviewPanel | undefined;
+    let provider: PiChatViewProvider | undefined;
+    const subscriptions: vscode.Disposable[] = [];
+    let session: EditorSession | undefined;
     try {
       this.assertAvailable();
-      releaseSlot = this.slots.acquire();
-      const cwd = this.primaryRuntime.currentCwd;
-      const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd));
-      if (folder?.uri.scheme !== "file") throw new Error("A file-backed workspace is required.");
-      // Keep the opened URI for scoped settings; canonical paths are only for safety checks and locks.
-      const resource = folder.uri;
-      const folderIdentity = resource.toString();
-      const assertBinding = () => {
-        this.assertAvailable();
-        requireTrustedFile(resource);
-        if (
-          this.primaryRuntime.currentCwd !== cwd ||
-          vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd))?.uri.toString() !== folderIdentity ||
-          vscode.workspace.getWorkspaceFolder(resource)?.uri.toString() !== folderIdentity
-        )
-          throw new Error("Pi workspace changed.");
-      };
-      const root = await realpath(cwd);
-      assertBinding();
-      if ((await realpath(resource.fsPath)) !== root) throw new Error("Pi workspace changed.");
-      assertBinding();
-      const choice = await vscode.window.showWarningMessage(
-        "Open an independent Pi session in an editor tab? Sessions can run at the same time and change the same workspace files. They are not isolated. Closing a tab stops only that session; saved Pi history remains. Editor actions and terminal handoff stay in the sidebar.",
-        { modal: true },
-        "Open Session",
-      );
-      if (choice !== "Open Session") return;
-      assertBinding();
-      if ((await realpath(cwd)) !== root) throw new Error("Pi workspace changed.");
-      assertBinding();
-      if ((await realpath(resource.fsPath)) !== root) throw new Error("Pi workspace changed.");
-      assertBinding();
+      const workspace = await admission.admit(this.slots, () => this.workspace());
+      if (!workspace) return;
+      const { resource, root } = workspace;
+      workspace.assertBinding();
       this.primary.changeTracker.enableConcurrentSafety(root);
-      const runtime = createVscodeRuntime(this.context, this.logger, {
+      runtime = createVscodeRuntime(this.context, this.logger, {
         editorSession: true,
         editorWorkspace: { uri: resource, root },
         sessionWriters: this.writers,
       });
-      const tracker = new WorkspaceChangeTracker();
-      let panel: vscode.WebviewPanel | undefined;
-      let provider: PiChatViewProvider | undefined;
-      const subscriptions: vscode.Disposable[] = [];
-      let session: EditorSession | undefined;
-      let cleanupUnverified = false;
+      subscriptions.push(runtime.onEvent((event) => admission.observe(event)));
+      tracker = new WorkspaceChangeTracker();
+      tracker.enableConcurrentSafety(root);
+      const label = `Pi Session ${++this.sequence}`;
+      subscriptions.push(this.dialogs.addRuntime(runtime, label));
+      subscriptions.push(this.primary.addCheckpointTracker(tracker));
+      panel = vscode.window.createWebviewPanel("pi.concurrentSession", label, vscode.ViewColumn.Active, {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "out", "rich-content")],
+      });
+      const ownedPanel = panel;
+      provider = new PiChatViewProvider(
+        this.context,
+        runtime,
+        tracker,
+        this.primary.backgroundAgents,
+        this.logger,
+        { reveal: () => ownedPanel.reveal(), resource, label },
+        this.primary.draftStore,
+      );
+      const ownedSession: EditorSession = {
+        panel,
+        runtime,
+        provider,
+        tracker,
+        subscriptions,
+        admission,
+        get closing() {
+          return admission.closing;
+        },
+        get cleanupUnverified() {
+          return admission.cleanupUnverified;
+        },
+      };
+      session = ownedSession;
+      this.sessions.add(ownedSession);
       subscriptions.push(
-        runtime.onEvent((event) => {
-          if (event.type === "runtime_warning" && event.warningCode === "cleanup-unverified") {
-            cleanupUnverified = true;
-            if (session) session.cleanupUnverified = true;
-          }
+        panel.onDidDispose(() => {
+          void this.close(ownedSession);
+        }),
+        panel.onDidChangeViewState(() => {
+          if (ownedPanel.visible) ownedSession.provider.refreshView();
+        }),
+        runtime.onDidChangeState((state) => {
+          const name = state.sessionName?.replace(/[\p{Cc}\p{Cf}]/gu, "").slice(0, 80);
+          ownedPanel.title = `${label}${name ? `: ${name}` : ""}${state.busy ? " (working)" : ""}`;
         }),
       );
-      try {
-        tracker.enableConcurrentSafety(root);
-        const label = `Pi Session ${++this.sequence}`;
-        subscriptions.push(this.dialogs.addRuntime(runtime, label));
-        subscriptions.push(this.primary.addCheckpointTracker(tracker));
-        panel = vscode.window.createWebviewPanel("pi.concurrentSession", label, vscode.ViewColumn.Active, {
-          enableScripts: true,
-          retainContextWhenHidden: true,
-          localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "out", "rich-content")],
+      provider.resolveWebviewView(panel);
+    } catch (error) {
+      if (session) {
+        panel?.dispose();
+        await this.close(session);
+      } else if (admission.admitted) {
+        provider?.dispose();
+        panel?.dispose();
+        await admission.close({
+          shutdown: () => runtime?.shutdown(),
+          dispose: () => {
+            for (const subscription of subscriptions) subscription.dispose();
+            tracker?.dispose();
+          },
+          warn: () => this.warnCleanupUnverified(),
         });
-        const ownedPanel = panel;
-        provider = new PiChatViewProvider(
-          this.context,
-          runtime,
-          tracker,
-          this.primary.backgroundAgents,
-          this.logger,
-          { reveal: () => ownedPanel.reveal(), resource, label },
-          this.primary.draftStore,
-        );
-        const ownedSession: EditorSession = { panel, runtime, provider, tracker, subscriptions, releaseSlot };
-        session = ownedSession;
-        this.sessions.add(ownedSession);
-        releaseSlot = undefined;
-        subscriptions.push(
-          panel.onDidDispose(() => {
-            void this.close(ownedSession);
-          }),
-          panel.onDidChangeViewState(() => {
-            if (ownedPanel.visible) ownedSession.provider.refreshView();
-          }),
-          runtime.onDidChangeState((state) => {
-            const name = state.sessionName?.replace(/[\p{Cc}\p{Cf}]/gu, "").slice(0, 80);
-            ownedPanel.title = `${label}${name ? `: ${name}` : ""}${state.busy ? " (working)" : ""}`;
-          }),
-        );
-        provider.resolveWebviewView(panel);
-      } catch (error) {
-        if (session) {
-          panel?.dispose();
-          await this.close(session);
-        } else {
-          provider?.dispose();
-          panel?.dispose();
-          await runtime.shutdown().catch(() => {
-            cleanupUnverified = true;
-          });
-          if (cleanupUnverified) releaseSlot = undefined;
-          for (const subscription of subscriptions) subscription.dispose();
-          tracker.dispose();
-          if (cleanupUnverified) this.warnCleanupUnverified();
-        }
-        throw error;
       }
+      throw error;
     } finally {
-      releaseSlot?.();
       release();
     }
   }
@@ -180,23 +192,18 @@ export class ConcurrentSessions implements vscode.Disposable {
   }
 
   private close(session: EditorSession): Promise<void> {
-    if (!session.closing) {
-      session.provider.dispose();
-      session.closing = session.runtime
-        .shutdown()
-        .catch(() => {
-          session.cleanupUnverified = true;
-        })
-        .finally(() => {
-          for (const subscription of session.subscriptions) subscription.dispose();
-          session.tracker.dispose();
-          if (!session.cleanupUnverified) {
-            this.sessions.delete(session);
-            session.releaseSlot();
-          } else this.warnCleanupUnverified();
-        });
-    }
-    return session.closing;
+    return session.admission.close({
+      shutdown: () => {
+        session.provider.dispose();
+        return session.runtime.shutdown();
+      },
+      dispose: () => {
+        for (const subscription of session.subscriptions) subscription.dispose();
+        session.tracker.dispose();
+      },
+      forget: () => this.sessions.delete(session),
+      warn: () => this.warnCleanupUnverified(),
+    });
   }
 
   public async shutdown(): Promise<void> {

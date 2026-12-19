@@ -1,5 +1,3 @@
-import type { PiRpcEvent } from "./pi/rpc";
-
 export const maxDialogTextCharacters = 100_000;
 const maxPendingDialogs = 16;
 const maxDialogIdsPerGeneration = 4096;
@@ -11,7 +9,7 @@ export class ExtensionDialogRequests {
   private readonly pending = new Set<ExtensionDialogRequest>();
 
   public accept(
-    event: PiRpcEvent,
+    event: Readonly<Record<string, unknown>> & { readonly type: string },
     send: (response: ExtensionDialogResponse) => void,
   ): ExtensionDialogRequest | undefined {
     const { id, method, timeout } = event;

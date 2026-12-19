@@ -1,23 +1,6 @@
-import type { PiRpcEvent, PiRpcQueue } from "../rpc";
+import { emptyPendingQueue, type SessionQueueState } from "../sessions";
 
-export interface PendingQueueInstruction {
-  readonly id: string;
-  readonly kind: "steering" | "followUp";
-  readonly text: string;
-  readonly hasAttachments: boolean;
-}
-
-export interface PiRuntimePendingQueue {
-  readonly steering: readonly PendingQueueInstruction[];
-  readonly followUp: readonly PendingQueueInstruction[];
-}
-
-export interface QueueInstructionDeliveredEvent extends PiRpcEvent {
-  readonly type: "queue_instruction_delivered";
-  readonly instruction: PendingQueueInstruction;
-}
-
-export interface PiRuntimeState {
+export interface PiRuntimeState extends SessionQueueState {
   readonly connected: boolean;
   readonly busy: boolean;
   readonly model?: Record<string, unknown>;
@@ -32,10 +15,6 @@ export interface PiRuntimeState {
   readonly availableThinkingLevels: readonly string[];
   readonly commands: readonly Record<string, unknown>[];
   readonly stats?: Record<string, unknown>;
-  readonly queue?: PiRpcQueue;
-  readonly pendingQueue?: PiRuntimePendingQueue;
-  readonly queueable?: boolean;
-  readonly recoveredDrafts?: readonly { id: string; text: string; uncertain: boolean; hasAttachments?: boolean }[];
 }
 
 export function runtimeSessionIdentityChanged(
@@ -46,10 +25,6 @@ export function runtimeSessionIdentityChanged(
     (before.sessionFile && after.sessionFile && before.sessionFile !== after.sessionFile) ||
       (before.sessionId && after.sessionId && before.sessionId !== after.sessionId),
   );
-}
-
-export function emptyPendingQueue(): PiRuntimePendingQueue {
-  return { steering: [], followUp: [] };
 }
 
 export function emptyState(): PiRuntimeState {

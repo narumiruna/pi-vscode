@@ -1,8 +1,22 @@
 import { piMessageContentText } from "../../piMessages";
 import type { AgentRequestPolicy } from "../../prompts";
 
+export { SessionAdmission, verifySessionWorkspace } from "./admission";
+export { deleteConversationWithTrashFallback, isTrashUnavailableError, SessionTrashUnavailableError } from "./deletion";
+export { SessionDispatch } from "./dispatch";
+export {
+  type ExtensionDialogRequest,
+  ExtensionDialogRequests,
+  type ExtensionDialogResponse,
+  maxDialogTextCharacters,
+} from "./extensionDialogRequests";
+export { ConversationRequestGate, ExclusiveOperationGate } from "./gate";
 export { InteractiveSessionSlots } from "./interactiveSessionSlots";
+export { SessionNavigation } from "./navigation";
+export { createSessionQueue, emptyPendingQueue, type QueueInstructionOptions, type SessionQueueState } from "./queue";
 export { executeSessionRequest, type RequestChecks, type RequestFailure } from "./request";
+export { SessionActivity, type SessionActivityOutcome, type SessionActivityStatus } from "./sessionActivity";
+export { listRecentPiSessions, type PiSessionSummary, piSessionKey } from "./sessionHistory";
 export {
   assertAssignedSessionWorkspace,
   assertSessionWorkspace,
@@ -10,36 +24,8 @@ export {
   MissingSessionFileError,
 } from "./sessionIdentity";
 export { SessionInUseError, SessionWriters } from "./sessionWriters";
-
-export class ExclusiveOperationGate {
-  private pending = false;
-
-  public constructor(private readonly conflictMessage: string) {}
-
-  public get isPending(): boolean {
-    return this.pending;
-  }
-
-  public acquire(): () => void {
-    if (this.pending) {
-      throw new Error(this.conflictMessage);
-    }
-    this.pending = true;
-    let released = false;
-    return () => {
-      if (!released) {
-        released = true;
-        this.pending = false;
-      }
-    };
-  }
-}
-
-export class ConversationRequestGate extends ExclusiveOperationGate {
-  public constructor() {
-    super("Pi is already working. Cancel or wait for the active request before starting another one.");
-  }
-}
+export { createSessionShell } from "./shell";
+export { branchTarget, readSessionSwitchTarget, selectModel, switchSession } from "./transitions";
 
 export type ConversationRequestOrigin = "editor" | "prepared-editor" | "composer" | "retry";
 
@@ -71,6 +57,55 @@ export class ConversationResponseCapture {
   public get response(): string | undefined {
     return this.assistantText;
   }
+}
+
+export function waitForSessionSettlement(
+  onEvent: (listener: (event: { readonly type: string }) => void) => { dispose(): void },
+  timeoutMs = 30 * 60 * 1_000,
+): {
+  promise: Promise<string | undefined>;
+  dispose: () => void;
+} {
+  const response = new ConversationResponseCapture();
+  let finish: (() => void) | undefined;
+  let subscription: { dispose(): void } | undefined;
+  let timeout: NodeJS.Timeout | undefined;
+  const promise = new Promise<string | undefined>((resolve, reject) => {
+    finish = () => resolve(undefined);
+    timeout = setTimeout(() => {
+      subscription?.dispose();
+      reject(new Error("Timed out waiting for Pi to settle."));
+    }, timeoutMs);
+    subscription = onEvent((event) => {
+      response.accept(event);
+      if (event.type === "agent_settled") {
+        if (timeout) {
+          clearTimeout(timeout);
+        }
+        subscription?.dispose();
+        resolve(response.response);
+      } else if (event.type === "process_exit" || event.type === "runtime_shutdown") {
+        if (timeout) {
+          clearTimeout(timeout);
+        }
+        subscription?.dispose();
+        reject(new Error("Pi exited before completing the request."));
+      }
+    });
+  });
+  return {
+    promise,
+    dispose: () => {
+      if (timeout) {
+        clearTimeout(timeout);
+        timeout = undefined;
+      }
+      subscription?.dispose();
+      subscription = undefined;
+      finish?.();
+      finish = undefined;
+    },
+  };
 }
 
 export class ConversationRequestLifecycle {

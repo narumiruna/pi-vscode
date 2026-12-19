@@ -14,7 +14,7 @@ import {
   type PiSessionTree,
   verifyPackagedCommands,
 } from "../rpc";
-import { assertSessionWorkspace, canonicalAssignedSessionPath } from "../sessions";
+import { assertSessionWorkspace, branchTarget, canonicalAssignedSessionPath } from "../sessions";
 import { type ControlPlatform, externalOwnershipKey } from "./host";
 import type { PiRuntimeState } from "./state";
 
@@ -437,12 +437,7 @@ export class PiRuntimeControl<Resource = unknown> {
       }
       await assertCurrent();
     }
-    if (action === "clone" && tree.leafId === null)
-      throw new Error("Cannot clone an empty active branch: no entry is selected.");
-    const target = tree.entries.find((entry) => entry.id === targetId);
-    if (action !== "clone" && !target) throw new Error("Select an existing session entry.");
-    if (action === "fork" && target?.role !== "user")
-      throw new Error("Fork requires a user message. Abandoned branches are also available.");
+    const target = branchTarget(tree, action, targetId);
     if (action === "navigate") {
       const cancelled = await this.runControl(client, assertCurrent, tree.leafId, action, targetId);
       try {

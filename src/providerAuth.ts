@@ -9,7 +9,10 @@ import { readPiInvocationOptions } from "./vscodePi";
 const stores = new Set<string>();
 
 /** Native, user-initiated auth only. Settings and catalog browsing do not call this controller. */
-export function registerProviderAuthentication(context: vscode.ExtensionContext, runtime: VscodeRuntime): void {
+export function registerProviderAuthentication(
+  context: vscode.ExtensionContext,
+  runtime: Pick<VscodeRuntime, "currentCwd" | "withWorkspaceOperation">,
+): void {
   const controllers = new Set<AbortController>();
   context.subscriptions.push({
     dispose: () => {

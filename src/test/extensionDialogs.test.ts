@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import type * as vscode from "vscode";
-import {
-  ExtensionDialogRequests,
-  type ExtensionDialogResponse,
-  maxDialogTextCharacters,
-} from "../extensionDialogRequests";
 import type { PiRpcClient, PiRpcEvent } from "../pi/rpc";
+import { ExtensionDialogRequests, type ExtensionDialogResponse, maxDialogTextCharacters } from "../pi/sessions";
 import type { VscodeRuntime } from "../runtimeHost";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 

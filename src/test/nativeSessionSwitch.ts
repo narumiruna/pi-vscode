@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
 import { PiRpcClient } from "../pi/rpc/client";
+import { listRecentPiSessions } from "../pi/sessions/sessionHistory";
 import { createVscodeRuntime } from "../runtimeHost";
-import { listRecentPiSessions } from "../sessionHistory";
 
 /** Native host registration/trust and realistic saved JSONL through fixture RPC only. */
 export async function verifyNativeSessionSwitch(root: vscode.Uri): Promise<string> {
