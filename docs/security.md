@@ -1024,6 +1024,8 @@ Excluded files stay marked as not reviewed.
   For worktree scopes, also revalidate changed and untracked names and retained contents.
 - For branch review, revalidate the selected base OID, merge-base and HEAD independently of dirty index or worktree state.
 
+Git Review rechecks the snapshot during request preparation and before publishing findings.
+It rejects a replacement Primary client even if that client reports the same session ID.
 These checks are not atomic against external processes.
 Source snapshots require confirmation before transmission.
 Existing Pi history and later tool reads remain separate context.

@@ -8,6 +8,7 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 // Shared mock stays installed for this isolated Node test process so cached host modules use one API instance.
 const vscode = installVscodeMock();
+const { registerGitReview } = require("../vscode/commands") as typeof import("../vscode/commands");
 function ui(root: string) {
   const folder = { uri: MockUri.file(root), name: "Fixture" };
   vscode.workspace.workspaceFolders = [folder];
@@ -129,7 +130,6 @@ test("staged command confirmation, immutable finding navigation, stale rejection
     await writeFile(path.join(root, "a.ts"), "unstaged\nextra\n");
     const requests: any[] = [];
     const diffs: any[] = [];
-    const { registerGitReview } = require("../gitReviewController") as typeof import("../gitReviewController");
     registerGitReview(fixture.context, fixture.runtime, {
       sendRequest: async (_request, contexts, options) => {
         requests.push({ contexts, options });
@@ -176,11 +176,59 @@ test("staged command confirmation, immutable finding navigation, stale rejection
     vscode.workspace.workspaceFolders = [{ uri: new MockUri("virtual", "/repo"), name: "Virtual" }];
     await command();
     assert.match(fixture.errors.pop() ?? "", /virtual/);
+    assert.equal(requests.length, 1);
   } finally {
     fixture.dispose();
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test.each(["cancel", "workspace", "client", "late client", "late index"])(
+  "review rejects a changed target or cancelled capture: %s",
+  async (change) => {
+    const root = await mkdtemp(path.join(tmpdir(), "pi-review-race-"));
+    const fixture = ui(root);
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, env: gitEnvironment() });
+    let sent = 0;
+    const notifications = vi.spyOn(vscode.window, "showInformationMessage");
+    try {
+      git("init", "-q");
+      await writeFile(path.join(root, "a.ts"), "staged\n");
+      git("add", "a.ts");
+      fixture.runtime.clientGeneration = 1;
+      if (change === "cancel")
+        vscode.window.withProgress = (_options: unknown, run: (progress: unknown, token: unknown) => unknown) =>
+          run({}, { isCancellationRequested: true, onCancellationRequested: () => ({ dispose() {} }) });
+      vscode.window.showWarningMessage = async () => {
+        if (change === "workspace") fixture.runtime.currentCwd = tmpdir();
+        if (change === "client") fixture.runtime.clientGeneration++;
+        return "Send Staged Review";
+      };
+      registerGitReview(fixture.context, fixture.runtime, {
+        sendRequest: async (_request, _contexts, options) => {
+          options?.validate?.();
+          sent++;
+          if (change === "late client") fixture.runtime.clientGeneration++;
+          if (change === "late index") git("rm", "--cached", "a.ts");
+          const response = '{"findings":[],"incomplete":false}';
+          await options?.onResponse?.(response);
+          return response;
+        },
+        addEditProposal: () => assert.fail("No edit expected"),
+      });
+      await vscode.registrations.get("pi.reviewStagedChanges")();
+      assert.equal(sent, change.startsWith("late") ? 1 : 0);
+      assert.equal(notifications.mock.calls.length, 0);
+      assert.match(fixture.errors.pop() ?? "", /cancel|target|session|stale/i);
+      await vscode.registrations.get("pi.showStagedFindings")();
+      assert.match(fixture.errors.pop() ?? "", /Run Review Changes first/);
+    } finally {
+      notifications.mockRestore();
+      fixture.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 for (const workspaceKind of ["root", "subfolder"])
   test(`staged ${workspaceKind} review preserves runtime scope and highlights complete finding lines`, async () => {
@@ -198,7 +246,6 @@ for (const workspaceKind of ["root", "subfolder"])
     };
     vscode.window.showWarningMessage = async () => "Send Staged Review";
     vscode.window.showQuickPick = async (items: any[]) => items[0];
-    const { registerGitReview } = require("../gitReviewController") as typeof import("../gitReviewController");
     registerGitReview(fixture.context, fixture.runtime, {
       sendRequest: async (_request, _contexts, options) => {
         assert.equal(options?.resource, fixture.folder.uri);

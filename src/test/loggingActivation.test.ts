@@ -55,7 +55,6 @@ for (const [module, method] of [
   ["../debugContextController", "registerDebugContext"],
   ["../editorActions", "registerEditorActions"],
   ["../extensionUiDialogs", "registerExtensionUiDialogs"],
-  ["../gitReviewController", "registerGitReview"],
   ["../nativePiController", "registerNativePiManagement"],
   ["../piCompatibility", "registerPiCompatibility"],
   ["../providerAuth", "registerProviderAuthentication"],
@@ -85,6 +84,27 @@ beforeEach(() => {
   createdRuntime = 0;
   migrationChannelCounts = [];
   vscode.outputChannels.length = 0;
+});
+
+test("activation registers each Git Review command exactly once", async () => {
+  const ctx = context();
+  const register = vi.spyOn(vscode.commands, "registerCommand");
+  try {
+    await activate(ctx);
+    for (const id of [
+      "pi.askReviewFinding",
+      "pi.fixReviewFinding",
+      "pi.reviewChanges",
+      "pi.reviewStagedChanges",
+      "pi.showReviewFindings",
+      "pi.showStagedFindings",
+    ]) {
+      assert.equal(register.mock.calls.filter(([command]) => command === id).length, 1, id);
+    }
+  } finally {
+    register.mockRestore();
+    for (const subscription of ctx.subscriptions) subscription.dispose();
+  }
 });
 
 test("activation owns exactly one Pi log channel before migration and inline completion reuses it", async () => {

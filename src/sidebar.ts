@@ -535,7 +535,7 @@ export class PiChatViewProvider
       "editor",
       options.onResponse,
       undefined,
-      options.validate,
+      options,
       contexts.flatMap((context) => contextTranscriptAttachment(context.label) ?? []),
     );
   }
@@ -1503,7 +1503,7 @@ export class PiChatViewProvider
         submission.consumeAccepted();
         this.postMessage({ type: "clearInput", expectedText: rawText, expectedRevision: revision });
       },
-      validate,
+      { validate },
       submission.transcriptAttachments,
     );
   }
@@ -1613,7 +1613,7 @@ export class PiChatViewProvider
     origin: ConversationRequestOrigin = "editor",
     onResponse?: (response: string) => Promise<void> | void,
     onAccepted?: () => void,
-    validate?: () => void,
+    checks?: Pick<ConversationRequestOptions, "validate" | "preflight">,
     transcriptAttachments?: readonly TranscriptAttachment[],
     requestGateAlreadyHeld = false,
   ): Promise<string> {
@@ -1746,7 +1746,8 @@ export class PiChatViewProvider
         behavior.clearComposerOnAccepted ? onAccepted : undefined,
         async () => {
           this.requestLifecycle.throwIfCancelled();
-          validate?.();
+          checks?.validate?.();
+          if (checks?.preflight) await checks.preflight(dispatch.signal);
           if (!originMatches() || dispatch.signal.aborted) throw new Error("Pi session changed before submission.");
           if (shouldTrackConversationChanges(policy)) {
             preparedCheckpoint = await this.changeTracker.prepareRequest(
@@ -1762,7 +1763,7 @@ export class PiChatViewProvider
             const currentRoot = statSync(root, { bigint: true });
             if (currentRoot.dev !== rootIdentity.dev || currentRoot.ino !== rootIdentity.ino)
               throw new Error("Pi session or workspace changed before submission.");
-            validate?.();
+            checks?.validate?.();
             if (preparedCheckpoint) {
               preparedCheckpoint.commit(overlapped);
               this.trackCurrentRequestChanges = true;

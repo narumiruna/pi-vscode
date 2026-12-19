@@ -3,8 +3,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseGitReview } from "../gitReview";
 import { assertStagedCurrent, captureStaged, digest, gitEnvironment, safeRelativePath } from "../gitSnapshots";
+import { parseGitReview } from "../workflows/gitReview/findings";
 
 async function fixture(run: (root: string, git: (...args: string[]) => Buffer) => Promise<void>): Promise<void> {
   const root = await mkdtemp(path.join(tmpdir(), "pi-git-review-"));

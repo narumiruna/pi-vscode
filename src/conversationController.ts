@@ -7,6 +7,8 @@ export interface ConversationRequestOptions {
   readonly resource?: vscode.Uri;
   readonly policy?: AgentRequestPolicy;
   readonly onResponse?: (response: string) => Promise<void> | void;
+  /** Await under the request gate before the final synchronous validation. */
+  readonly preflight?: (signal: AbortSignal) => Promise<void>;
   readonly validate?: () => void;
 }
 

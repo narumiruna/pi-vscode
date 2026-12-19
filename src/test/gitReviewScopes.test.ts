@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseGitReview, reviewContext } from "../gitReview";
 import {
   assertGitReviewCurrent,
   captureGitReview,
@@ -12,6 +11,7 @@ import {
   gitEnvironment,
   listGitReviewBases,
 } from "../gitSnapshots";
+import { parseGitReview, reviewContext } from "../workflows/gitReview/findings";
 
 async function fixture(run: (root: string, git: (...args: string[]) => string) => Promise<void>) {
   // Spies must match the canonical paths used by Git and the workspace reader.

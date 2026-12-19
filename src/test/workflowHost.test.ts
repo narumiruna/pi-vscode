@@ -1081,6 +1081,52 @@ test("editor navigation survives first-open and loading webviews without delayin
   }
 });
 
+test("failed review history refresh neither publishes findings nor replays a completed prompt", async () => {
+  const vscode = installVscodeMock();
+  const subscription = () => ({ dispose() {} });
+  vscode.window.registerWebviewViewProvider = subscription;
+  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const prompt = vi.fn(async () => '{"findings":[],"incomplete":false}');
+  const getMessages = vi.fn(async () => []).mockRejectedValueOnce(new Error("history unavailable"));
+  const runtime = {
+    currentState: { connected: true, sessionId: "primary" },
+    currentCwd: process.cwd(),
+    onEvent: subscription,
+    onDidChangeState: subscription,
+    ensureStarted: async () => {},
+    prompt,
+    getMessages,
+  } as unknown as Parameters<typeof registerPiSidebar>[1];
+  const context = {
+    workspaceState: { get: () => undefined, update: async () => {} },
+    extensionUri: MockUri.file("/extension"),
+    subscriptions: [],
+  } as unknown as import("vscode").ExtensionContext;
+  const provider = registerPiSidebar(context, runtime);
+  const recovery = provider as unknown as {
+    historyRecoveryAvailable: boolean;
+    retryRequest?: unknown;
+    refreshHistory(): Promise<void>;
+  };
+  const onResponse = vi.fn();
+  try {
+    await assert.rejects(
+      provider.sendRequest("Review staged changes", [], { policy: "read-only", onResponse }),
+      /history unavailable/,
+    );
+    assert.equal(recovery.historyRecoveryAvailable, true);
+    assert.equal(recovery.retryRequest, undefined);
+    await recovery.refreshHistory();
+    assert.equal(getMessages.mock.calls.length, 2);
+    assert.equal(prompt.mock.calls.length, 1);
+    assert.equal(onResponse.mock.calls.length, 0);
+  } finally {
+    for (const disposable of context.subscriptions) disposable.dispose();
+    delete require.cache[require.resolve("../sidebar")];
+    vscode.restore();
+  }
+});
+
 test("Sessions-layer submission snapshots attachments and holds the request gate through the session switch", async () => {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
