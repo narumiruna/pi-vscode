@@ -15,6 +15,8 @@ const modules = [
   "pi/bridge",
   "workspace/operations",
   "workspace/checkpoints",
+  "vscode/chat",
+  "vscode/settings",
   "vscode/commands",
   "vscode/views",
 ];

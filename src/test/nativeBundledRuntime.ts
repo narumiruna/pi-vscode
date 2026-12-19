@@ -7,7 +7,7 @@ import { runIsolatedPiHelper } from "../isolatedPi";
 import type { PiRpcClient } from "../pi/rpc";
 import { verifyPackagedCommands } from "../pi/rpc";
 import { createVscodeRuntime, type VscodeRuntime } from "../runtimeHost";
-import { initializePiRuntime, readPiInvocationOptions } from "../vscodePi";
+import { initializePiRuntime, readPiInvocationOptions } from "../vscode/settings/launch";
 import { hasOperation } from "../workspace/operations";
 
 interface ChildEvidence {

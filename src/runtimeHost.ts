@@ -1,5 +1,4 @@
 import * as vscode from "vscode";
-import { piConfiguration } from "./configuration";
 import { EditorAnnotations } from "./editorAnnotations";
 import type { Logger } from "./logging";
 import {
@@ -9,8 +8,13 @@ import {
 } from "./pi/bridge";
 import { createPiRpcClient } from "./pi/rpc";
 import { createRuntime, type RuntimeHost, type PiRuntimeOptions as RuntimeOptions } from "./pi/runtime";
+import {
+  initializePiRuntime,
+  piConfiguration,
+  readPiInvocationOptions,
+  readPiInvocationSettings,
+} from "./vscode/settings";
 import { createVscodeBridge } from "./vscodeBridge";
-import { initializePiRuntime, readPiInvocationOptions, readPiInvocationSettings } from "./vscodePi";
 
 export type PiRuntimeOptions = RuntimeOptions<vscode.Uri>;
 export type VscodeRuntime = ReturnType<typeof createVscodeRuntime>;

@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
-import { NativePiForm } from "./nativePiForm";
-import type { VscodeRuntime } from "./runtimeHost";
-import { getSettingsHtml } from "./settingsHtml";
 import {
   maxSettingsMessage,
   type SettingsRestartResult,
   type SettingsRestartStatus,
   type SettingsSnapshot,
   serializedSize,
-} from "./settingsModel";
+} from "../../settingsModel";
+import { NativePiForm } from "./nativePiForm";
+import type { PanelRuntime } from "./runtime";
+import { getSettingsHtml } from "./settingsHtml";
 
 function openSettings(): Thenable<unknown> {
   return vscode.commands.executeCommand("workbench.action.openSettings", "@ext:narumi.narumi-pi");
@@ -17,7 +17,7 @@ function openSettings(): Thenable<unknown> {
 
 export function registerSettingsPanel(
   context: vscode.ExtensionContext,
-  runtime?: VscodeRuntime,
+  runtime?: PanelRuntime,
 ): SettingsPanelController {
   const controller = new SettingsPanelController(context.extensionUri, runtime);
   context.subscriptions.push(
@@ -41,7 +41,7 @@ export class SettingsPanelController implements vscode.Disposable {
 
   public constructor(
     private readonly extensionUri: vscode.Uri,
-    private readonly runtime?: VscodeRuntime,
+    private readonly runtime?: PanelRuntime,
   ) {}
 
   public show(): void {

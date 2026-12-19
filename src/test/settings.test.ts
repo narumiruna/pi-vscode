@@ -89,7 +89,8 @@ test("both settings destinations share the title overflow group with clear names
 
 test("Settings uses the native route while Pi Configuration stays bounded, singleton, and process-free", async () => {
   const vscode = installVscodeMock();
-  const { registerSettingsPanel } = require("../settingsPanel") as typeof import("../settingsPanel");
+  const { registerSettingsPanel } =
+    require("../vscode/settings/settingsPanel") as typeof import("../vscode/settings/settingsPanel");
   const commands: unknown[][] = [];
   vscode.commands.executeCommand = async (...args: unknown[]) => commands.push(args);
   vscode.workspace.getConfiguration = () => {

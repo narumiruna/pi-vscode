@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type * as vscode from "vscode";
 import type { IsolatedPiRequest } from "../isolatedPi";
-import { resolveNativeAgentDirectory } from "../nativePiFiles";
 import type { SessionTransferOperations } from "../pi/runtime";
 import type { VscodeRuntime } from "../runtimeHost";
 import { hashSessionEntries, validateSessionJsonl } from "../sessionTransfer";
+import { resolveNativeAgentDirectory } from "../vscode/settings/nativePiFiles";
 import { installVscodeMock } from "./vscodeMock";
 
 const mock = installVscodeMock();
@@ -23,7 +23,7 @@ const { registerProviderAuthentication } = require("../providerAuth") as typeof 
 const { registerSessionTransfer } =
   require("../sessionTransferController") as typeof import("../sessionTransferController");
 const helper = require("../isolatedPi") as typeof import("../isolatedPi");
-const { initializePiRuntime } = require("../vscodePi") as typeof import("../vscodePi");
+const { initializePiRuntime } = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
 const share = require("../sessionShare") as typeof import("../sessionShare");
 afterAll(() => mock.restore());
 afterEach(() => {

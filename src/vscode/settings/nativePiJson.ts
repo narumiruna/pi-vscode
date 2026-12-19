@@ -1,7 +1,6 @@
+import { nativeObject } from "../../nativePiModel";
+
 /** Strict native JSON with bounded nesting and duplicate-key rejection. No JSONC conversion. */
-export function nativeObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 interface Member {
   key: string;
   start: number;

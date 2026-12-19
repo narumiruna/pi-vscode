@@ -3,10 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runIsolatedPiHelper } from "../isolatedPi";
-import { checkNativeMcp } from "../nativeMcpDiagnostics";
 import { PiRpcClient } from "../pi/rpc/client";
 import { invokePi } from "../piClient";
 import type { PiInvocationOptions } from "../piLaunch";
+import { checkNativeMcp } from "../vscode/settings/nativeMcpDiagnostics";
 
 // These fixtures use Node.js only. They load no Pi package, provider, or native application.
 const fixture = `

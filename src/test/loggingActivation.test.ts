@@ -45,14 +45,14 @@ replace("../runtimeHost", "createVscodeRuntime", (_context: unknown, logger: unk
   };
 });
 for (const [module, method] of [
-  ["../chat", "registerPiChat"],
+  ["../vscode/chat/chat", "registerPiChat"],
   ["../debugContextController", "registerDebugContext"],
   ["../editorActions", "registerEditorActions"],
   ["../extensionUiDialogs", "registerExtensionUiDialogs"],
-  ["../nativePiController", "registerNativePiManagement"],
+  ["../vscode/settings/nativePiController", "registerNativePiManagement"],
   ["../piCompatibility", "registerPiCompatibility"],
   ["../providerAuth", "registerProviderAuthentication"],
-  ["../settingsPanel", "registerSettingsPanel"],
+  ["../vscode/settings/settingsPanel", "registerSettingsPanel"],
   ["../sidebar", "registerPiSidebar"],
   ["../testRepairController", "registerTestRepair"],
   ["../workspaceDiagnosticsController", "registerWorkspaceDiagnostics"],

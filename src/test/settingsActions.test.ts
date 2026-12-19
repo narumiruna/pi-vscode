@@ -35,8 +35,9 @@ function fixture(withRuntime = true) {
     commands.push(args);
     return execute(...args);
   };
-  delete require.cache[require.resolve("../settingsPanel")];
-  const { SettingsPanelController } = require("../settingsPanel") as typeof import("../settingsPanel");
+  delete require.cache[require.resolve("../vscode/settings/settingsPanel")];
+  const { SettingsPanelController } =
+    require("../vscode/settings/settingsPanel") as typeof import("../vscode/settings/settingsPanel");
   const controller = new SettingsPanelController(
     MockUri.file(process.cwd()) as unknown as import("vscode").Uri,
     withRuntime ? (runtime as unknown as import("../runtimeHost").VscodeRuntime) : undefined,

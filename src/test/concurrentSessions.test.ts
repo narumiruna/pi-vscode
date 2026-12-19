@@ -15,7 +15,7 @@ const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar
 const { registerExtensionUiDialogs } = require("../extensionUiDialogs") as typeof import("../extensionUiDialogs");
 const { SessionWriters } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { nullLogger } = require("../logging") as typeof import("../logging");
-const { readPiInvocationSettings } = require("../vscodePi") as typeof import("../vscodePi");
+const { readPiInvocationSettings } = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
 
 afterAll(() => mock.restore());
 

@@ -1,10 +1,7 @@
 import * as vscode from "vscode";
+import type { PiInvocationOptions } from "../../piLaunch";
 import { type PiConfiguration, piConfiguration } from "./configuration";
-import { resolvePiRuntime } from "./pi/runtime";
-import { invokePi } from "./piClient";
-import type { PiInvocationOptions } from "./piLaunch";
 
-const activeControllers = new Set<AbortController>();
 let extensionRoot: string | undefined;
 
 /** Activation supplies the workspace Extension Host installation, without starting or validating Pi. */
@@ -30,33 +27,9 @@ export function readPiInvocationSettings(resource?: vscode.Uri): PiInvocationOpt
 
 export function readPiInvocationOptions(resource?: vscode.Uri): PiInvocationOptions {
   const settings = readPiInvocationSettings(resource);
+  // The Runtime entry also loads interactive RPC and bridge code. Passive settings reads need none of it.
+  const { resolvePiRuntime } = require("../../pi/runtime") as typeof import("../../pi/runtime");
   return { ...settings, ...resolvePiRuntime(settings.executablePath, extensionRoot) };
-}
-
-export async function invokePiWithCancellation(
-  prompt: string,
-  cancellationToken: vscode.CancellationToken,
-  resource?: vscode.Uri,
-): Promise<string> {
-  const controller = new AbortController();
-  activeControllers.add(controller);
-  if (cancellationToken.isCancellationRequested) {
-    controller.abort();
-  }
-  const cancellation = cancellationToken.onCancellationRequested(() => controller.abort());
-  try {
-    return await invokePi(prompt, readPiInvocationOptions(resource), controller.signal);
-  } finally {
-    cancellation.dispose();
-    activeControllers.delete(controller);
-  }
-}
-
-export function abortAllPiInvocations(): void {
-  for (const controller of activeControllers) {
-    controller.abort();
-  }
-  activeControllers.clear();
 }
 
 function optionalSetting(configuration: PiConfiguration, key: string): string | undefined {

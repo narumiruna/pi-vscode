@@ -2,9 +2,8 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { type IsolatedPiAuthInteraction, IsolatedPiHelperError, runIsolatedPiHelper } from "./isolatedPi";
-import { resolveNativeAgentDirectory } from "./nativePiFiles";
 import type { VscodeRuntime } from "./runtimeHost";
-import { readPiInvocationOptions } from "./vscodePi";
+import { readPiInvocationOptions, resolveNativeAgentDirectory } from "./vscode/settings";
 
 const stores = new Set<string>();
 

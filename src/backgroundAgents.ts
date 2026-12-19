@@ -16,7 +16,6 @@ import {
   type TaskOrigin,
   validTaskOrigin,
 } from "./backgroundResults";
-import { piConfiguration } from "./configuration";
 import { gitEnvironment, gitIdentity, gitRevision } from "./gitSnapshots";
 import {
   vscodeAnnotationTokenEnvironmentKey,
@@ -26,7 +25,7 @@ import {
 } from "./pi/bridge";
 import { createPiRpcClient, type PiRpcClient, type PiRpcEvent, type PiRpcImage } from "./pi/rpc";
 import { buildAgentPrompt, type ChatReferenceContext } from "./prompts";
-import { readPiInvocationOptions } from "./vscodePi";
+import { piConfiguration, readPiInvocationOptions } from "./vscode/settings";
 import { cancellable, isDirtyFile, requireTrustedFile, WorkflowDocuments } from "./workflowUi";
 import { acquireOperation } from "./workspace/operations";
 

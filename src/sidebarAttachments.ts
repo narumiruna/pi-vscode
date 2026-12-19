@@ -8,7 +8,6 @@ import {
   isSupportedImageMimeType,
   withoutAttachmentIds,
 } from "./attachmentUtils";
-import { piConfiguration } from "./configuration";
 import {
   type ContextMetadata,
   consumedUnpinnedIds,
@@ -28,6 +27,7 @@ import {
   type TranscriptAttachment,
   type TranscriptImageAttachment,
 } from "./sidebarState";
+import { piConfiguration } from "./vscode/settings";
 import { diagnosticDiskText } from "./workflows/diagnostics";
 import { WorkflowDocuments } from "./workflowUi";
 import { readWorkspaceFile } from "./workspaceFiles";

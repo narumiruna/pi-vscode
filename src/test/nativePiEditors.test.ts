@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs
 import os from "node:os";
 import path from "node:path";
 import type * as vscode from "vscode";
-import { captureNativeEditorGuard } from "../nativePiEditors";
+import { captureNativeEditorGuard } from "../vscode/settings/nativePiEditors";
 import { MockUri } from "./vscodeMock";
 
 function editor(file: string, dirty = false): vscode.TextDocument {

@@ -1,8 +1,7 @@
-import { runBoundedProcess } from "./boundedProcess";
-import { nativeObject } from "./nativePiJson";
-import { validMcpName } from "./nativePiModel";
-import type { PiInvocationOptions } from "./piLaunch";
-import { buildPiProcessEnvironment, planPiSpawn } from "./piSpawn";
+import { runBoundedProcess } from "../../boundedProcess";
+import { nativeObject, validMcpName } from "../../nativePiModel";
+import type { PiInvocationOptions } from "../../piLaunch";
+import { buildPiProcessEnvironment, planPiSpawn } from "../../piSpawn";
 
 export interface McpDiagnostic {
   readonly checkedAt: string;

@@ -20,7 +20,8 @@ test("Pi settings read only the pi namespace and preserve resource scope and exp
   };
 
   try {
-    const { piConfiguration } = require("../configuration") as typeof import("../configuration");
+    const { piConfiguration } =
+      require("../vscode/settings/configuration") as typeof import("../vscode/settings/configuration");
     assert.equal(piConfiguration().get("approveProjectResources", false), false);
     assert.equal(piConfiguration("inlineCompletions", resource).get("enabled", false), false);
 

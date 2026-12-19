@@ -9,7 +9,7 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 const mock = installVscodeMock();
 const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
 const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
-const vscodePi = require("../vscodePi") as typeof import("../vscodePi");
+const vscodePi = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
 afterAll(() => mock.restore());
 
 async function fixture(action: (runtime: any, internal: any, root: string, starts: () => number) => Promise<void>) {

@@ -8,7 +8,7 @@ import { chromium } from "playwright-core";
 import { browserPlatformArgs } from "./test-browser-platform.mjs";
 
 const require = createRequire(import.meta.url);
-const { getSettingsHtml } = require("../out/settingsHtml.js");
+const { getSettingsHtml } = require("../out/vscode/settings/settingsHtml.js");
 const { nativeSettingControls, mcpExposures } = require("../out/nativePiModel.js");
 // Supply local VS Code-like tokens without relaxing the page's inline-style CSP.
 const fixtureThemes = [

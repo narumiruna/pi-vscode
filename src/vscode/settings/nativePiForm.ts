@@ -1,23 +1,23 @@
 import { createHash } from "node:crypto";
 import * as vscode from "vscode";
-import { type NativeFilePair, NativePiAccess } from "./nativePiAccess";
-import type { NativeScope } from "./nativePiFiles";
 import {
   maxNativeProjectionBytes,
   type NativeFormSnapshot,
   projectNativeMcp,
   projectNativeSettings,
-} from "./nativePiFormModel";
-import { nativeObject } from "./nativePiJson";
+} from "../../nativePiFormModel";
 import {
   mcpExposures,
+  nativeObject,
   nativeSettingControls,
   validateMcpEntry,
   validateNativeSetting,
   validMcpName,
-} from "./nativePiModel";
-import type { VscodeRuntime } from "./runtimeHost";
-import { serializedSize } from "./settingsModel";
+} from "../../nativePiModel";
+import { serializedSize } from "../../settingsModel";
+import { type NativeFilePair, NativePiAccess } from "./nativePiAccess";
+import type { NativeScope } from "./nativePiFiles";
+import type { NativeWorkspace } from "./runtime";
 
 interface FormState {
   settings: NativeFilePair;
@@ -37,7 +37,7 @@ export class NativePiForm {
   private generation = 0;
 
   public constructor(
-    private readonly runtime: VscodeRuntime,
+    private readonly runtime: NativeWorkspace,
     private readonly active: () => boolean,
   ) {
     this.access = new NativePiAccess(runtime, () => !active());

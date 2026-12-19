@@ -12,7 +12,7 @@ import { hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const vscodePi = require("../vscodePi") as typeof import("../vscodePi");
+const vscodePi = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
 const piSpawn = require("../piSpawn") as typeof import("../piSpawn");
 afterAll(() => mock.restore());
 const root = path.resolve(__dirname, "../..");

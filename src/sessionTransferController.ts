@@ -16,7 +16,7 @@ import {
   validateSessionJsonl,
   writeTransferFile,
 } from "./sessionTransfer";
-import { readPiInvocationOptions } from "./vscodePi";
+import { readPiInvocationOptions } from "./vscode/settings";
 
 function sameSnapshot(a: PiSessionTransferSnapshot, b: PiSessionTransferSnapshot): boolean {
   return (

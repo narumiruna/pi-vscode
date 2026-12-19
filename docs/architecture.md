@@ -61,7 +61,7 @@ flowchart TB
 
 | Entry point | Execution path |
 | --- | --- |
-| [Native `@pi` chat](../src/chat.ts) and [inline completions](../src/inlineCompletion.ts) | The [one-shot client](../src/piClient.ts) runs Pi with `--print --no-session --no-tools`. |
+| [Native `@pi` chat](../src/vscode/chat/chat.ts) and [inline completions](../src/inlineCompletion.ts) | The [one-shot client](../src/piClient.ts) runs Pi with `--print --no-session --no-tools`. |
 | [Background tasks](../src/backgroundAgents.ts) | Each task runs in the workspace or a Git worktree with its own RPC client and no editor bridge credentials. |
 | [Provider authentication](../src/providerAuth.ts) and [session transfer](../src/sessionTransferController.ts) | The [host launcher](../src/isolatedPi.ts) starts an [isolated helper](../resources/pi-isolated-helper.ts) in a temporary directory with a restricted environment for Pi SDK operations. |
 
@@ -160,7 +160,7 @@ It rechecks every changed target, including files without selected hunks, and su
 - **Request checkpoints:** The extension keeps [checkpoint history](../src/workspace/checkpoints/checkpointHistory.ts) in memory.
   Restore covers only verified file changes, not shell effects, Git history, or the conversation.
 - **Configuration:** VS Code owns `pi.*` settings.
-  [Pi Configuration](../src/settingsPanel.ts) edits [native Pi files](../src/nativePiFiles.ts) in the global or project scope.
+  [Pi Configuration](../src/vscode/settings/settingsPanel.ts) edits [native Pi files](../src/vscode/settings/nativePiFiles.ts) in the global or project scope.
   Saving does not restart a running session.
 
 ### Concurrent sessions

@@ -1,13 +1,13 @@
 import * as vscode from "vscode";
-import { PiInvocationError } from "./piClient";
+import { PiInvocationError } from "../../piClient";
 import {
   buildChatPrompt,
   type ChatHistoryEntry,
   type ChatReferenceContext,
   limitChatHistory,
   limitReferenceContent,
-} from "./prompts";
-import { invokePiWithCancellation } from "./vscodePi";
+} from "../../prompts";
+import { invokePiWithCancellation } from "./oneShot";
 
 const participantId = "pi.chat";
 const maxReferenceCharacters = 200_000;

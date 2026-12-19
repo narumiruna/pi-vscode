@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import os from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
-import { NativePiForm } from "../nativePiForm";
 import type { NativeFormSnapshot } from "../nativePiFormModel";
 import { nativeSettingControls } from "../nativePiModel";
 import { createVscodeRuntime } from "../runtimeHost";
+import { NativePiForm } from "../vscode/settings/nativePiForm";
 
 export async function verifyNativeSettings(): Promise<void> {
   await vscode.extensions.getExtension("narumi.narumi-pi")?.activate();

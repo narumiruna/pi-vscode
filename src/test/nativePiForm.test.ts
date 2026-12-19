@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { NativeScope } from "../nativePiFiles";
 import {
   maxNativeProjectionBytes,
   type NativeFormEntry,
@@ -13,6 +12,7 @@ import {
 } from "../nativePiFormModel";
 import { mcpExposures, nativeSettingControls, nativeSettingValue } from "../nativePiModel";
 import { maxSettingsMessage } from "../settingsModel";
+import type { NativeScope } from "../vscode/settings/nativePiFiles";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const unavailable =
@@ -315,7 +315,8 @@ async function createHost() {
   };
   const spawnSpy = vi.spyOn(childProcess, "spawn").mockImplementation(preventProcess);
   const execSpy = vi.spyOn(childProcess, "execFile").mockImplementation(preventProcess);
-  const { registerSettingsPanel } = require("../settingsPanel") as typeof import("../settingsPanel");
+  const { registerSettingsPanel } =
+    require("../vscode/settings/settingsPanel") as typeof import("../vscode/settings/settingsPanel");
   let held: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   let operationCount = 0;
   let guardCount = 0;

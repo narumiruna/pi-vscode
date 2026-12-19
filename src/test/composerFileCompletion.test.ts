@@ -121,7 +121,8 @@ async function fixture(alias = false) {
     "../sidebarAttachments",
     "../sidebarHelpers",
     "../workflowUi",
-    "../configuration",
+    "../vscode/settings",
+    "../vscode/settings/configuration",
   ])
     delete require.cache[require.resolve(module)];
   const { SidebarAttachmentManager } = require("../sidebarAttachments") as typeof import("../sidebarAttachments");

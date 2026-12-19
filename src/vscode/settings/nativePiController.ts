@@ -1,25 +1,24 @@
 import path from "node:path";
 import * as vscode from "vscode";
-import { piConfiguration } from "./configuration";
-import { checkNativeMcp, type McpDiagnostic } from "./nativeMcpDiagnostics";
-import { type NativeFilePair, NativePiAccess } from "./nativePiAccess";
-import { type NativeFileSnapshot, type NativeScope, readNativeFile } from "./nativePiFiles";
-import { nativeObject } from "./nativePiJson";
 import {
   effectiveMcpMetadata,
   mcpExposures,
   mcpMetadata,
   type NativeSettingControl,
   nativeMcpCommandOwner,
+  nativeObject,
   nativeSettingControls,
   nativeSettingValue,
   validateMcpEntry,
   validateNativeSetting,
   validMcpName,
-} from "./nativePiModel";
-import { NativeRuntimeControlAppliedError } from "./pi/runtime";
-import type { VscodeRuntime } from "./runtimeHost";
-import { readPiInvocationOptions } from "./vscodePi";
+} from "../../nativePiModel";
+import { piConfiguration } from "./configuration";
+import { readPiInvocationOptions } from "./launch";
+import { checkNativeMcp, type McpDiagnostic } from "./nativeMcpDiagnostics";
+import { type NativeFilePair, NativePiAccess } from "./nativePiAccess";
+import { type NativeFileSnapshot, type NativeScope, readNativeFile } from "./nativePiFiles";
+import type { ManagementRuntime } from "./runtime";
 
 interface Choice extends vscode.QuickPickItem {
   readonly action: string;
@@ -51,7 +50,7 @@ function scopeLabel(scope: NativeScope): string {
 }
 
 /** Native host dialogs only. No browser receives native file text, env, headers, OAuth or commands. */
-export function registerNativePiManagement(context: vscode.ExtensionContext, runtime: VscodeRuntime): void {
+export function registerNativePiManagement(context: vscode.ExtensionContext, runtime: ManagementRuntime): void {
   let disposed = false;
   let lastDiagnostic: McpDiagnostic | undefined;
   let lastDiagnosticOrigin: string | undefined;
@@ -63,6 +62,7 @@ export function registerNativePiManagement(context: vscode.ExtensionContext, run
         try {
           await action(scope);
         } catch (error) {
+          const { NativeRuntimeControlAppliedError } = require("../../pi/runtime") as typeof import("../../pi/runtime");
           if (error instanceof NativeRuntimeControlAppliedError) {
             void vscode.window.showErrorMessage(
               "Pi acknowledged the runtime change, but current-state verification failed. Global persistence is unverified. Check the active runtime and file before retrying.",

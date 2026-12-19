@@ -2,6 +2,7 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { piConfiguration } from "./configuration";
+import { readPiInvocationSettings } from "./launch";
 import { captureNativeEditorGuard } from "./nativePiEditors";
 import {
   type NativeFileKind,
@@ -11,8 +12,7 @@ import {
   resolveNativeAgentDirectory,
   saveNativeFile,
 } from "./nativePiFiles";
-import type { VscodeRuntime } from "./runtimeHost";
-import { readPiInvocationSettings } from "./vscodePi";
+import type { NativeLocation } from "./runtime";
 
 export interface NativeFilePair {
   readonly root: string;
@@ -28,7 +28,7 @@ export interface NativeFilePair {
 /** Shared host-only access for native dialogs and the bounded settings form. */
 export class NativePiAccess {
   public constructor(
-    private readonly runtime: VscodeRuntime,
+    private readonly runtime: NativeLocation,
     private readonly isDisposed: () => boolean,
   ) {}
 
