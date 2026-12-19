@@ -3,7 +3,6 @@ import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { piConfiguration } from "./configuration";
-import { acquireOperation } from "./operationLocks";
 import { controlCommand, controlResultPrefix, type PiSessionTree, verifyPackagedCommands } from "./piControl";
 import { buildRpcArguments, type PiRpcClient, type PiRpcClientOptions, type PiRpcEvent } from "./piRpcClient";
 import type { PiRuntimeState } from "./piRuntime";
@@ -11,6 +10,7 @@ import { buildPiProcessEnvironment, planPiSpawn } from "./piSpawn";
 import { assertSessionWorkspace, canonicalAssignedSessionPath } from "./sessionIdentity";
 import { vscodeAnnotationTokenEnvironmentKey } from "./vscodeBridgeProtocol";
 import { readPiInvocationSettings } from "./vscodePi";
+import { acquireOperation } from "./workspace/operations";
 
 export interface RuntimeControlHost {
   readonly context: vscode.ExtensionContext;

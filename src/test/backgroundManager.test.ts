@@ -4,7 +4,6 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gitEnvironment, gitIdentity, gitRevision } from "../gitSnapshots";
-import { acquireOperation, hasOperation } from "../operationLocks";
 import { buildPiProcessEnvironment, buildRpcArguments, PiRpcClient } from "../piRpcClient";
 import {
   vscodeAnnotationTokenEnvironmentKey,
@@ -12,6 +11,7 @@ import {
   vscodeBridgePortEnvironmentKey,
   vscodeBridgeTokenEnvironmentKey,
 } from "../vscodeBridgeProtocol";
+import { acquireOperation, hasOperation } from "../workspace/operations";
 import { seedTaskRepository, simulateSharedGitDirectory } from "./backgroundGitFixture";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 

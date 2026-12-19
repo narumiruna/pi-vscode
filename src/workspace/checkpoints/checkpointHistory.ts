@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { digest } from "./gitSnapshots";
+import { digest } from "../../gitSnapshots";
 
 export interface CheckpointFile {
   readonly path: string;
@@ -97,18 +97,22 @@ export class CheckpointHistory {
   }
 }
 
-/** Compute exactly what a supported Pi tool announced, independently of event arrival order. */
-export function expectedToolText(before: string, tool: string, args: Record<string, unknown>): string | undefined {
-  if (tool === "write") return typeof args.content === "string" ? args.content : undefined;
-  if (tool !== "edit") return undefined;
-  const edits = Array.isArray(args.edits) ? args.edits : [args];
+export type FileObservation =
+  | { readonly kind: "write"; readonly path: string; readonly content: string }
+  | {
+      readonly kind: "edit";
+      readonly path: string;
+      readonly edits: readonly { readonly oldText: string; readonly newText: string }[];
+    }
+  | { readonly kind: "unsupported"; readonly path: string };
+
+/** Apply only unambiguous replacements to the expected text, never to the workspace. */
+export function expectedToolText(before: string, observation: FileObservation): string | undefined {
+  if (observation.kind === "write") return observation.content;
+  if (observation.kind !== "edit") return undefined;
   let text = before;
-  for (const item of edits) {
-    if (!item || typeof item !== "object") return undefined;
-    const edit = item as Record<string, unknown>;
-    const oldText = edit.oldText ?? edit.old_text;
-    const newText = edit.newText ?? edit.new_text;
-    if (typeof oldText !== "string" || !oldText || typeof newText !== "string") return undefined;
+  for (const { oldText, newText } of observation.edits) {
+    if (!oldText) return undefined;
     const offset = text.indexOf(oldText);
     if (offset < 0 || text.indexOf(oldText, offset + oldText.length) >= 0) return undefined;
     text = text.slice(0, offset) + newText + text.slice(offset + oldText.length);

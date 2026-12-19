@@ -5,7 +5,6 @@ import { assertSafeFile, readRegularText } from "./backgroundResults";
 import { type ProcessResult, runBoundedProcess } from "./boundedProcess";
 import type { PiConversationController } from "./conversationController";
 import { digest } from "./gitSnapshots";
-import { acquireOperation } from "./operationLocks";
 import type { PiRuntimeManager } from "./piRuntime";
 import { extractReplacement } from "./prompts";
 import {
@@ -26,6 +25,7 @@ import {
   WorkflowDocuments,
   workflowCommand,
 } from "./workflowUi";
+import { acquireOperation } from "./workspace/operations";
 
 export function registerTestRepair(
   context: vscode.ExtensionContext,

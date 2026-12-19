@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CheckpointHistory, expectedToolText } from "../checkpointHistory";
+import { CheckpointHistory, expectedToolText } from "../workspace/checkpoints/checkpointHistory";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 test("checkpoint retention bounds, newer dependencies, dirty/stale files and reload expiry", () => {
@@ -32,7 +32,10 @@ test("checkpoint retention bounds, newer dependencies, dirty/stale files and rel
   history.clear();
   assert.equal(history.retainedBytes, 0);
   assert.throws(() => history.require(first.id), /expired/);
-  assert.equal(expectedToolText("repeat repeat", "edit", { oldText: "repeat", newText: "x" }), undefined);
+  assert.equal(
+    expectedToolText("repeat repeat", { kind: "edit", path: "a", edits: [{ oldText: "repeat", newText: "x" }] }),
+    undefined,
+  );
   for (let index = 0; index < 20; index++) add("before", "after").restoreFailed = true;
   const evicted = add("incoming", "large retained payload");
   assert.equal(history.values.length, 20);
@@ -92,6 +95,22 @@ test("semantic lookup preserves attributable request-start checkpoints; dirty, e
     assert.equal(changes[0]?.canRevert, true);
     tracker.revert(changes[0]!.id);
     assert.equal(readFileSync(file, "utf8"), "before");
+    await tracker.startRequest(root, "session");
+    tracker.captureToolEvent({
+      type: "tool_execution_start",
+      toolName: "edit",
+      args: {
+        file_path: "file",
+        edits: [
+          { old_text: "before", new_text: "middle" },
+          { oldText: "middle", newText: "after" },
+        ],
+      },
+    });
+    writeFileSync(file, "after");
+    const edit = (await tracker.finishRequest())?.[0];
+    assert.ok(edit?.canRevert, "normalized edits must retain order and supported aliases");
+    tracker.revert(edit.id);
     vscode.workspace.textDocuments = [{ uri: MockUri.file(file), isDirty: true }];
     await tracker.startRequest(root, "session");
     writeFileSync(file, "dirty");

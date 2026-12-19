@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { TextDocument } from "vscode";
-import { hasOperation } from "../operationLocks";
 import { type EditProposalInput, EditProposalWorkflow } from "../workflows/editProposals";
+import { hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();

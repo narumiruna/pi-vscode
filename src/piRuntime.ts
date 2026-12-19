@@ -13,7 +13,6 @@ import {
 import { EditorAnnotations } from "./editorAnnotations";
 import { type ExtensionDialogRequest, ExtensionDialogRequests } from "./extensionDialogRequests";
 import { type Logger, nullLogger, type OperationId, safeErrorCategory, safeErrorCode } from "./logging";
-import { markWorkspaceCleanupUnverified } from "./operationLocks";
 import { ConversationResponseCapture, ExclusiveOperationGate } from "./pi/sessions";
 import {
   PiRpcClient,
@@ -34,6 +33,7 @@ import {
   vscodeBridgeTokenEnvironmentKey,
 } from "./vscodeBridgeProtocol";
 import { initializePiRuntime, readPiInvocationOptions, readPiInvocationSettings } from "./vscodePi";
+import { markWorkspaceCleanupUnverified } from "./workspace/operations";
 
 const sessionPathKey = "pi.rpc.sessionPath.v1";
 let nextRuntimeGeneration = 0;

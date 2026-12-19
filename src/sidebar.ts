@@ -5,8 +5,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
 import { BackgroundAgentManager } from "./backgroundAgents";
-import { type TrackedFileChange, WorkspaceChangeTracker } from "./changeTracker";
-import type { RequestCheckpoint } from "./checkpointHistory";
+import { WorkspaceChangeTracker } from "./changeTracker";
 import type {
   ConversationRequestOptions,
   PiEditorConversationController,
@@ -23,7 +22,6 @@ import { formatBashExecutionText, parseBashResultView, parseComposerInput } from
 import { ImageAssetCache, ImageAssetDeliveryTracker } from "./imageAssets";
 import { type LogEvent, type Logger, type LogMetadata, nullLogger, safeErrorCategory, safeErrorCode } from "./logging";
 import { escapeHtml, MarkdownRenderer } from "./markdown";
-import { acquireAgentOperation } from "./operationLocks";
 import {
   ConversationRequestGate,
   ConversationRequestLifecycle,
@@ -84,6 +82,8 @@ import { assistantTextTail, type TranscriptTailPatch } from "./sidebarTranscript
 import { discoverSlashCommands, parseSidebarSlashCommand } from "./slashCommands";
 import { type EditProposalInput, EditProposalWorkflow } from "./workflows/editProposals";
 import { WorkflowDocuments } from "./workflowUi";
+import type { CheckpointStatus, TrackedFileChange } from "./workspace/checkpoints";
+import { acquireAgentOperation } from "./workspace/operations";
 
 const viewId = "pi.chatView";
 const storageKey = "pi.sidebar.messages.v1";
@@ -1897,7 +1897,7 @@ export class PiChatViewProvider
     }
   }
 
-  private async finishCheckpoint(status: RequestCheckpoint["status"]): Promise<void> {
+  private async finishCheckpoint(status: CheckpointStatus): Promise<void> {
     if (status === "process-exit" && this.checkpointSettlement) {
       await this.changeTracker.finishRequest(status).catch(() => {});
     }

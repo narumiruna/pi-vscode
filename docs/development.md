@@ -346,7 +346,9 @@ Run this benchmark separately from compilation and other system-intensive checks
 To check the packaged worker:
 
 1. Run `npm run package`.
-2. Inspect `extension/out/checkpointWorker.js` in `pi.vsix`.
+   The offline smoke test verifies capture, settlement and shutdown with the worker extracted from `pi.vsix`.
+2. Inspect `extension/out/workspace/checkpoints/checkpointWorker.js` in `pi.vsix`.
+   The archive must not contain root-level checkpoint modules under `extension/out/`.
 3. Run the [native UI suite](#native-vs-code-checks) with the `packaged` selector in a disposable profile.
 
 ### Settlement, file completion, and streamed rendering validation

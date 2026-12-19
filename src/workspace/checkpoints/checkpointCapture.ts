@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { safeRelativePath } from "./workspaceFiles";
+import { safeRelativePath } from "../../workspaceFiles";
 
 export const maxCheckpointFile = 2 * 1024 * 1024;
 export const maxCheckpointBytes = 20 * 1024 * 1024;

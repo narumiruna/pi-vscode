@@ -1,12 +1,10 @@
 // Usage after npm run compile: node scripts/benchmark-checkpoint-capture.cjs <baseline commit>.
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const stageBaseline = require("./benchmark-checkpoint-baseline.cjs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
-const Module = require("node:module");
 const { setTimeout: wait } = require("node:timers/promises");
-const { transformSync } = require("esbuild");
 const repository = path.resolve(__dirname, "..");
 const commit = process.argv[2];
 assert.match(commit ?? "", /^[a-f0-9]{7,40}$/);
@@ -15,14 +13,7 @@ const fromRepo = (name) => require(path.join(repository, "out", name));
 const mock = fromRepo("test/vscodeMock.js").installVscodeMock();
 const { WorkspaceChangeTracker } = fromRepo("changeTracker.js");
 const { PiRpcClient } = fromRepo("piRpcClient.js");
-const { checkpointCaptureWorker } = fromRepo("checkpointCaptureHost.js");
-const baselineModule = new Module(path.join(repository, "out", "changeTracker-baseline.js"), module);
-baselineModule.filename = baselineModule.id;
-const baselineSource = execFileSync("git", ["show", `${commit}:src/changeTracker.ts`], { cwd: repository, encoding: "utf8" });
-baselineModule._compile(transformSync(baselineSource, {
-  loader: "ts", format: "cjs", target: "es2022",
-}).code, baselineModule.filename);
-const { WorkspaceChangeTracker: Baseline } = baselineModule.exports;
+const { closeCheckpointWorker } = fromRepo("workspace/checkpoints");
 
 async function measure(client, capture) {
   let largestDelay = 0;
@@ -73,14 +64,18 @@ const fields = ({ files, exclusions, expectedBytes }) => ({ files: [...files], e
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "pi-worker-feasibility-")));
   const fixture = path.join(base, "fixture");
   let client;
-  const original = new Baseline();
+  let original;
   const tracker = new WorkspaceChangeTracker();
   const candidate = async (root) => {
     const checkpoint = await tracker.prepareRequest(root, "fixture", new AbortController().signal);
     checkpoint.commit(false);
-    return tracker.current;
+    const captured = tracker.current;
+    tracker.resetSession();
+    return captured;
   };
   try {
+    const { WorkspaceChangeTracker: Baseline } = stageBaseline(path.join(base, "baseline"), commit);
+    original = new Baseline();
     await fs.mkdir(fixture);
     await fs.writeFile(path.join(fixture, "response.txt"), "Offline response.");
     const results = [];
@@ -114,7 +109,7 @@ const fields = ({ files, exclusions, expectedBytes }) => ({ files: [...files], e
           try {
             return await measure(client, () => candidate(root));
           } finally {
-            if (mode === "cold") await checkpointCaptureWorker.close();
+            if (mode === "cold") await closeCheckpointWorker();
           }
         };
         const rows = { baseline: [], worker: [] };
@@ -141,7 +136,7 @@ const fields = ({ files, exclusions, expectedBytes }) => ({ files: [...files], e
           dispatchPass: dispatchRegression <= maxDispatchRegression,
           timerP95Reduction: 1 - worker.timerMs.p95 / old.timerMs.p95,
         };
-        await checkpointCaptureWorker.close();
+        await closeCheckpointWorker();
       }
       const lines = (await fs.readFile(path.join(fixture, "prompts.jsonl"), "utf8")).trim().split("\n");
       assert.equal(lines.length, (samplesPerCell + 2) * 4 * (results.length + 1));
@@ -154,10 +149,10 @@ const fields = ({ files, exclusions, expectedBytes }) => ({ files: [...files], e
     console.log(JSON.stringify({ node: process.version, samplesPerCell, results, pass }, null, 2));
     if (!pass) process.exitCode = 1;
   } finally {
-    await checkpointCaptureWorker.close();
+    await closeCheckpointWorker();
     await client?.stop();
     tracker.dispose();
-    original.dispose();
+    original?.dispose();
     mock.restore();
     await fs.rm(base, { recursive: true, force: true });
   }

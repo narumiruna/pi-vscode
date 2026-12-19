@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { WorkspaceChangeTracker } from "../changeTracker";
-import type { CheckpointHistory } from "../checkpointHistory";
-import { acquireAgentOperation, acquireOperation, hasOperation } from "../operationLocks";
+import type { CheckpointHistory } from "../workspace/checkpoints/checkpointHistory";
+import { acquireAgentOperation, acquireOperation, hasOperation } from "../workspace/operations";
 import { installVscodeMock } from "./vscodeMock";
 
 function fixture() {

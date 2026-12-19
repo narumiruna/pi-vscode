@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { acquireOperation } from "../../operationLocks";
+import { acquireOperation } from "../../workspace/operations";
 import { checkedHunkIds } from "./hunks";
 
 export { computeEditHunks, selectedReplacement } from "./hunks";

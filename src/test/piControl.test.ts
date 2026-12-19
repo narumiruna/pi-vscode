@@ -4,11 +4,11 @@ import { realpath } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import type * as vscode from "vscode";
-import { hasOperation } from "../operationLocks";
 import { controlResultPrefix, packagedCommands, parseSessionTree, verifyPackagedCommands } from "../piControl";
 import type { PiRpcClient, PiRpcEvent } from "../piRpcClient";
 import type { PiRuntimeState } from "../piRuntime";
 import type { PiRuntimeControl, RuntimeControlHost } from "../piRuntimeControl";
+import { hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();

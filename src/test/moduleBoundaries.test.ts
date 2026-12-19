@@ -7,7 +7,14 @@ type Node = import("typescript/ast", { with: { "resolution-mode": "import" }}).N
 type ResolvedModule = import("typescript/sync", { with: { "resolution-mode": "import" }}).ResolvedModule;
 
 const workflows = ["workflows/gitReview", "workflows/editProposals"];
-const modules = [...workflows, "pi/sessions", "vscode/commands", "vscode/views"];
+const modules = [
+  ...workflows,
+  "pi/sessions",
+  "workspace/operations",
+  "workspace/checkpoints",
+  "vscode/commands",
+  "vscode/views",
+];
 const owner = (file: string) => modules.find((name) => file.startsWith(`${name}/`));
 const hostOnly = new Set([
   "vscode",

@@ -18,7 +18,6 @@ import {
 } from "./backgroundResults";
 import { piConfiguration } from "./configuration";
 import { gitEnvironment, gitIdentity, gitRevision } from "./gitSnapshots";
-import { acquireOperation } from "./operationLocks";
 import { PiRpcClient, type PiRpcEvent, type PiRpcImage } from "./piRpcClient";
 import { buildAgentPrompt, type ChatReferenceContext } from "./prompts";
 import {
@@ -29,6 +28,7 @@ import {
 } from "./vscodeBridgeProtocol";
 import { readPiInvocationOptions } from "./vscodePi";
 import { cancellable, isDirtyFile, requireTrustedFile, WorkflowDocuments } from "./workflowUi";
+import { acquireOperation } from "./workspace/operations";
 
 const storageKey = "pi.backgroundTasks.v1";
 const maxTasks = 20;

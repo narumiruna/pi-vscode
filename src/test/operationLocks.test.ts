@@ -8,7 +8,7 @@ import {
   hasOperation,
   markWorkspaceCleanupUnverified,
   observeOperations,
-} from "../operationLocks";
+} from "../workspace/operations";
 
 function workspace(): string {
   return path.join(tmpdir(), `pi-operation-locks-${randomUUID()}`);

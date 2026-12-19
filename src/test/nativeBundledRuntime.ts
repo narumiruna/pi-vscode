@@ -4,11 +4,11 @@ import { chmod, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { runIsolatedPiHelper } from "../isolatedPi";
-import { hasOperation } from "../operationLocks";
 import { verifyPackagedCommands } from "../piControl";
 import type { PiRpcClient } from "../piRpcClient";
 import { PiRuntimeManager } from "../piRuntime";
 import { initializePiRuntime, readPiInvocationOptions } from "../vscodePi";
+import { hasOperation } from "../workspace/operations";
 
 interface ChildEvidence {
   pid: number;

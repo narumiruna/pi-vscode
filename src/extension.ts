@@ -1,7 +1,6 @@
 import * as vscode from "vscode";
 import { WorkspaceChangeTracker } from "./changeTracker";
 import { registerPiChat } from "./chat";
-import { checkpointCaptureWorker } from "./checkpointCaptureHost";
 import { ConcurrentSessions } from "./concurrentSessions";
 import { registerDebugContext } from "./debugContextController";
 import { registerEditorActions } from "./editorActions";
@@ -21,6 +20,7 @@ import { SidebarSessions } from "./sidebarSessions";
 import { registerTestRepair } from "./testRepairController";
 import { registerGitReview } from "./vscode/commands";
 import { abortAllPiInvocations, initializePiRuntime } from "./vscodePi";
+import { closeCheckpointWorker } from "./workspace/checkpoints";
 import { registerWorkspaceDiagnostics } from "./workspaceDiagnosticsController";
 import { registerWorktreeCommand } from "./worktreeController";
 
@@ -154,7 +154,7 @@ async function activateWithLogger(
 
 export async function deactivate(): Promise<void> {
   abortAllPiInvocations();
-  await Promise.allSettled([shutdownSessions?.(), checkpointCaptureWorker.close()]);
+  await Promise.allSettled([shutdownSessions?.(), closeCheckpointWorker()]);
   shutdownSessions = undefined;
 }
 

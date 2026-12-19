@@ -91,7 +91,7 @@ sequenceDiagram
     Host-->>View: Refreshed transcript
 ```
 
-- **Before submission:** [WorkspaceChangeTracker](../src/changeTracker.ts) uses a [worker thread](../src/checkpointWorker.ts) to capture the original contents of eligible files.
+- **Before submission:** [WorkspaceChangeTracker](../src/changeTracker.ts) uses a [worker thread](../src/workspace/checkpoints/checkpointWorker.ts) to capture the original contents of eligible files.
   If capture fails, the host discards partial results and does not send the prompt.
   The host rechecks trust, workspace identity, client, session, and cancellation.
   It sends the [prompt and text context](../src/prompts.ts) and any images through stdin, not process arguments.
@@ -146,7 +146,7 @@ Clearing the proposal invalidates its plan, including while the [host adapter](.
 The adapter checks trust and the captured document version before it submits an edit.
 A changed or closed document requires a new proposal.
 
-**Apply** uses the [shared workspace lock](../src/operationLocks.ts).
+**Apply** uses the [shared workspace lock](../src/workspace/operations/index.ts).
 For multi-file edits, the adapter locks the captured canonical root instead of taking a second lock on the current directory.
 It rechecks every changed target, including files without selected hunks, and submits only the previewed changes in one `WorkspaceEdit`.
 
@@ -157,7 +157,7 @@ It rechecks every changed target, including files without selected hunks, and su
   Other interactive sessions keep these copies in memory.
 - **Composer drafts:** The [draft store](../src/sessionDraftStore.ts) saves text in `workspaceState` only after the user opts in for that workspace.
   It excludes attachments and is separate from Pi history.
-- **Request checkpoints:** The extension keeps [checkpoint history](../src/checkpointHistory.ts) in memory.
+- **Request checkpoints:** The extension keeps [checkpoint history](../src/workspace/checkpoints/checkpointHistory.ts) in memory.
   Restore covers only verified file changes, not shell effects, Git history, or the conversation.
 - **Configuration:** VS Code owns `pi.*` settings.
   [Pi Configuration](../src/settingsPanel.ts) edits [native Pi files](../src/nativePiFiles.ts) in the global or project scope.
@@ -195,7 +195,7 @@ Two checks protect different resources within one window:
 - [SessionWriters](../src/sessionWriters.ts) allows only one interactive RPC writer per canonical session file path.
   Terminal handoff records ownership and stops the Primary RPC writer before starting Pi in the terminal.
   Closing the terminal does not return ownership automatically.
-- [Workspace operation locks](../src/operationLocks.ts) allow ordinary requests to overlap but require exclusive access for actions such as **Apply** and checkpoint restore.
+- [Workspace operation locks](../src/workspace/operations/index.ts) allow ordinary requests to overlap but require exclusive access for actions such as **Apply** and checkpoint restore.
   Overlap prevents the host from reliably attributing changes to one request.
   If process cleanup cannot be verified, the host blocks exclusive operations on that workspace until reload.
 

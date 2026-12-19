@@ -3,8 +3,12 @@ import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
-import { type CaptureRecord, maxCheckpointFile, scanCheckpoint } from "../checkpointCapture";
-import { CheckpointCaptureWorker, captureCheckpoint, checkpointCaptureWorker } from "../checkpointCaptureHost";
+import { type CaptureRecord, maxCheckpointFile, scanCheckpoint } from "../workspace/checkpoints/checkpointCapture";
+import {
+  CheckpointCaptureWorker,
+  captureCheckpoint,
+  checkpointCaptureWorker,
+} from "../workspace/checkpoints/checkpointCaptureHost";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 async function workspace(test: (root: string) => Promise<void>): Promise<void> {

@@ -12,10 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { WorkspaceChangeTracker } from "../changeTracker";
-import { maxCheckpointFile, type SettlementEntry } from "../checkpointCapture";
-import { checkpointCaptureWorker } from "../checkpointCaptureHost";
-import type { CheckpointHistory } from "../checkpointHistory";
-import { acquireAgentOperation, acquireOperation } from "../operationLocks";
+import { maxCheckpointFile, type SettlementEntry } from "../workspace/checkpoints/checkpointCapture";
+import { checkpointCaptureWorker } from "../workspace/checkpoints/checkpointCaptureHost";
+import type { CheckpointHistory } from "../workspace/checkpoints/checkpointHistory";
+import { acquireAgentOperation, acquireOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 interface MockEditor {
@@ -240,6 +240,17 @@ test("same-root overlap and process exit supersede in-flight worker matches", as
       releaseFirst();
     }
     acquireOperation(root, "Apply")();
+  });
+});
+
+test("extension deactivation closes the worker used by the active tracker", async () => {
+  await fixture(async (root, tracker) => {
+    const { deactivate } = require("../extension") as typeof import("../extension");
+    await tracker.startRequest(root);
+    const { worker } = checkpointCaptureWorker as unknown as { worker?: import("node:worker_threads").Worker };
+    assert.ok(worker && worker.threadId > 0);
+    await deactivate();
+    assert.equal(worker.threadId, -1);
   });
 });
 

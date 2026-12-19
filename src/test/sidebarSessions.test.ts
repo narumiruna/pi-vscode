@@ -399,7 +399,7 @@ test.each(["stop", "client replacement", "worker failure", "disposal"])(
   "%s before dispatch releases capture and the foreground lease without writing a prompt",
   async (mode) => {
     await fixture(async (f) => {
-      const { hasOperation } = require("../operationLocks") as typeof import("../operationLocks");
+      const { hasOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
       const stopOld = vi.spyOn(f.runtime, "abort");
       const entered = deferred<AbortSignal>();
       const failed = deferred<void>();
@@ -494,7 +494,7 @@ test("a workspace exchanged at the same path cannot dispatch a prepared capture"
 
 test("a sibling admitted during capture invalidates the new checkpoint before dispatch", async () => {
   await fixture(async (f) => {
-    const { acquireAgentOperation } = require("../operationLocks") as typeof import("../operationLocks");
+    const { acquireAgentOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
     const entered = deferred<void>();
     const resume = deferred<void>();
     const commit = vi.fn();
@@ -524,7 +524,7 @@ test("a sibling admitted during capture invalidates the new checkpoint before di
 
 test("request ownership and Ready wait for one asynchronous checkpoint settlement", async () => {
   await fixture(async (f) => {
-    const { hasOperation } = require("../operationLocks") as typeof import("../operationLocks");
+    const { hasOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
     const held = deferred<Awaited<ReturnType<InstanceType<typeof WorkspaceChangeTracker>["finishRequest"]>>>();
     const tracker = f.primary.changeTracker as InstanceType<typeof WorkspaceChangeTracker>;
     const settle = vi.spyOn(tracker, "finishRequest").mockReturnValue(held.promise);
@@ -556,7 +556,7 @@ test("request ownership and Ready wait for one asynchronous checkpoint settlemen
 test("saved-session refresh runs once after a reply and does not delay Ready or hold its lease", async () => {
   await fixture(async (f) => {
     const sessionHistory = require("../sessionHistory") as typeof import("../sessionHistory");
-    const { hasOperation } = require("../operationLocks") as typeof import("../operationLocks");
+    const { hasOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
     const scan = deferred<Awaited<ReturnType<typeof sessionHistory.listRecentPiSessions>>>();
     const list = vi.spyOn(sessionHistory, "listRecentPiSessions").mockReturnValue(scan.promise);
     try {
@@ -1322,7 +1322,7 @@ test("failed post-entry setup keeps slot, writer, and root quarantine for late c
       assert.equal((services.dialogs as any).runtimeSubscriptions.size, initialDialogs);
       assert.equal(f.displayed(), f.a);
       await assert.rejects(f.writers.reserve({}, partial.runtime.currentState.sessionFile), /not stopped safely/);
-      const { acquireOperation } = require("../operationLocks") as typeof import("../operationLocks");
+      const { acquireOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
       assert.throws(() => acquireOperation(f.root, "test exclusive operation"), /cleanup is unverified/);
       assert.ok(!f.rows().some((row: any) => row.id === partial.id));
     } finally {

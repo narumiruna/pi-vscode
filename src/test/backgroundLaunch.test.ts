@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { hasOperation } from "../operationLocks";
 import { PiRpcClient } from "../piRpcClient";
+import { hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 function deferred() {
