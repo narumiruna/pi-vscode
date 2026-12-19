@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type * as vscode from "vscode";
-import type { PiRpcClient, PiRpcClientOptions, PiRpcEvent } from "../piRpcClient";
+import type { PiRpcClient, PiRpcClientOptions, PiRpcEvent } from "../pi/rpc";
 import type { PiRuntimeManager, PiRuntimeState } from "../piRuntime";
 import { installVscodeMock } from "./vscodeMock";
 
@@ -121,7 +121,7 @@ for (const mode of ["trash", "permanent", "stop-failure"] as const) {
 
 for (const phase of ["refresh", "start-exit"]) {
   test(`foreground ${phase} failure reports cleanup and releases its subscription`, async () => {
-    const { PiRpcClient } = require("../piRpcClient") as typeof import("../piRpcClient");
+    const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
     const startupExit: PiRpcEvent = { type: "process_exit", code: 1, signal: null, expected: true };
     const reset: PiRpcEvent = { type: "extension_ui_reset" };
     const expectedEvents =

@@ -10,6 +10,8 @@ const workflows = ["workflows/gitReview", "workflows/editProposals"];
 const modules = [
   ...workflows,
   "pi/sessions",
+  "pi/rpc",
+  "pi/bridge",
   "workspace/operations",
   "workspace/checkpoints",
   "vscode/commands",

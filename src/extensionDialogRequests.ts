@@ -1,4 +1,4 @@
-import type { PiRpcEvent } from "./piRpcClient";
+import type { PiRpcEvent } from "./pi/rpc";
 
 export const maxDialogTextCharacters = 100_000;
 const maxPendingDialogs = 16;

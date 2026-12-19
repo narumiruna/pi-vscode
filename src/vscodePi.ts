@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { type PiConfiguration, piConfiguration } from "./configuration";
-import { invokePi, type PiInvocationOptions } from "./piClient";
+import { invokePi } from "./piClient";
+import type { PiInvocationOptions } from "./piLaunch";
 import { resolvePiRuntime } from "./piRuntimeSelection";
 
 const activeControllers = new Set<AbortController>();

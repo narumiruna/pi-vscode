@@ -1,16 +1,9 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import type { PiLaunchDescription } from "./piLaunch";
 
 export const bundledPiVersion = "1.10.0";
 const packageName = "@earendil-works/pi-coding-agent";
-
-/** Runtime fields only. Feature arguments, credentials and isolation belong to the caller. */
-export interface PiLaunchDescription {
-  readonly executablePath: string;
-  readonly executableArgs?: readonly string[];
-  readonly env?: NodeJS.ProcessEnv;
-  readonly unsetEnv?: readonly string[];
-}
 
 interface HostRuntime {
   readonly execPath: string;

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
-import { PiRpcClient } from "../piRpcClient";
+import { PiRpcClient } from "../pi/rpc/client";
 import { PiRuntimeManager } from "../piRuntime";
 
 /** Isolated Extension Host checks. No model, real Pi profile, or arbitrary command. */

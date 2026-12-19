@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { crc32 } from "node:zlib";
-import { PiRpcClient, type PiRpcEvent } from "../piRpcClient";
+import type { PiRpcEvent } from "../pi/rpc";
+import { PiRpcClient } from "../pi/rpc/client";
 import { resolvePiRuntime } from "../piRuntimeSelection";
 
 function historyImage(): string {

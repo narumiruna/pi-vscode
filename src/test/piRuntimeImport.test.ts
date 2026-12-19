@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type * as vscode from "vscode";
-import type { PiRpcClient, PiRpcEvent } from "../piRpcClient";
+import type { PiRpcClient, PiRpcEvent } from "../pi/rpc";
 import type { PiRuntimeManager, PiRuntimeState } from "../piRuntime";
 import { installVscodeMock } from "./vscodeMock";
 

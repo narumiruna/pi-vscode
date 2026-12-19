@@ -51,7 +51,7 @@ flowchart TB
   The [browser renderer](../src/webview/richContent.mts) sanitizes the result before displaying it.
   The [webview security policy](security.md#webview-safety) blocks network connections.
 - **Host to Pi:** [PiRuntimeManager](../src/piRuntime.ts) owns the active client, session state, and request lifecycle.
-  [PiRpcClient](../src/piRpcClient.ts) starts Pi in RPC mode, writes newline-delimited JSON commands to stdin, and reads replies and events from stdout.
+  [PiRpcClient](../src/pi/rpc/client.ts) starts Pi in RPC mode, writes newline-delimited JSON commands to stdin, and reads replies and events from stdout.
   The [packaged control command](../resources/pi-control.ts) reloads resources or navigates the session tree without a model request.
 - **Pi to host:** [Pi bridge tools](../resources/pi-bridge.ts) request editor context, file opening, and notifications from the runtime's [bridge server](../src/vscodeBridge.ts).
   Each server listens on `127.0.0.1` and requires its own token for requests and event subscriptions.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { StrictJsonLineDecoder } from "../piRpcClient";
-import { maxBridgeLineBytes, VscodeBridgeLineDecoder } from "../vscodeBridgeProtocol";
+import { maxBridgeLineBytes, VscodeBridgeLineDecoder } from "../pi/bridge";
+import { StrictJsonLineDecoder } from "../pi/rpc";
 
 for (const { name, Decoder, limit } of [
   { name: "RPC", Decoder: StrictJsonLineDecoder, limit: 64 * 1024 * 1024 },

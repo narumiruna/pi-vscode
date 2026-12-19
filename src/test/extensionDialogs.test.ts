@@ -5,7 +5,7 @@ import {
   type ExtensionDialogResponse,
   maxDialogTextCharacters,
 } from "../extensionDialogRequests";
-import type { PiRpcClient, PiRpcEvent } from "../piRpcClient";
+import type { PiRpcClient, PiRpcEvent } from "../pi/rpc";
 import type { PiRuntimeManager } from "../piRuntime";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 

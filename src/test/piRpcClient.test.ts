@@ -5,13 +5,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import {
-  buildPiProcessEnvironment,
-  buildRpcArguments,
-  PiRpcClient,
-  type PiRpcEvent,
-  StrictJsonLineDecoder,
-} from "../piRpcClient";
+import { buildRpcArguments, type PiRpcEvent, StrictJsonLineDecoder } from "../pi/rpc";
+import { PiRpcClient } from "../pi/rpc/client";
+import { buildPiProcessEnvironment } from "../piSpawn";
 import { alive, fixturePid, launchFixture, waitUntil } from "./piLaunchFixtures";
 
 test("StrictJsonLineDecoder uses LF framing and preserves Unicode separators", () => {

@@ -342,7 +342,7 @@ export async function assertHistoryBrowser(browser) {
 }
 
 export async function assertPublicHistoryApi(cli) {
-  const { PiRpcClient } = require("../out/piRpcClient.js");
+  const { createPiRpcClient } = require("../out/pi/rpc/index.js");
   const metadata = JSON.parse(await readFile(path.resolve(cli, "../../package.json"), "utf8"));
   const root = await mkdtemp(path.join(tmpdir(), "pi-history-public-contract-"));
   const env = {
@@ -380,7 +380,7 @@ export async function assertPublicHistoryApi(cli) {
   const run = async (messages, action) => {
     const sessionPath = path.join(root, "history.jsonl");
     await writeFile(sessionPath, session(messages));
-    const client = new PiRpcClient({
+    const client = createPiRpcClient({
       executablePath: process.execPath,
       executableArgs: args,
       cwd: root,

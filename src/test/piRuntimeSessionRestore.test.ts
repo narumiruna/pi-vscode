@@ -3,13 +3,13 @@ import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type * as vscode from "vscode";
-import type { PiRpcEvent } from "../piRpcClient";
-import { RpcFrameTooLargeError } from "../rpcFrame";
+import type { PiRpcEvent } from "../pi/rpc";
+import { RpcFrameTooLargeError } from "../pi/rpc";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-const { PiRpcClient } = require("../piRpcClient") as typeof import("../piRpcClient");
+const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
 const { initializePiRuntime } = require("../vscodePi") as typeof import("../vscodePi");
 afterAll(() => mock.restore());
 

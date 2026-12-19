@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PiRpcClient, type PiRpcEvent, parseRpcQueue, StrictJsonLineDecoder } from "../piRpcClient";
+import { type PiRpcEvent, parseRpcQueue, StrictJsonLineDecoder } from "../pi/rpc";
+import { PiRpcClient } from "../pi/rpc/client";
 
 test("RPC queue fixtures preserve duplicates, ack before delivery, clear-before-abort and unsupported/ambiguous responses", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "pi-queue-"));

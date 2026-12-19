@@ -3,7 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type BashResultView, maxShellOutputCharacters } from "../directShell";
-import { PiRpcClient, type PiRpcEvent } from "../piRpcClient";
+import type { PiRpcEvent } from "../pi/rpc";
+import { PiRpcClient } from "../pi/rpc/client";
 
 async function fixture(action: (client: PiRpcClient, events: PiRpcEvent[]) => Promise<void>): Promise<void> {
   const root = await mkdtemp(path.join(tmpdir(), "pi-direct-shell-rpc-"));

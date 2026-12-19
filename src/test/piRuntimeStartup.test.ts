@@ -7,7 +7,7 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-const { PiRpcClient } = require("../piRpcClient") as typeof import("../piRpcClient");
+const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
 const vscodePi = require("../vscodePi") as typeof import("../vscodePi");
 afterAll(() => mock.restore());
 

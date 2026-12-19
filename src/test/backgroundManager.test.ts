@@ -4,13 +4,15 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gitEnvironment, gitIdentity, gitRevision } from "../gitSnapshots";
-import { buildPiProcessEnvironment, buildRpcArguments, PiRpcClient } from "../piRpcClient";
 import {
   vscodeAnnotationTokenEnvironmentKey,
   vscodeBridgeExtensionEnvironmentKey,
   vscodeBridgePortEnvironmentKey,
   vscodeBridgeTokenEnvironmentKey,
-} from "../vscodeBridgeProtocol";
+} from "../pi/bridge";
+import { buildRpcArguments } from "../pi/rpc";
+import { PiRpcClient } from "../pi/rpc/client";
+import { buildPiProcessEnvironment } from "../piSpawn";
 import { acquireOperation, hasOperation } from "../workspace/operations";
 import { seedTaskRepository, simulateSharedGitDirectory } from "./backgroundGitFixture";
 import { installVscodeMock, MockUri } from "./vscodeMock";

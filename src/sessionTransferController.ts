@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
 import { runIsolatedPiHelper } from "./isolatedPi";
-import type { PiRpcClient } from "./piRpcClient";
+import type { PiRpcClient } from "./pi/rpc";
 import type { PiRuntimeManager } from "./piRuntime";
 import type { PiSessionTransferSnapshot } from "./piRuntimeControl";
 import { redactSessionPayload, uploadSessionGist } from "./sessionShare";

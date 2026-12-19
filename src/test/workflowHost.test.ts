@@ -5,13 +5,13 @@ import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { imageAssetId } from "../imageAssets";
-import { buildAgentPrompt } from "../prompts";
-import { assertSessionWorkspace } from "../sessionIdentity";
 import {
   vscodeBridgeExtensionEnvironmentKey,
   vscodeBridgePortEnvironmentKey,
   vscodeBridgeTokenEnvironmentKey,
-} from "../vscodeBridgeProtocol";
+} from "../pi/bridge";
+import { buildAgentPrompt } from "../prompts";
+import { assertSessionWorkspace } from "../sessionIdentity";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -839,7 +839,7 @@ test("extension UI is foreground-generation scoped, fire-and-forget and restored
   vscode.workspace.isTrusted = true;
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
   const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const { PiRpcClient } = require("../piRpcClient") as typeof import("../piRpcClient");
+  const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
   const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
   const context: any = {
     workspaceState: { get: () => undefined, update: async () => {} },

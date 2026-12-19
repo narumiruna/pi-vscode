@@ -3,7 +3,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
-import { PiRpcClient } from "../piRpcClient";
+import { PiRpcClient } from "../pi/rpc/client";
 import { PiRuntimeManager } from "../piRuntime";
 import { listRecentPiSessions } from "../sessionHistory";
 

@@ -418,7 +418,7 @@ try {
   ]);
   const commands = await child.request("get_commands");
   assert.equal(commands.success, true);
-  await require(path.join(extension, "out/piControl.js")).verifyPackagedCommands(commands.data.commands, resources);
+  await require(path.join(extension, "out/pi/rpc/index.js")).verifyPackagedCommands(commands.data.commands, resources);
   for (const [name, file] of [
     ["vscode-pi-bridge-ready", "pi-bridge.ts"],
     ["vscode-pi-read-only-ready", "pi-read-only-gate.ts"],

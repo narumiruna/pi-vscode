@@ -10,7 +10,7 @@ if (!cli) throw new Error("Usage: node scripts/test-shell-contract.mjs <Pi 1.3.0
 const metadata = JSON.parse(await readFile(path.resolve(cli, "../../package.json"), "utf8"));
 assert.equal(metadata.version, "1.3.0");
 const require = createRequire(import.meta.url);
-const { PiRpcClient } = require("../out/piRpcClient.js");
+const { createPiRpcClient } = require("../out/pi/rpc/index.js");
 const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-shell-public-contract-")));
 const env = {
   PATH: process.env.PATH,
@@ -32,7 +32,7 @@ const confirmations = (events) => events.filter((event) =>
   event.type === "extension_ui_request" && event.method === "confirm");
 async function run(source, action, extensions = [extension]) {
   await writeFile(extension, source);
-  const client = new PiRpcClient({
+  const client = createPiRpcClient({
     executablePath: process.execPath,
     executableArgs: args,
     cwd: root,

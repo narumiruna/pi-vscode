@@ -1,5 +1,4 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { StringDecoder } from "node:string_decoder";
 import {
   type BashResultView,
   cleanShellText,
@@ -8,7 +7,7 @@ import {
   shellAbortDeadlineMs,
   shellExecutionDeadlineMs,
   validateShellCommand,
-} from "./directShell";
+} from "../../directShell";
 import {
   type ErrorCategory,
   type Logger,
@@ -16,46 +15,25 @@ import {
   nullLogger,
   type OperationId,
   safeRpcCommand,
-} from "./logging";
-import type { PiInvocationOptions } from "./piClient";
-import { type PiSessionTree, parseSessionTree, validId } from "./piControl";
-import { PiProcessOwner } from "./piProcess";
-import { buildPiProcessEnvironment, planPiSpawn } from "./piSpawn";
-import { maxRpcJsonLineBytes, RpcFrameTooLargeError } from "./rpcFrame";
-
-export { buildPiProcessEnvironment } from "./piSpawn";
-
-import type * as vscode from "vscode";
+} from "../../logging";
+import type { PiInvocationOptions } from "../../piLaunch";
+import { PiProcessOwner } from "../../piProcess";
+import { buildPiProcessEnvironment, planPiSpawn } from "../../piSpawn";
+import { type PiSessionTree, parseSessionTree, validId } from "./control";
+import { RpcFrameTooLargeError, StrictJsonLineDecoder } from "./framing";
+import {
+  isRecord,
+  type PiRpcEvent,
+  type PiRpcImage,
+  type PiRpcQueue,
+  type PiRpcResponse,
+  parseRpcQueue,
+} from "./protocol";
 
 const maxDiagnosticBytes = 1024 * 1024;
 const defaultRequestTimeoutMs = 30_000;
 const maxQueuedImages = 5;
 const maxQueuedImageCharacters = Math.ceil((5 * 1024 * 1024) / 3) * 4 + 4;
-
-export type PiRpcEvent = Record<string, unknown> & { readonly type: string };
-
-export interface PiRpcQueue {
-  readonly steering: readonly string[];
-  readonly followUp: readonly string[];
-}
-export function parseRpcQueue(value: unknown): PiRpcQueue {
-  if (!isRecord(value) || !Array.isArray(value.steering) || !Array.isArray(value.followUp))
-    throw new Error("Invalid Pi queue state.");
-  const messages = [...value.steering, ...value.followUp];
-  if (
-    messages.length > 10 ||
-    messages.some((message) => typeof message !== "string") ||
-    messages.reduce((sum, message) => sum + message.length, 0) > 50_000
-  )
-    throw new Error("Pi queue exceeds 10 messages / 50,000 characters.");
-  return { steering: [...value.steering], followUp: [...value.followUp] };
-}
-
-export interface PiRpcImage {
-  readonly type: "image";
-  readonly data: string;
-  readonly mimeType: string;
-}
 
 export interface PiRpcClientOptions extends PiInvocationOptions {
   readonly appendSystemPrompt?: string;
@@ -66,7 +44,7 @@ export interface PiRpcClientOptions extends PiInvocationOptions {
 }
 
 export interface PiRpcDiagnostics {
-  readonly logger: Logger;
+  readonly logger: Pick<Logger, "record" | "operation">;
   readonly generation: number;
   readonly operationId?: OperationId;
 }
@@ -76,73 +54,6 @@ interface PendingRequest {
   readonly timer: NodeJS.Timeout;
   readonly resolve: (response: PiRpcResponse) => void;
   readonly reject: (error: Error, category?: ErrorCategory) => void;
-}
-
-interface PiRpcResponse {
-  readonly id?: string;
-  readonly type: "response";
-  readonly command: string;
-  readonly success: boolean;
-  readonly data?: unknown;
-  readonly error?: string;
-}
-
-export class StrictJsonLineDecoder {
-  private readonly decoder = new StringDecoder("utf8");
-  private buffer = "";
-  private bufferedBytes = 0;
-  private newlineIndex = -1;
-  private failed = false;
-
-  public constructor(private readonly onLine: (line: string) => void) {}
-
-  public push(chunk: Buffer): void {
-    if (this.failed) return;
-    const decoded = this.decoder.write(chunk);
-    // The retained prefix has already been scanned. Do not flatten and rescan it for every chunk.
-    if (this.newlineIndex < 0) {
-      const newline = decoded.indexOf("\n");
-      if (newline >= 0) this.newlineIndex = this.buffer.length + newline;
-    }
-    this.buffer += decoded;
-    this.bufferedBytes += Buffer.byteLength(decoded, "utf8");
-    this.drain();
-    this.assertLineSize(this.bufferedBytes);
-  }
-
-  public end(): void {
-    if (this.failed) return;
-    this.buffer += this.decoder.end();
-    this.bufferedBytes = Buffer.byteLength(this.buffer, "utf8");
-    if (this.buffer.length > 0) {
-      this.assertLineSize(this.bufferedBytes);
-      this.onLine(stripCarriageReturn(this.buffer));
-      this.buffer = "";
-      this.bufferedBytes = 0;
-      this.newlineIndex = -1;
-    }
-  }
-
-  private assertLineSize(bytes: number): void {
-    if (bytes <= maxRpcJsonLineBytes) return;
-    this.failed = true;
-    this.buffer = "";
-    this.bufferedBytes = 0;
-    this.newlineIndex = -1;
-    throw new RpcFrameTooLargeError();
-  }
-
-  private drain(): void {
-    while (this.newlineIndex >= 0) {
-      const line = this.buffer.slice(0, this.newlineIndex);
-      const lineBytes = Buffer.byteLength(line, "utf8");
-      this.assertLineSize(lineBytes);
-      this.buffer = this.buffer.slice(this.newlineIndex + 1);
-      this.bufferedBytes -= lineBytes + 1;
-      this.newlineIndex = this.buffer.indexOf("\n");
-      this.onLine(stripCarriageReturn(line));
-    }
-  }
 }
 
 export class PiRpcClient {
@@ -283,7 +194,7 @@ export class PiRpcClient {
     });
   }
 
-  public onEvent(listener: (event: PiRpcEvent) => void): vscode.Disposable {
+  public onEvent(listener: (event: PiRpcEvent) => void): { dispose(): void } {
     this.listeners.add(listener);
     return {
       dispose: () => {
@@ -677,17 +588,9 @@ function appendBounded(current: string, next: string, maxBytes: number): string 
   return bytes.length <= maxBytes ? combined : bytes.subarray(bytes.length - maxBytes).toString("utf8");
 }
 
-function stripCarriageReturn(line: string): string {
-  return line.endsWith("\r") ? line.slice(0, -1) : line;
-}
-
 function formatDiagnostics(stderr: string): string {
   const details = stderr.trim();
   return details ? ` Stderr: ${details.slice(-4_000)}` : "";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function asError(error: unknown): Error {

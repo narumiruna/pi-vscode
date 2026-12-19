@@ -3,7 +3,8 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { type LogEvent, type Logger, type LogLevel, type LogMetadata, nullLogger } from "../logging";
-import { PiRpcClient, type PiRpcEvent } from "../piRpcClient";
+import type { PiRpcEvent } from "../pi/rpc";
+import { PiRpcClient } from "../pi/rpc/client";
 
 const sentinel = "PRIVATE_RPC_SENTINEL_credential_prompt_path_json";
 interface CapturedRecord {

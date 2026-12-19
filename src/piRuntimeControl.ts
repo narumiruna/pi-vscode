@@ -3,12 +3,20 @@ import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { piConfiguration } from "./configuration";
-import { controlCommand, controlResultPrefix, type PiSessionTree, verifyPackagedCommands } from "./piControl";
-import { buildRpcArguments, type PiRpcClient, type PiRpcClientOptions, type PiRpcEvent } from "./piRpcClient";
+import { vscodeAnnotationTokenEnvironmentKey } from "./pi/bridge";
+import {
+  buildRpcArguments,
+  controlCommand,
+  controlResultPrefix,
+  type PiRpcClient,
+  type PiRpcClientOptions,
+  type PiRpcEvent,
+  type PiSessionTree,
+  verifyPackagedCommands,
+} from "./pi/rpc";
 import type { PiRuntimeState } from "./piRuntime";
 import { buildPiProcessEnvironment, planPiSpawn } from "./piSpawn";
 import { assertSessionWorkspace, canonicalAssignedSessionPath } from "./sessionIdentity";
-import { vscodeAnnotationTokenEnvironmentKey } from "./vscodeBridgeProtocol";
 import { readPiInvocationSettings } from "./vscodePi";
 import { acquireOperation } from "./workspace/operations";
 

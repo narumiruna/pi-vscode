@@ -310,8 +310,8 @@ test("semantic attachments remain inspectable snapshots, respect aggregate bound
 
 test.each([false, true])("authenticated semantic bridge (workspace alias: %s)", async (aliasRoot) =>
   fixture(async (_root, uri) => {
-    const { VscodeBridgeServer } = require("../vscodeBridge") as typeof import("../vscodeBridge");
-    const bridge = new VscodeBridgeServer();
+    const { createVscodeBridge } = require("../vscodeBridge") as typeof import("../vscodeBridge");
+    const bridge = createVscodeBridge();
     const env = await bridge.start();
     vscode.commands.executeCommand = async () => [{ uri, range: range() }];
     const request = (params: unknown, token = env.PI_VSCODE_BRIDGE_TOKEN) =>

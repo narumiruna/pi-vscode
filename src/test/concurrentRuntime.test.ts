@@ -6,7 +6,7 @@ import type { MockInstance } from "vitest";
 import type * as vscode from "vscode";
 import type { EditorAnnotations } from "../editorAnnotations";
 import type { ExtensionDialogRequest } from "../extensionDialogRequests";
-import type { PiRpcClientOptions, PiRpcEvent, PiRpcClient as RpcClient } from "../piRpcClient";
+import type { PiRpcClientOptions, PiRpcEvent, PiRpcClient as RpcClient } from "../pi/rpc";
 import type { PiRuntimeOptions } from "../piRuntime";
 import type { PiRuntimeControl } from "../piRuntimeControl";
 import { SessionInUseError, SessionWriters } from "../sessionWriters";
@@ -15,7 +15,7 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-const { PiRpcClient } = require("../piRpcClient") as typeof import("../piRpcClient");
+const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
 const operationLocks = require("../workspace/operations") as typeof import("../workspace/operations");
 afterAll(() => mock.restore());
 

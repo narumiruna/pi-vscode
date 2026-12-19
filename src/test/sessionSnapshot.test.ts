@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { transformSync } from "esbuild";
-import type { PiRpcClient, PiRpcEvent } from "../piRpcClient";
+import type { PiRpcClient, PiRpcEvent } from "../pi/rpc";
 import type { PiRuntimeState } from "../piRuntime";
 import { installVscodeMock } from "./vscodeMock";
 

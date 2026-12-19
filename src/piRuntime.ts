@@ -13,25 +13,26 @@ import {
 import { EditorAnnotations } from "./editorAnnotations";
 import { type ExtensionDialogRequest, ExtensionDialogRequests } from "./extensionDialogRequests";
 import { type Logger, nullLogger, type OperationId, safeErrorCategory, safeErrorCode } from "./logging";
-import { ConversationResponseCapture, ExclusiveOperationGate } from "./pi/sessions";
-import {
-  PiRpcClient,
-  type PiRpcClientOptions,
-  type PiRpcEvent,
-  type PiRpcImage,
-  type PiRpcQueue,
-  parseRpcQueue,
-} from "./piRpcClient";
-import { PiRuntimeControl } from "./piRuntimeControl";
-import { assertAssignedSessionWorkspace, assertSessionWorkspace, MissingSessionFileError } from "./sessionIdentity";
-import { SessionInUseError, type SessionWriters } from "./sessionWriters";
-import { VscodeBridgeServer } from "./vscodeBridge";
 import {
   vscodeAnnotationTokenEnvironmentKey,
   vscodeBridgeExtensionEnvironmentKey,
   vscodeBridgePortEnvironmentKey,
   vscodeBridgeTokenEnvironmentKey,
-} from "./vscodeBridgeProtocol";
+} from "./pi/bridge";
+import {
+  createPiRpcClient,
+  type PiRpcClient,
+  type PiRpcClientOptions,
+  type PiRpcEvent,
+  type PiRpcImage,
+  type PiRpcQueue,
+  parseRpcQueue,
+} from "./pi/rpc";
+import { ConversationResponseCapture, ExclusiveOperationGate } from "./pi/sessions";
+import { PiRuntimeControl } from "./piRuntimeControl";
+import { assertAssignedSessionWorkspace, assertSessionWorkspace, MissingSessionFileError } from "./sessionIdentity";
+import { SessionInUseError, type SessionWriters } from "./sessionWriters";
+import { createVscodeBridge } from "./vscodeBridge";
 import { initializePiRuntime, readPiInvocationOptions, readPiInvocationSettings } from "./vscodePi";
 import { markWorkspaceCleanupUnverified } from "./workspace/operations";
 
@@ -197,7 +198,7 @@ export class PiRuntimeManager implements vscode.Disposable {
   private readonly eventEmitter = new vscode.EventEmitter<PiRpcEvent>();
   private readonly stateEmitter = new vscode.EventEmitter<PiRuntimeState>();
   private readonly annotations = new EditorAnnotations();
-  private readonly bridge = new VscodeBridgeServer((method, params, isCancelled) =>
+  private readonly bridge = createVscodeBridge((method, params, isCancelled) =>
     this.annotationRequest(method, params, isCancelled),
   );
   private annotationLaunch:
@@ -1876,7 +1877,7 @@ export class PiRuntimeManager implements vscode.Disposable {
       },
     };
     const runtime = this;
-    const client = new PiRpcClient(options, {
+    const client = createPiRpcClient(options, {
       logger: this.logger,
       generation,
       get operationId() {

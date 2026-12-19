@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { runIsolatedPiHelper } from "../isolatedPi";
 import { checkNativeMcp } from "../nativeMcpDiagnostics";
-import { invokePi, type PiInvocationOptions } from "../piClient";
-import { PiRpcClient } from "../piRpcClient";
+import { PiRpcClient } from "../pi/rpc/client";
+import { invokePi } from "../piClient";
+import type { PiInvocationOptions } from "../piLaunch";
 
 // These fixtures use Node.js only. They load no Pi package, provider, or native application.
 const fixture = `

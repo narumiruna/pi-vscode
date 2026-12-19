@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import * as vscode from "vscode";
-import { parseSessionTree } from "../piControl";
-import type { PiRpcClient } from "../piRpcClient";
+import type { PiRpcClient } from "../pi/rpc";
+import { parseSessionTree } from "../pi/rpc";
 import type { PiRuntimeState } from "../piRuntime";
 import { PiRuntimeControl, type RuntimeControlHost } from "../piRuntimeControl";
 import { hasOperation } from "../workspace/operations";

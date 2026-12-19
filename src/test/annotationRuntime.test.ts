@@ -8,7 +8,8 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-const { PiRpcClient, buildPiProcessEnvironment } = require("../piRpcClient") as typeof import("../piRpcClient");
+const { buildPiProcessEnvironment } = require("../piSpawn") as typeof import("../piSpawn");
+const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
 const annotationKey = "PI_VSCODE_ANNOTATION_TOKEN";
 afterAll(() => mock.restore());
 

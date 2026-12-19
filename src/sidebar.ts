@@ -22,6 +22,7 @@ import { formatBashExecutionText, parseBashResultView, parseComposerInput } from
 import { ImageAssetCache, ImageAssetDeliveryTracker } from "./imageAssets";
 import { type LogEvent, type Logger, type LogMetadata, nullLogger, safeErrorCategory, safeErrorCode } from "./logging";
 import { escapeHtml, MarkdownRenderer } from "./markdown";
+import type { PiRpcEvent, PiRpcImage } from "./pi/rpc";
 import {
   ConversationRequestGate,
   ConversationRequestLifecycle,
@@ -31,7 +32,6 @@ import {
   ExclusiveOperationGate,
   shouldTrackConversationChanges,
 } from "./pi/sessions";
-import type { PiRpcEvent, PiRpcImage } from "./piRpcClient";
 import { deleteConversationWithTrashFallback, type PiRuntimeManager, runtimeSessionIdentityChanged } from "./piRuntime";
 import { type AgentRequestPolicy, buildAgentPrompt, type ChatReferenceContext } from "./prompts";
 import { isSessionDraftMessage, SessionDraftController } from "./sessionDraftController";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { RpcFrameTooLargeError } from "../rpcFrame";
+import { RpcFrameTooLargeError } from "../pi/rpc";
 import { extensionUiLimits, SidebarExtensionUi } from "../sidebarExtensionUi";
 import {
   historySyncFailureState,

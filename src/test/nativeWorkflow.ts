@@ -6,12 +6,12 @@ import path from "node:path";
 import * as vscode from "vscode";
 import { addMultiFileEditProposal, registerEditPreviewProvider } from "../editProposalController";
 import { captureGitReview } from "../gitSnapshots";
+import { vscodeBridgePortEnvironmentKey, vscodeBridgeTokenEnvironmentKey } from "../pi/bridge";
 import { PiRuntimeManager } from "../piRuntime";
 import type { CodeContextResult } from "../semanticContext";
 import { queryCodeContext } from "../semanticContext";
 import { ReviewFindingStore } from "../vscode/views/reviewFindings";
-import { VscodeBridgeServer } from "../vscodeBridge";
-import { vscodeBridgePortEnvironmentKey, vscodeBridgeTokenEnvironmentKey } from "../vscodeBridgeProtocol";
+import { createVscodeBridge } from "../vscodeBridge";
 import { EditProposalWorkflow } from "../workflows/editProposals";
 import { verifyNativeAuthTransfer } from "./nativeAuthTransfer";
 import { verifyDiagnosticEncodings } from "./nativeDiagnosticEncoding";
@@ -65,7 +65,7 @@ export async function run(): Promise<void> {
     const result = await queryCodeContext(operation, uri, new vscode.Position(0, 17));
     assert.equal(result.operation, operation);
   }
-  const bridge = new VscodeBridgeServer();
+  const bridge = createVscodeBridge();
   try {
     const environment = await bridge.start();
     const response = await new Promise<{ ok: boolean; result: CodeContextResult }>((resolve, reject) => {

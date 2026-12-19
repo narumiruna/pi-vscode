@@ -18,14 +18,14 @@ import {
 } from "./backgroundResults";
 import { piConfiguration } from "./configuration";
 import { gitEnvironment, gitIdentity, gitRevision } from "./gitSnapshots";
-import { PiRpcClient, type PiRpcEvent, type PiRpcImage } from "./piRpcClient";
-import { buildAgentPrompt, type ChatReferenceContext } from "./prompts";
 import {
   vscodeAnnotationTokenEnvironmentKey,
   vscodeBridgeExtensionEnvironmentKey,
   vscodeBridgePortEnvironmentKey,
   vscodeBridgeTokenEnvironmentKey,
-} from "./vscodeBridgeProtocol";
+} from "./pi/bridge";
+import { createPiRpcClient, type PiRpcClient, type PiRpcEvent, type PiRpcImage } from "./pi/rpc";
+import { buildAgentPrompt, type ChatReferenceContext } from "./prompts";
 import { readPiInvocationOptions } from "./vscodePi";
 import { cancellable, isDirtyFile, requireTrustedFile, WorkflowDocuments } from "./workflowUi";
 import { acquireOperation } from "./workspace/operations";
@@ -130,7 +130,7 @@ export class BackgroundAgentManager implements vscode.Disposable {
     try {
       const invocation = readPiInvocationOptions(vscode.Uri.file(taskCwd));
       const configuration = piConfiguration();
-      client = new PiRpcClient({
+      client = createPiRpcClient({
         ...invocation,
         cwd: taskCwd,
         appendSystemPrompt: "This is an independent background task. Work only in the provided working directory.",

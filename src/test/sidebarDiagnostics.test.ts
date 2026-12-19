@@ -99,7 +99,7 @@ test("runtime notices never retain raw details or duplicate logs and Show Output
 
 test("oversized history logs frame-too-large and keeps raw diagnostics out of notices", async () => {
   const f = fixture();
-  const { RpcFrameTooLargeError } = require("../rpcFrame") as typeof import("../rpcFrame");
+  const { RpcFrameTooLargeError } = require("../pi/rpc") as typeof import("../pi/rpc");
   try {
     const error = new RpcFrameTooLargeError();
     error.message = sentinel;

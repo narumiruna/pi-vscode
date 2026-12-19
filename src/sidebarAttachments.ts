@@ -18,7 +18,7 @@ import {
 } from "./contextInspector";
 import { diagnosticDiskText } from "./diagnosticEncoding";
 import type { ImageAssetCache } from "./imageAssets";
-import type { PiRpcImage } from "./piRpcClient";
+import type { PiRpcImage } from "./pi/rpc";
 import { buildAgentPrompt, type ChatReferenceContext, limitReferenceContent } from "./prompts";
 import { type CodeContextOperation, queryCodeContext, semanticAttachmentText } from "./semanticContext";
 import type { CompletionCandidate } from "./sidebarFileCompletion";
