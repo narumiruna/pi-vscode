@@ -19,8 +19,8 @@ async function piLogs(directory) {
 }
 
 /** Real Sidebar, RPC parser, Output panel and keyboard; only the offline Pi process is simulated. */
-export async function assertNativeOutputDiagnostics({ page, directory, userData, invoke, until, frame, version }) {
-  const pi = await frame();
+export async function assertNativeOutputDiagnostics({ page, directory, userData, invoke, until, openPrimary, version }) {
+  const pi = await openPrimary();
   await until(
     async () => (await pi.locator("#runtime").getAttribute("data-connection")) === "connected",
     "diagnostics fixture runtime connected",

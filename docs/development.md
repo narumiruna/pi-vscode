@@ -109,6 +109,8 @@ Append `untrusted` to `test:native` for Restricted Mode.
 #### Native UI selectors
 
 Append a selector after the VS Code version in the `test:native-ui` command.
+The `annotations` and `output-diagnostics` fixtures select the Primary conversation if **Open Sessions** displays the launcher.
+The launcher has a separate composer and does not show the foreground client's connection state.
 Only `settings` supports both Linux and macOS.
 The other native UI modes are Linux-only.
 

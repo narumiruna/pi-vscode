@@ -280,6 +280,15 @@ try {
         }
       }
     }, "Pi webview");
+  // Open Sessions can show the launcher, whose runtime is not the foreground annotation or logging target.
+  const openPrimary = async () => {
+    const pi = await frame();
+    const row = pi.locator('#recent-session-list .session-row[aria-current="page"]');
+    await until(async () => await row.isVisible() ||
+      await pi.locator("#runtime").getAttribute("data-connection") === "connected", "Primary detail or Sessions ready");
+    if (await row.isVisible()) await row.click();
+    return pi;
+  };
   const pick = async (text) => {
     const widget = page.locator(".quick-input-widget:not(.quick-input-widget-closing):not([inert])");
     const input = widget.locator("input[type=text]");
@@ -305,25 +314,18 @@ try {
   if (settingsOnly) {
     await assertNativeSettings({ page, directory, workspace, invoke, until, baseline: settingsBaseline, version: ready.version });
   } else if (outputDiagnosticsOnly) {
-    await assertNativeOutputDiagnostics({ page, directory, userData, invoke, until, frame, version: ready.version });
+    await assertNativeOutputDiagnostics({ page, directory, userData, invoke, until, openPrimary, version: ready.version });
   } else if (annotationPrototypeOnly) {
     await assertNativeAnnotationPrototype({ page, workspace, invoke, until, version: ready.version, evidenceLabel });
   } else if (annotationsOnly) {
-    await assertNativeAnnotations({ page, directory, workspace, invoke, until, frame, pick });
+    await assertNativeAnnotations({ page, directory, workspace, invoke, until, frame, openPrimary, pick });
   } else if (completionOnly) {
-    const pi = await frame();
-    const row = pi.locator('#recent-session-list .session-row[aria-current="page"]');
+    const pi = await openPrimary();
     const connection = () => pi.locator("#runtime").getAttribute("data-connection");
-    await until(async () => await row.isVisible() || await connection() === "connected", "completion fixture ready");
-    if (await row.isVisible()) await row.click();
     await until(async () => await connection() === "connected", "completion fixture connected");
     await assertNativeFileCompletion({ pi, page, invoke, pick, until, directory, workspace });
   } else if (sessionSwitchOnly) {
-    const pi = await frame();
-    const primaryRow = pi.locator('#recent-session-list .session-row[aria-current="page"]');
-    await until(async () => await primaryRow.isVisible() ||
-      await pi.locator("#runtime").getAttribute("data-connection") === "connected", "Primary detail or Sessions ready");
-    if (await primaryRow.isVisible()) await primaryRow.click();
+    const pi = await openPrimary();
     await until(async () => (await pi.locator("#runtime").getAttribute("data-connection")) === "connected",
       "session switch fixture runtime connected");
     await assertNativeSessionSwitch({ page, directory, workspace, invoke, until, frame });
@@ -560,11 +562,7 @@ try {
     );
   } else {
   // Start a session detail pane, then capture all five provider-backed attachment types.
-  let pi = await frame();
-  const primaryRow = pi.locator('#recent-session-list .session-row[aria-current="page"]');
-  await until(async () => await primaryRow.isVisible() ||
-    await pi.locator("#runtime").getAttribute("data-connection") === "connected", "Primary detail or Sessions ready");
-  if (await primaryRow.isVisible()) await primaryRow.click();
+  let pi = await openPrimary();
   await until(async () => (await pi.locator("#runtime").getAttribute("data-connection")) === "connected" &&
     (await pi.locator("#status").textContent()) === "", "Pi runtime idle with reserved empty status");
   await assertComposerStatusContract(pi);
