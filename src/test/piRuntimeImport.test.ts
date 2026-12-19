@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type * as vscode from "vscode";
 import type { PiRpcClient, PiRpcEvent } from "../pi/rpc";
-import type { PiRuntimeManager, PiRuntimeState } from "../piRuntime";
+import type { PiRuntimeState } from "../pi/runtime";
 import { installVscodeMock } from "./vscodeMock";
 
 const mock = installVscodeMock();
@@ -16,8 +16,8 @@ for (const outcome of ["success", "cancelled", "switch-failed", "refresh-failed"
     const target = path.join(root, "import.jsonl");
     await writeFile(target, `${JSON.stringify({ type: "session", cwd: root })}\n`);
     mock.workspace.workspaceFolders = [{ uri: mock.Uri.file(root) }];
-    const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-    const runtime = new PiRuntimeManager({
+    const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+    const runtime = createVscodeRuntime({
       extensionUri: mock.Uri.file(process.cwd()),
       workspaceState: { update: async () => {} },
       environmentVariableCollection: { clear() {} },
@@ -88,8 +88,8 @@ for (const outcome of ["success", "cancelled", "switch-failed", "refresh-failed"
 }
 
 test("history reads reject active execution before and after the RPC response", async () => {
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: mock.Uri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as unknown as vscode.ExtensionContext);
@@ -119,8 +119,8 @@ test("history reads reject active execution before and after the RPC response", 
 });
 
 test("history from a replaced client cannot be applied to the current session", async () => {
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: mock.Uri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as unknown as vscode.ExtensionContext);

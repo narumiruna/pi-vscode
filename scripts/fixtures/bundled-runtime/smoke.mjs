@@ -9,7 +9,7 @@ import { Worker } from "node:worker_threads";
 const extension = process.argv[2];
 const root = path.dirname(extension);
 const require = createRequire(path.join(extension, "package.json"));
-const { bundledPiVersion, resolvePiRuntime } = require(path.join(extension, "out/piRuntimeSelection.js"));
+const { bundledPiVersion, resolvePiRuntime } = require(path.join(extension, "out/pi/runtime/index.js"));
 const resources = path.join(extension, "resources");
 const packageRoot = path.join(extension, "node_modules/@earendil-works/pi-coding-agent");
 const manifest = JSON.parse(await readFile(path.join(extension, "package.json"), "utf8"));

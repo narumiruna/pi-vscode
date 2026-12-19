@@ -241,7 +241,7 @@ test("restart command preserves Sidebar guards and cleanup while returning cance
   };
   const provider = registerPiSidebar(
     context as unknown as import("vscode").ExtensionContext,
-    runtime as unknown as import("../piRuntime").PiRuntimeManager,
+    runtime as unknown as import("../runtimeHost").VscodeRuntime,
   ) as unknown as {
     isForegroundRequestActive(): boolean;
     proposals: { clear(): void };

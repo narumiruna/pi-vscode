@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { readRegularText } from "./backgroundResults";
 import type { PiConversationController } from "./conversationController";
 import { captureDebug, DebugPauseTracker, supportedDebugAdapter } from "./debugContext";
-import type { PiRuntimeManager } from "./piRuntime";
+import type { VscodeRuntime } from "./runtimeHost";
 import {
   assertRuntimeTarget,
   inspectForTransmission,
@@ -16,7 +16,7 @@ import {
 
 export function registerDebugContext(
   context: vscode.ExtensionContext,
-  runtime: PiRuntimeManager,
+  runtime: VscodeRuntime,
   conversation: PiConversationController,
 ): void {
   const tracker = new DebugPauseTracker();

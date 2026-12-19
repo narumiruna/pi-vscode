@@ -23,6 +23,7 @@ import { ImageAssetCache, ImageAssetDeliveryTracker } from "./imageAssets";
 import { type LogEvent, type Logger, type LogMetadata, nullLogger, safeErrorCategory, safeErrorCode } from "./logging";
 import { escapeHtml, MarkdownRenderer } from "./markdown";
 import type { PiRpcEvent, PiRpcImage } from "./pi/rpc";
+import { deleteConversationWithTrashFallback, runtimeSessionIdentityChanged } from "./pi/runtime";
 import {
   ConversationRequestGate,
   ConversationRequestLifecycle,
@@ -32,8 +33,8 @@ import {
   ExclusiveOperationGate,
   shouldTrackConversationChanges,
 } from "./pi/sessions";
-import { deleteConversationWithTrashFallback, type PiRuntimeManager, runtimeSessionIdentityChanged } from "./piRuntime";
 import { type AgentRequestPolicy, buildAgentPrompt, type ChatReferenceContext } from "./prompts";
+import type { VscodeRuntime } from "./runtimeHost";
 import { isSessionDraftMessage, SessionDraftController } from "./sessionDraftController";
 import { SessionDraftStore } from "./sessionDraftStore";
 import { listRecentPiSessions, type PiSessionSummary, piSessionKey } from "./sessionHistory";
@@ -134,7 +135,7 @@ interface QueuedTranscriptPresentation {
 
 export function registerPiSidebar(
   context: vscode.ExtensionContext,
-  runtime: PiRuntimeManager,
+  runtime: VscodeRuntime,
   logger: Logger = nullLogger,
 ): PiChatViewProvider {
   const backgroundAgents = new BackgroundAgentManager(context);
@@ -251,7 +252,7 @@ export class PiChatViewProvider
 
   public constructor(
     private readonly context: vscode.ExtensionContext,
-    private readonly runtime: PiRuntimeManager,
+    private readonly runtime: VscodeRuntime,
     public readonly changeTracker: WorkspaceChangeTracker,
     public readonly backgroundAgents: BackgroundAgentManager,
     private readonly logger: Logger = nullLogger,

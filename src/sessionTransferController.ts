@@ -5,8 +5,8 @@ import path from "node:path";
 import * as vscode from "vscode";
 import { runIsolatedPiHelper } from "./isolatedPi";
 import type { PiRpcClient } from "./pi/rpc";
-import type { PiRuntimeManager } from "./piRuntime";
-import type { PiSessionTransferSnapshot } from "./piRuntimeControl";
+import type { PiSessionTransferSnapshot } from "./pi/runtime";
+import type { VscodeRuntime } from "./runtimeHost";
 import { redactSessionPayload, uploadSessionGist } from "./sessionShare";
 import {
   assertSessionJsonlWorkspace,
@@ -30,7 +30,7 @@ function sameSnapshot(a: PiSessionTransferSnapshot, b: PiSessionTransferSnapshot
 }
 
 /** Native dialogs only. Payload inspection is memory-only and cannot execute session content. */
-export function registerSessionTransfer(context: vscode.ExtensionContext, runtime: PiRuntimeManager): void {
+export function registerSessionTransfer(context: vscode.ExtensionContext, runtime: VscodeRuntime): void {
   const inspections = new Map<string, string>();
   const controllers = new Set<AbortController>();
   let disposed = false;

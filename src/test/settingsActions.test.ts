@@ -39,7 +39,7 @@ function fixture(withRuntime = true) {
   const { SettingsPanelController } = require("../settingsPanel") as typeof import("../settingsPanel");
   const controller = new SettingsPanelController(
     MockUri.file(process.cwd()) as unknown as import("vscode").Uri,
-    withRuntime ? (runtime as unknown as import("../piRuntime").PiRuntimeManager) : undefined,
+    withRuntime ? (runtime as unknown as import("../runtimeHost").VscodeRuntime) : undefined,
   );
   controller.show();
   const panel = vscode.panels.at(-1);

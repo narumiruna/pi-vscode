@@ -50,7 +50,7 @@ test("native configuration forms remain readable without packaged runtime assets
   vi.stubEnv("PI_CODING_AGENT_DIR", path.join(root, "agent"));
   try {
     const access = new NativePiAccess(
-      { currentCwd: root } as unknown as import("../piRuntime").PiRuntimeManager,
+      { currentCwd: root } as unknown as import("../runtimeHost").VscodeRuntime,
       () => false,
     );
     const files = await access.files("settings");

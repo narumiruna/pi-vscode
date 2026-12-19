@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { type ExtensionDialogRequest, maxDialogTextCharacters } from "./extensionDialogRequests";
 import type { PiRpcEvent } from "./pi/rpc";
-import type { PiRuntimeManager } from "./piRuntime";
+import type { VscodeRuntime } from "./runtimeHost";
 
 export const extensionEditorSubmitCommand = "pi.extensionEditor.submit";
 export const extensionEditorCancelCommand = "pi.extensionEditor.cancel";
@@ -22,7 +22,7 @@ interface OwnedConfirmation extends OwnedEditor {
 
 export function registerExtensionUiDialogs(
   context: vscode.ExtensionContext,
-  runtime: PiRuntimeManager,
+  runtime: VscodeRuntime,
 ): ExtensionUiDialogs {
   const dialogs = new ExtensionUiDialogs(runtime);
   context.subscriptions.push(
@@ -49,7 +49,7 @@ export class ExtensionUiDialogs implements vscode.Disposable {
   private readonly allowStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 98);
   private readonly blockStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 97);
 
-  public constructor(runtime: PiRuntimeManager) {
+  public constructor(runtime: VscodeRuntime) {
     this.submitStatus.text = "$(check) Submit to Pi";
     this.submitStatus.command = extensionEditorSubmitCommand;
     this.submitStatus.tooltip = "Submit the full Pi extension editor text (Ctrl/Cmd+Enter). Save does not submit.";
@@ -86,7 +86,7 @@ export class ExtensionUiDialogs implements vscode.Disposable {
   }
 
   /** Removing a runtime cancels only the requests claimed by this subscription. */
-  public addRuntime(runtime: PiRuntimeManager, label?: string): vscode.Disposable {
+  public addRuntime(runtime: VscodeRuntime, label?: string): vscode.Disposable {
     if (this.disposed) return { dispose() {} };
     const requests = new Set<ExtensionDialogRequest>();
     let active = true;

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Disposable, ExtensionContext, Uri } from "vscode";
 import type { PiEditorConversationController, PreparedEditorRequestOptions } from "../conversationController";
-import type { PiRuntimeManager } from "../piRuntime";
+import type { VscodeRuntime } from "../runtimeHost";
 import type { SidebarAttachmentManager } from "../sidebarAttachments";
 import type { SidebarMessage } from "../sidebarState";
 import { installVscodeMock, MockUri } from "./vscodeMock";
@@ -112,7 +112,7 @@ function fixture(connected = true, busy = false, source = "alpha beta gamma\n", 
   const extensionContext = context as unknown as ExtensionContext;
   const provider = registerPiSidebar(
     extensionContext,
-    runtime as unknown as PiRuntimeManager,
+    runtime as unknown as VscodeRuntime,
   ) as unknown as ReferenceProvider;
   registerEditorActions(extensionContext, provider);
   provider.postState = () => {};

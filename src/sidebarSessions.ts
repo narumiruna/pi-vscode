@@ -3,12 +3,11 @@ import { realpath } from "node:fs/promises";
 import * as vscode from "vscode";
 import type { WorkspaceChangeTracker } from "./changeTracker";
 import type { ExtensionUiDialogs } from "./extensionUiDialogs";
-import type { InteractiveSessionSlots } from "./interactiveSessionSlots";
 import type { Logger } from "./logging";
-import { PiRuntimeManager } from "./piRuntime";
+import type { InteractiveSessionSlots, SessionWriters } from "./pi/sessions";
+import { createVscodeRuntime, type VscodeRuntime } from "./runtimeHost";
 import { SessionActivity } from "./sessionActivity";
 import { listRecentPiSessions, type PiSessionSummary } from "./sessionHistory";
-import type { SessionWriters } from "./sessionWriters";
 import type { PiChatViewProvider } from "./sidebar";
 import { isRecord } from "./sidebarHelpers";
 import { patchRetainedTranscript } from "./sidebarTranscript";
@@ -25,7 +24,7 @@ interface ConversationView {
 interface Entry {
   readonly id: string;
   readonly label: string;
-  readonly runtime: PiRuntimeManager;
+  readonly runtime: VscodeRuntime;
   readonly controller: PiChatViewProvider;
   readonly tracker: WorkspaceChangeTracker;
   readonly activity: SessionActivity;
@@ -50,14 +49,14 @@ interface Entry {
 
 export interface SidebarSessionServices {
   readonly context: vscode.ExtensionContext;
-  readonly primaryRuntime: PiRuntimeManager;
+  readonly primaryRuntime: VscodeRuntime;
   readonly primary: PiChatViewProvider;
   readonly dialogs: ExtensionUiDialogs;
   readonly writers: SessionWriters;
   readonly slots: InteractiveSessionSlots;
   readonly logger: Logger;
   readonly revealEditorSession?: (sessionFile: string) => boolean;
-  readonly createConversation: (runtime: PiRuntimeManager, resource: vscode.Uri, label: string) => PiChatViewProvider;
+  readonly createConversation: (runtime: VscodeRuntime, resource: vscode.Uri, label: string) => PiChatViewProvider;
 }
 
 /** Selection changes presentation, never the owner of an accepted operation. */
@@ -91,7 +90,7 @@ export class SidebarSessions implements vscode.Disposable {
     this.displayed = this.primary;
   }
 
-  private entry(runtime: PiRuntimeManager, controller: PiChatViewProvider, release?: () => void): Entry {
+  private entry(runtime: VscodeRuntime, controller: PiChatViewProvider, release?: () => void): Entry {
     const entry: Entry = {
       id: randomBytes(12).toString("hex"),
       label: controller === this.services.primary ? "Primary session" : `Sidebar session ${++this.sequence}`,
@@ -607,14 +606,14 @@ export class SidebarSessions implements vscode.Disposable {
   }
 
   private async make(summary?: PiSessionSummary, release?: () => void): Promise<Entry> {
-    let runtime: PiRuntimeManager | undefined;
+    let runtime: VscodeRuntime | undefined;
     let controller: PiChatViewProvider | undefined;
     let entry: Entry | undefined;
     let cleanupUnverified = false;
     let warningSubscription: vscode.Disposable | undefined;
     try {
       const workspace = await this.workspace();
-      runtime = new PiRuntimeManager(this.services.context, this.services.logger, {
+      runtime = createVscodeRuntime(this.services.context, this.services.logger, {
         sidebarSession: true,
         editorWorkspace: workspace,
         sessionWriters: this.services.writers,

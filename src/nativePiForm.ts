@@ -16,7 +16,7 @@ import {
   validateNativeSetting,
   validMcpName,
 } from "./nativePiModel";
-import type { PiRuntimeManager } from "./piRuntime";
+import type { VscodeRuntime } from "./runtimeHost";
 import { serializedSize } from "./settingsModel";
 
 interface FormState {
@@ -37,7 +37,7 @@ export class NativePiForm {
   private generation = 0;
 
   public constructor(
-    private readonly runtime: PiRuntimeManager,
+    private readonly runtime: VscodeRuntime,
     private readonly active: () => boolean,
   ) {
     this.access = new NativePiAccess(runtime, () => !active());

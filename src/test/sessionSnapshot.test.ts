@@ -7,11 +7,12 @@ import path from "node:path";
 import vm from "node:vm";
 import { transformSync } from "esbuild";
 import type { PiRpcClient, PiRpcEvent } from "../pi/rpc";
-import type { PiRuntimeState } from "../piRuntime";
+import type { PiRuntimeState } from "../pi/runtime";
 import { installVscodeMock } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const { PiRuntimeControl } = require("../piRuntimeControl") as typeof import("../piRuntimeControl");
+const { createRuntimeHost } = require("../runtimeHost") as typeof import("../runtimeHost");
+const { PiRuntimeControl } = require("../pi/runtime/control") as typeof import("../pi/runtime/control");
 afterAll(() => mock.restore());
 const compiled = transformSync(readFileSync(path.resolve("resources/pi-control.ts"), "utf8"), {
   loader: "ts",
@@ -98,7 +99,7 @@ async function fixture(saved = true) {
     },
   } as unknown as PiRpcClient;
   const control = new PiRuntimeControl({
-    context: { extensionUri: mock.Uri.file(process.cwd()) } as any,
+    context: createRuntimeHost({ extensionUri: mock.Uri.file(process.cwd()) } as any),
     cwd: root,
     resource: mock.Uri.file(root),
     state,

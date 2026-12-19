@@ -3,10 +3,11 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type * as vscode from "vscode";
+import { SessionWriters } from "../pi/sessions";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
 const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
 const vscodePi = require("../vscodePi") as typeof import("../vscodePi");
 afterAll(() => mock.restore());
@@ -18,7 +19,7 @@ async function fixture(action: (runtime: any, internal: any, root: string, start
   mock.workspace.workspaceFolders = [folder];
   mock.workspace.getWorkspaceFolder = () => folder;
   mock.workspace.getConfiguration = () => ({ get: (_key: string, fallback: unknown) => fallback });
-  const runtime = new PiRuntimeManager({
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: { clear() {} },
@@ -84,6 +85,38 @@ for (const change of ["dispose", "model", "approval", "executablePath"] as const
     });
   });
 }
+
+test.each(["trust", "model", "folder"])("Primary rechecks %s after reserving a writer", async (change) => {
+  await fixture(async (_runtime, internal, root, starts) => {
+    const file = path.join(root, "saved.jsonl");
+    await writeFile(file, `${JSON.stringify({ type: "session", cwd: root })}\n`);
+    const writers = new SessionWriters();
+    const claim = writers.reserve.bind(writers);
+    const reserve = vi.spyOn(writers, "reserve").mockImplementation(async (owner, path) => {
+      const key = await claim(owner, path);
+      if (change === "trust") mock.workspace.isTrusted = false;
+      if (change === "model")
+        mock.workspace.getConfiguration = () => ({
+          get: (key: string, fallback: unknown) => (key === "model" ? "other-model" : fallback),
+        });
+      if (change === "folder") mock.workspace.workspaceFolders = [];
+      return key;
+    });
+    internal.options.sessionWriters = writers;
+    try {
+      await assert.rejects(
+        internal.createAndStartClient(file),
+        /trusted workspace|launch settings changed|workspace changed/,
+      );
+      assert.equal(reserve.mock.calls.length, 1);
+      assert.equal(starts(), 0);
+      assert.equal(internal.client, undefined);
+      await claim({}, file);
+    } finally {
+      mock.workspace.isTrusted = true;
+    }
+  });
+});
 
 for (const failure of ["missing-assets", "post-start", "settings-changed"] as const) {
   test(`packaged ${failure} failure preserves the saved session without fresh-session fallback`, async () => {

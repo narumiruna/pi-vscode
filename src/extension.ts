@@ -6,14 +6,13 @@ import { registerDebugContext } from "./debugContextController";
 import { registerEditorActions } from "./editorActions";
 import { registerExtensionUiDialogs } from "./extensionUiDialogs";
 import { registerInlineCompletions } from "./inlineCompletion";
-import { InteractiveSessionSlots } from "./interactiveSessionSlots";
 import { removeLegacyGlobalBridgeExtensions } from "./legacyBridge";
 import { type LogMetadata, PiLogger, safeErrorCategory, safeErrorCode } from "./logging";
 import { registerNativePiManagement } from "./nativePiController";
+import { InteractiveSessionSlots, SessionWriters } from "./pi/sessions";
 import { registerPiCompatibility } from "./piCompatibility";
-import { PiRuntimeManager } from "./piRuntime";
 import { registerProviderAuthentication } from "./providerAuth";
-import { SessionWriters } from "./sessionWriters";
+import { createVscodeRuntime } from "./runtimeHost";
 import { registerSettingsPanel } from "./settingsPanel";
 import { PiChatViewProvider, registerPiSidebar } from "./sidebar";
 import { SidebarSessions } from "./sidebarSessions";
@@ -83,7 +82,7 @@ async function activateWithLogger(
     throw new Error(`Could not remove the legacy global Pi bridge extension: ${formatError(error)}`, { cause: error });
   }
   const writers = new SessionWriters();
-  const runtime = new PiRuntimeManager(context, logger, { sessionWriters: writers });
+  const runtime = createVscodeRuntime(context, logger, { sessionWriters: writers });
   context.subscriptions.push(
     runtime,
     vscode.commands.registerCommand("pi.clearAnnotations", () => runtime.clearAnnotations()),

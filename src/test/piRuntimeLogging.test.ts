@@ -8,7 +8,8 @@ import type { PiRpcEvent } from "../pi/rpc";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const { PiRuntimeManager, SessionTrashUnavailableError } = require("../piRuntime") as typeof import("../piRuntime");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+const { SessionTrashUnavailableError } = require("../pi/runtime") as typeof import("../pi/runtime");
 const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
 afterAll(() => mock.restore());
 
@@ -61,7 +62,7 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
     };
   }
   const logger = new PiLogger(channel as unknown as vscode.LogOutputChannel);
-  const runtime = new PiRuntimeManager(
+  const runtime = createVscodeRuntime(
     {
       extensionUri: MockUri.file(process.cwd()),
       workspaceState: { get: () => undefined, update: async () => {} },

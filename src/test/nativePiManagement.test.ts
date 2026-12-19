@@ -221,9 +221,9 @@ test("native runtime selection retains one guard, rejects stale approval and dis
   nativeManagementVscode ??= installVscodeMock();
   const vscode = nativeManagementVscode;
   try {
-    const { PiRuntimeManager, NativeRuntimeControlAppliedError } =
-      require("../piRuntime") as typeof import("../piRuntime");
-    const runtime = new PiRuntimeManager({
+    const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+    const { NativeRuntimeControlAppliedError } = require("../pi/runtime") as typeof import("../pi/runtime");
+    const runtime = createVscodeRuntime({
       extensionUri: vscode.Uri.file(process.cwd()),
       environmentVariableCollection: { clear() {} },
     } as any);

@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import { NativePiForm } from "../nativePiForm";
 import type { NativeFormSnapshot } from "../nativePiFormModel";
 import { nativeSettingControls } from "../nativePiModel";
-import { PiRuntimeManager } from "../piRuntime";
+import { createVscodeRuntime } from "../runtimeHost";
 
 export async function verifyNativeSettings(): Promise<void> {
   await vscode.extensions.getExtension("narumi.narumi-pi")?.activate();
@@ -70,7 +70,7 @@ async function verifyNativeForm(): Promise<void> {
   process.env.PI_CODING_AGENT_DIR = agentDir;
   const extension = vscode.extensions.getExtension("narumi.narumi-pi");
   assert.ok(extension);
-  const runtime = new PiRuntimeManager({
+  const runtime = createVscodeRuntime({
     extensionUri: extension.extensionUri,
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: { clear: () => {} },

@@ -148,7 +148,7 @@ A session ID alone does not prove that an old callback still belongs to the curr
   Reject stale view messages and recheck the client generation, session, workspace, and cancellation before dispatch.
   A late response must not update a replacement session.
 - **Per window:** Keep one Primary runtime and the existing [eight additional slots](../security.md#shared-runtime-limit-and-admission) shared by auxiliary Sidebar and editor sessions.
-  Retain one [writer registry](../../src/sessionWriters.ts) for canonical session file paths and one [operation registry](../../src/workspace/operations/index.ts) for canonical workspace roots.
+  Retain one [writer registry](../../src/pi/sessions/sessionWriters.ts) for canonical session file paths and one [operation registry](../../src/workspace/operations/index.ts) for canonical workspace roots.
   If cleanup is uncertain, retain the writer and slot reservations and block exclusive work on the affected root until reload.
 - **Per request:** Keep [ordinary tool permissions](../security.md#tool-and-shell-permissions) distinct from [read-only proposal generation](../security.md#focused-edits).
   Ordinary requests retain checkpoint capture before dispatch and shared workspace access through settlement.

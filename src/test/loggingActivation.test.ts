@@ -29,27 +29,21 @@ replace("../legacyBridge", "removeLegacyGlobalBridgeExtensions", async () => {
   migrationChannelCounts.push(vscode.outputChannels.length);
   if (failMigration) throw Object.assign(new Error("PRIVATE_ACTIVATION_SENTINEL"), { code: "EACCES" });
 });
-replace(
-  "../piRuntime",
-  "PiRuntimeManager",
-  class {
-    constructor(
-      _context: unknown,
-      public logger: unknown,
-    ) {
-      createdRuntime++;
-    }
-    async initializeControlOwnership() {}
+replace("../runtimeHost", "createVscodeRuntime", (_context: unknown, logger: unknown) => {
+  createdRuntime++;
+  return {
+    logger,
+    async initializeControlOwnership() {},
     async initializeBridge() {
       if (failBridge) throw new Error("PRIVATE_ACTIVATION_SENTINEL");
-    }
-    clearAnnotations() {}
+    },
+    clearAnnotations() {},
     broadcastToPi() {
       return 0;
-    }
-    dispose() {}
-  },
-);
+    },
+    dispose() {},
+  };
+});
 for (const [module, method] of [
   ["../chat", "registerPiChat"],
   ["../debugContextController", "registerDebugContext"],

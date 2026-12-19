@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
-import type { PiRuntimeManager } from "./piRuntime";
+import type { VscodeRuntime } from "./runtimeHost";
 
-export function registerPiCompatibility(context: vscode.ExtensionContext, runtime: PiRuntimeManager): void {
+export function registerPiCompatibility(context: vscode.ExtensionContext, runtime: VscodeRuntime): void {
   context.subscriptions.push(
     vscode.commands.registerCommand("pi.extensionUiCompatibility", async () => {
       const choice = await vscode.window.showInformationMessage(

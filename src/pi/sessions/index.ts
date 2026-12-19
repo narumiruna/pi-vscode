@@ -1,7 +1,15 @@
 import { piMessageContentText } from "../../piMessages";
 import type { AgentRequestPolicy } from "../../prompts";
 
+export { InteractiveSessionSlots } from "./interactiveSessionSlots";
 export { executeSessionRequest, type RequestChecks, type RequestFailure } from "./request";
+export {
+  assertAssignedSessionWorkspace,
+  assertSessionWorkspace,
+  canonicalAssignedSessionPath,
+  MissingSessionFileError,
+} from "./sessionIdentity";
+export { SessionInUseError, SessionWriters } from "./sessionWriters";
 
 export class ExclusiveOperationGate {
   private pending = false;

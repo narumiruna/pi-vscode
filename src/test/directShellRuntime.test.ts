@@ -7,7 +7,7 @@ import { acquireOperation, hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
 
 async function fixture(action: (f: any) => Promise<void>): Promise<void> {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-shell-runtime-")));
@@ -20,7 +20,7 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
   vscode.workspace.isTrusted = true;
   vscode.workspace.getConfiguration = () => ({ get: (_key: string, fallback: unknown) => fallback });
   vscode.window.showWarningMessage = async () => assert.fail("Direct shell must not request host confirmation");
-  const runtime = new PiRuntimeManager({
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(extensionRoot),
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: { clear() {} },

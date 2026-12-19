@@ -3,8 +3,9 @@ import path from "node:path";
 import * as vscode from "vscode";
 import type { PiRpcClient } from "../pi/rpc";
 import { parseSessionTree } from "../pi/rpc";
-import type { PiRuntimeState } from "../piRuntime";
-import { PiRuntimeControl, type RuntimeControlHost } from "../piRuntimeControl";
+import type { PiRuntimeState } from "../pi/runtime";
+import { PiRuntimeControl, type RuntimeControlHost } from "../pi/runtime/control";
+import { createRuntimeHost } from "../runtimeHost";
 import { hasOperation } from "../workspace/operations";
 
 /** Real native host/trust/canonical URI checks, with an inert client fixture only. */
@@ -24,10 +25,10 @@ export async function verifyNativePiControl(root: vscode.Uri): Promise<void> {
     getTree: async () => parseSessionTree({ tree: [], leafId: null }),
   } as unknown as PiRpcClient;
   const host: RuntimeControlHost = {
-    context: {
+    context: createRuntimeHost({
       extensionUri: vscode.Uri.file(path.resolve(__dirname, "../..")),
       workspaceState: { get: () => undefined, update: async () => {} },
-    } as unknown as vscode.ExtensionContext,
+    } as unknown as vscode.ExtensionContext),
     cwd: root.fsPath,
     resource: root,
     get state() {

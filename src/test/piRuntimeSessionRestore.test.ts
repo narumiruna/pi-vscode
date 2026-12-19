@@ -8,7 +8,7 @@ import { RpcFrameTooLargeError } from "../pi/rpc";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
 const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
 const { initializePiRuntime } = require("../vscodePi") as typeof import("../vscodePi");
 afterAll(() => mock.restore());
@@ -23,7 +23,7 @@ async function fixture(action: (f: any) => Promise<void>) {
   mock.workspace.workspaceFolders = [folder];
   mock.workspace.getWorkspaceFolder = () => folder;
   mock.workspace.getConfiguration = () => ({ get: (_key: string, fallback: unknown) => fallback });
-  const runtime = new PiRuntimeManager({
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     workspaceState: {
       get: (key: string) => (key === "pi.rpc.sessionPath.v1" ? saved : undefined),

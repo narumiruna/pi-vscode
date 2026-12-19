@@ -27,7 +27,7 @@ The checkpoint worker reads workspace files independently of both channels.
 flowchart TB
     View[Sidebar or editor webview]
     subgraph Host[Workspace Extension Host]
-        Chat[PiChatViewProvider] <--> Runtime[PiRuntimeManager]
+        Chat[PiChatViewProvider] <--> Runtime[Runtime]
         Chat <--> Tracker[WorkspaceChangeTracker]
         Runtime <--> RPC[PiRpcClient]
         Runtime --- Server[VscodeBridgeServer]
@@ -50,7 +50,7 @@ flowchart TB
   The [host Markdown renderer](../src/markdown.ts) escapes raw HTML.
   The [browser renderer](../src/webview/richContent.mts) sanitizes the result before displaying it.
   The [webview security policy](security.md#webview-safety) blocks network connections.
-- **Host to Pi:** [PiRuntimeManager](../src/piRuntime.ts) owns the active client, session state, and request lifecycle.
+- **Host to Pi:** [PiRuntimeManager](../src/pi/runtime/manager.ts) owns the active client, session state, and request lifecycle.
   [PiRpcClient](../src/pi/rpc/client.ts) starts Pi in RPC mode, writes newline-delimited JSON commands to stdin, and reads replies and events from stdout.
   The [packaged control command](../resources/pi-control.ts) reloads resources or navigates the session tree without a model request.
 - **Pi to host:** [Pi bridge tools](../resources/pi-bridge.ts) request editor context, file opening, and notifications from the runtime's [bridge server](../src/vscodeBridge.ts).
@@ -165,9 +165,9 @@ It rechecks every changed target, including files without selected hunks, and su
 
 ### Concurrent sessions
 
-The **Primary** Sidebar session handles editor actions, review, repair, and [terminal handoff](../src/piRuntimeControl.ts) for the window.
+The **Primary** Sidebar session handles editor actions, review, repair, and [terminal handoff](../src/pi/runtime/control.ts) for the window.
 Selecting another Sidebar conversation or focusing an [editor session](../src/concurrentSessions.ts) does not redirect those actions.
-Auxiliary Sidebar and editor sessions share a [pool of eight slots](../src/interactiveSessionSlots.ts), but each has its own runtime and bridge.
+Auxiliary Sidebar and editor sessions share a [pool of eight slots](../src/pi/sessions/interactiveSessionSlots.ts), but each has its own runtime and bridge.
 They share workspace files, Pi configuration, and credentials.
 
 For example, **Send** in an auxiliary Sidebar conversation goes to its own runtime.
@@ -192,7 +192,7 @@ flowchart TB
 
 Two checks protect different resources within one window:
 
-- [SessionWriters](../src/sessionWriters.ts) allows only one interactive RPC writer per canonical session file path.
+- [SessionWriters](../src/pi/sessions/sessionWriters.ts) allows only one interactive RPC writer per canonical session file path.
   Terminal handoff records ownership and stops the Primary RPC writer before starting Pi in the terminal.
   Closing the terminal does not return ownership automatically.
 - [Workspace operation locks](../src/workspace/operations/index.ts) allow ordinary requests to overlap but require exclusive access for actions such as **Apply** and checkpoint restore.
@@ -208,7 +208,7 @@ The extension requires the Node.js workspace Extension Host.
 In a remote window, Pi runs alongside that host and uses its paths, environment, and provider configuration.
 The webview uses [locally bundled assets](../scripts/build-rich-content.mjs) on the UI side.
 
-[Runtime selection](../src/piRuntimeSelection.ts) uses [bundled Pi](../resources/pi-runtime-bootstrap.cjs) when `pi.executablePath` is blank and an external command or path otherwise.
+[Runtime selection](../src/pi/runtime/selection.ts) uses [bundled Pi](../resources/pi-runtime-bootstrap.cjs) when `pi.executablePath` is blank and an external command or path otherwise.
 Invalid bundled assets stop startup without a `PATH` fallback.
 
 Interactive sessions require a [trusted, file-backed workspace](security.md#project-trust).

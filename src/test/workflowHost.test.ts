@@ -10,8 +10,8 @@ import {
   vscodeBridgePortEnvironmentKey,
   vscodeBridgeTokenEnvironmentKey,
 } from "../pi/bridge";
+import { assertSessionWorkspace } from "../pi/sessions";
 import { buildAgentPrompt } from "../prompts";
-import { assertSessionWorkspace } from "../sessionIdentity";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -84,7 +84,7 @@ test("foreground queue ownership, settlement grouping, clear-before-abort and un
   vscode.workspace.workspaceFolders = [activeFolder, otherFolder];
   vscode.workspace.getWorkspaceFolder = (resource: MockUri) =>
     resource.fsPath.startsWith(otherRoot) ? otherFolder : activeFolder;
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
   vscode.workspace.getConfiguration = () => ({
     get: (key: string, fallback: unknown) => (key === "executablePath" ? "pi" : fallback),
   });
@@ -97,7 +97,7 @@ test("foreground queue ownership, settlement grouping, clear-before-abort and un
     },
     extensionUri: MockUri.file("/extension path"),
   };
-  const runtime = new PiRuntimeManager(context);
+  const runtime = createVscodeRuntime(context);
   const internal = runtime as any;
   const deliveredInstructions: Record<string, unknown>[] = [];
   runtime.onEvent((event) => {
@@ -529,11 +529,11 @@ for (const operation of ["clearInstructions", "abort"] as const) {
     if (outcome === "abort-failure" && operation !== "abort") continue;
     test(`${operation} preserves queue recovery ownership after clear: ${outcome}`, async () => {
       const vscode = installVscodeMock();
-      const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-      const runtime = new PiRuntimeManager({
+      const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+      const runtime = createVscodeRuntime({
         extensionUri: MockUri.file(process.cwd()),
         environmentVariableCollection: { clear() {} },
-      } as unknown as ConstructorParameters<typeof PiRuntimeManager>[0]);
+      } as unknown as Parameters<typeof createVscodeRuntime>[0]);
       const internal = runtime as unknown as {
         client: unknown;
         handleEvent(event: Record<string, unknown>): void;
@@ -667,8 +667,8 @@ for (const operation of ["clearInstructions", "abort"] as const) {
 
 test("runtime correlates duplicate queue delivery starts in FIFO order and recovers missing starts", () => {
   const vscode = installVscodeMock();
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as any);
@@ -746,8 +746,8 @@ test("runtime correlates duplicate queue delivery starts in FIFO order and recov
 
 test("awaiting queue delivery snapshots count toward the recovery byte cap", async () => {
   const vscode = installVscodeMock();
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as any);
@@ -780,8 +780,8 @@ test("awaiting queue delivery snapshots count toward the recovery byte cap", asy
 
 test("process exit recovers only the undelivered queue suffix with its attachment owner", () => {
   const vscode = installVscodeMock();
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as any);
@@ -838,7 +838,7 @@ test("extension UI is foreground-generation scoped, fire-and-forget and restored
   vscode.workspace.getWorkspaceFolder = () => folder;
   vscode.workspace.isTrusted = true;
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
   const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
   const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
   const context: any = {
@@ -847,7 +847,7 @@ test("extension UI is foreground-generation scoped, fire-and-forget and restored
     extensionUri: MockUri.file("/extension"),
     subscriptions: [],
   };
-  const runtime = new PiRuntimeManager(context);
+  const runtime = createVscodeRuntime(context);
   const host = runtime as any;
   host.bridgeEnvironment = async () => ({});
   host.buildClientOptions = () => ({ executablePath: process.execPath, cwd: process.cwd() });
@@ -1372,10 +1372,10 @@ for (const command of ["/handled-command", "/compact"]) {
   test(`${command} stays accepted when runtime state refresh fails`, async () => {
     const vscode = installVscodeMock();
     vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-    const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+    const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
     const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
     let failure = "getState";
-    const runtime = new PiRuntimeManager({
+    const runtime = createVscodeRuntime({
       extensionUri: MockUri.file(process.cwd()),
       workspaceState: {
         get: () => undefined,
@@ -1714,8 +1714,8 @@ test("sidebar rejects an empty queued snapshot and forwards an attachment resour
 
 test("ordinary queue reconciliation validates both kinds before retiring delivered attachment records", () => {
   const vscode = installVscodeMock();
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as any);
@@ -1770,8 +1770,8 @@ test("ordinary queue reconciliation validates both kinds before retiring deliver
 
 test("cleared queue validation preserves both attachment ledgers until every queue kind matches", () => {
   const vscode = installVscodeMock();
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as any);

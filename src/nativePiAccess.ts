@@ -11,7 +11,7 @@ import {
   resolveNativeAgentDirectory,
   saveNativeFile,
 } from "./nativePiFiles";
-import type { PiRuntimeManager } from "./piRuntime";
+import type { VscodeRuntime } from "./runtimeHost";
 import { readPiInvocationSettings } from "./vscodePi";
 
 export interface NativeFilePair {
@@ -28,7 +28,7 @@ export interface NativeFilePair {
 /** Shared host-only access for native dialogs and the bounded settings form. */
 export class NativePiAccess {
   public constructor(
-    private readonly runtime: PiRuntimeManager,
+    private readonly runtime: VscodeRuntime,
     private readonly isDisposed: () => boolean,
   ) {}
 

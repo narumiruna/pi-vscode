@@ -2,52 +2,56 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
-import * as vscode from "vscode";
-import { piConfiguration } from "./configuration";
 import {
   type BashResultView,
   shellAbortDeadlineMs,
   shellExecutionDeadlineMs,
   validateShellCommand,
-} from "./directShell";
-import { EditorAnnotations } from "./editorAnnotations";
-import { type ExtensionDialogRequest, ExtensionDialogRequests } from "./extensionDialogRequests";
-import { type Logger, nullLogger, type OperationId, safeErrorCategory, safeErrorCode } from "./logging";
+} from "../../directShell";
+import { type ExtensionDialogRequest, ExtensionDialogRequests } from "../../extensionDialogRequests";
+import { type Logger, nullLogger, type OperationId, safeErrorCategory, safeErrorCode } from "../../logging";
+import { markWorkspaceCleanupUnverified } from "../../workspace/operations";
+import { type Bridge, vscodeAnnotationTokenEnvironmentKey, vscodeBridgeExtensionEnvironmentKey } from "../bridge";
 import {
-  vscodeAnnotationTokenEnvironmentKey,
-  vscodeBridgeExtensionEnvironmentKey,
-  vscodeBridgePortEnvironmentKey,
-  vscodeBridgeTokenEnvironmentKey,
-} from "./pi/bridge";
-import {
-  createPiRpcClient,
   type PiRpcClient,
   type PiRpcClientOptions,
   type PiRpcEvent,
   type PiRpcImage,
   type PiRpcQueue,
   parseRpcQueue,
-} from "./pi/rpc";
-import { ConversationResponseCapture, ExclusiveOperationGate } from "./pi/sessions";
-import { PiRuntimeControl } from "./piRuntimeControl";
-import { assertAssignedSessionWorkspace, assertSessionWorkspace, MissingSessionFileError } from "./sessionIdentity";
-import { SessionInUseError, type SessionWriters } from "./sessionWriters";
-import { createVscodeBridge } from "./vscodeBridge";
-import { initializePiRuntime, readPiInvocationOptions, readPiInvocationSettings } from "./vscodePi";
-import { markWorkspaceCleanupUnverified } from "./workspace/operations";
+} from "../rpc";
+import {
+  assertAssignedSessionWorkspace,
+  assertSessionWorkspace,
+  ConversationResponseCapture,
+  ExclusiveOperationGate,
+  MissingSessionFileError,
+  SessionInUseError,
+  type SessionWriters,
+} from "../sessions";
+import { PiRuntimeControl } from "./control";
+import { type Annotations, type Disposable, type RuntimeEmitter, type RuntimeHost, sessionPathKey } from "./host";
+import {
+  emptyPendingQueue,
+  emptyState,
+  type PendingQueueInstruction,
+  type PiRuntimePendingQueue,
+  type PiRuntimeState,
+  type QueueInstructionDeliveredEvent,
+  runtimeSessionIdentityChanged,
+} from "./state";
 
-const sessionPathKey = "pi.rpc.sessionPath.v1";
 let nextRuntimeGeneration = 0;
 
-export interface PiRuntimeOptions {
+export interface PiRuntimeOptions<Resource> {
   readonly editorSession?: boolean;
   /** Auxiliary Sidebar role; primary window services and persistence remain separate. */
   readonly sidebarSession?: boolean;
   /** Original workspace binding for either additional runtime role. */
-  readonly editorWorkspace?: { readonly uri: vscode.Uri; readonly root: string };
+  readonly editorWorkspace?: { readonly uri: Resource; readonly root: string };
   /** Cold-start saved target; failure must not substitute a fresh session. */
   readonly initialSession?: { readonly file: string; readonly sessionId?: string };
-  readonly sessionWriters?: SessionWriters;
+  readonly sessionWriters?: Pick<SessionWriters, "reserve" | "commit" | "retire" | "release" | "cancelReservation">;
 }
 const maxQueueRecoveryBytes = 30 * 1024 * 1024;
 const maxPendingQueueDisplayCharacters = 1_000;
@@ -112,48 +116,10 @@ export class NativeRuntimeControlAppliedError extends Error {
   }
 }
 
-export interface PendingQueueInstruction {
-  readonly id: string;
-  readonly kind: "steering" | "followUp";
-  readonly text: string;
-  readonly hasAttachments: boolean;
-}
-
-export interface PiRuntimePendingQueue {
-  readonly steering: readonly PendingQueueInstruction[];
-  readonly followUp: readonly PendingQueueInstruction[];
-}
-
-export interface QueueInstructionDeliveredEvent extends PiRpcEvent {
-  readonly type: "queue_instruction_delivered";
-  readonly instruction: PendingQueueInstruction;
-}
-
-export interface PiRuntimeState {
-  readonly connected: boolean;
-  readonly busy: boolean;
-  readonly model?: Record<string, unknown>;
-  readonly thinkingLevel?: string;
-  readonly steeringMode?: "all" | "one-at-a-time";
-  readonly followUpMode?: "all" | "one-at-a-time";
-  readonly autoCompactionEnabled?: boolean;
-  readonly sessionFile?: string;
-  readonly sessionId?: string;
-  readonly sessionName?: string;
-  readonly availableModels: readonly Record<string, unknown>[];
-  readonly availableThinkingLevels: readonly string[];
-  readonly commands: readonly Record<string, unknown>[];
-  readonly stats?: Record<string, unknown>;
-  readonly queue?: PiRpcQueue;
-  readonly pendingQueue?: PiRuntimePendingQueue;
-  readonly queueable?: boolean;
-  readonly recoveredDrafts?: readonly { id: string; text: string; uncertain: boolean; hasAttachments?: boolean }[];
-}
-
-export interface QueueInstructionOptions {
+interface QueueInstructionOptions<Resource> {
   readonly instructionId?: string;
   readonly images?: readonly PiRpcImage[];
-  readonly resource?: vscode.Uri;
+  readonly resource?: Resource;
   readonly recoveryText?: string;
   readonly restoreAttachments?: () => void;
   readonly hasAttachments?: boolean;
@@ -171,16 +137,6 @@ interface TrackedQueueInstruction {
   readonly recoveryBytes: number;
 }
 
-export function runtimeSessionIdentityChanged(
-  before: Pick<PiRuntimeState, "sessionFile" | "sessionId">,
-  after: Pick<PiRuntimeState, "sessionFile" | "sessionId">,
-): boolean {
-  return Boolean(
-    (before.sessionFile && after.sessionFile && before.sessionFile !== after.sessionFile) ||
-      (before.sessionId && after.sessionId && before.sessionId !== after.sessionId),
-  );
-}
-
 interface RuntimeRequestLog {
   readonly operationId: OperationId;
   generation: number;
@@ -190,17 +146,88 @@ interface RuntimeRequestLog {
   exited: boolean;
 }
 
-/** Owns VS Code RPC, bridge, policy and extension UI lifecycle; not an SDK runtime. */
-export class PiRuntimeManager implements vscode.Disposable {
+export type RuntimeLifecycle<Resource> = Pick<
+  Runtime<Resource>,
+  | "clientGeneration"
+  | "currentCwd"
+  | "currentState"
+  | "onEvent"
+  | "onDidChangeState"
+  | "ensureStarted"
+  | "dispose"
+  | "shutdown"
+  | "shutdownCompletion"
+>;
+
+export type RuntimeWindow<Resource> = Pick<
+  Runtime<Resource>,
+  | "initializeControlOwnership"
+  | "initializeBridge"
+  | "broadcastToPi"
+  | "clearAnnotations"
+  | "hasPendingExtensionDialogs"
+  | "invalidateExtensionDialogs"
+  | "claimExtensionUiRequest"
+  | "resetExtensionUi"
+>;
+
+export type RuntimeRequests<Resource> = Pick<
+  Runtime<Resource>,
+  | "prompt"
+  | "abort"
+  | "executeBash"
+  | "queueInstruction"
+  | "clearInstructions"
+  | "restoreRecoveredDraftAttachments"
+  | "getMessages"
+  | "compact"
+  | "setModel"
+  | "setThinkingLevel"
+  | "newSession"
+  | "setSessionName"
+  | "switchSession"
+  | "deleteSession"
+  | "deleteSessionPermanently"
+  | "chooseSessionBranch"
+>;
+
+export type RuntimeControls<Resource> = Pick<
+  Runtime<Resource>,
+  | "reloadResources"
+  | "restartSessionProcess"
+  | "openInTerminal"
+  | "returnFromTerminal"
+  | "withWorkspaceOperation"
+  | "configureNativeRuntimeControl"
+  | "setNativeRuntimeControl"
+>;
+
+type RuntimeTransfer<Resource> = Pick<
+  Runtime<Resource>,
+  "withForegroundOperation" | "activateImportedSession" | "getSessionTransferSnapshot"
+>;
+
+export function createRuntime<Resource>(
+  host: RuntimeHost<Resource>,
+  logger: Logger = nullLogger,
+  options: PiRuntimeOptions<Resource> = {},
+): RuntimeLifecycle<Resource> &
+  RuntimeWindow<Resource> &
+  RuntimeRequests<Resource> &
+  RuntimeControls<Resource> &
+  RuntimeTransfer<Resource> {
+  return new Runtime(host, logger, options);
+}
+
+/** Owns the client generation, verified shutdown, bridge and foreground control lifecycle. */
+export class Runtime<Resource> {
   private readonly extensionDialogs = new ExtensionDialogRequests();
   private readonly dialogOrigins = new WeakMap<PiRpcEvent, ExtensionDialogRequest>();
   private dialogGeneration = 0;
-  private readonly eventEmitter = new vscode.EventEmitter<PiRpcEvent>();
-  private readonly stateEmitter = new vscode.EventEmitter<PiRuntimeState>();
-  private readonly annotations = new EditorAnnotations();
-  private readonly bridge = createVscodeBridge((method, params, isCancelled) =>
-    this.annotationRequest(method, params, isCancelled),
-  );
+  private readonly eventEmitter: RuntimeEmitter<PiRpcEvent>;
+  private readonly stateEmitter: RuntimeEmitter<PiRuntimeState>;
+  private readonly annotations: Annotations;
+  private readonly bridge: Bridge;
   private annotationLaunch:
     | { readonly client: PiRpcClient; readonly credential: string; readonly cwd: string }
     | undefined;
@@ -216,18 +243,18 @@ export class PiRuntimeManager implements vscode.Disposable {
   private disposed = false;
   private shutdownPromise: Promise<void> | undefined;
   private rememberedSession: string | undefined;
-  private initialSession: PiRuntimeOptions["initialSession"];
-  private clientSubscription: vscode.Disposable | undefined;
+  private initialSession: PiRuntimeOptions<Resource>["initialSession"];
+  private clientSubscription: Disposable | undefined;
   private startPromise: Promise<void> | undefined;
-  private resource: vscode.Uri | undefined;
+  private resource: Resource | undefined;
   private readonly editorWorkspace:
-    | { readonly uri: vscode.Uri; readonly identity: string; readonly root: string }
+    | { readonly uri: Resource; readonly identity: string; readonly root: string }
     | undefined;
   private state: PiRuntimeState;
   private readonly queueGate = new ExclusiveOperationGate("Wait for the current queue operation.");
   private readonly ownership = new ExclusiveOperationGate("Wait for the current Pi request or session operation.");
   private refreshRevision = 0;
-  private readonly control: PiRuntimeControl;
+  private readonly control: PiRuntimeControl<Resource>;
   private queueStopping = false;
   private promptActive = false;
   private shellActive:
@@ -255,19 +282,29 @@ export class PiRuntimeManager implements vscode.Disposable {
     | { record: TrackedQueueInstruction; minimumOccurrences: number; observed: boolean; delivered: boolean }
     | undefined;
 
-  public readonly onEvent = this.eventEmitter.event;
-  public readonly onDidChangeState = this.stateEmitter.event;
+  public readonly onEvent: RuntimeEmitter<PiRpcEvent>["event"];
+  public readonly onDidChangeState: RuntimeEmitter<PiRuntimeState>["event"];
 
   public constructor(
-    private readonly context: vscode.ExtensionContext,
-    private readonly logger: Logger = nullLogger,
-    private readonly options: PiRuntimeOptions = {},
+    private readonly context: RuntimeHost<Resource>,
+    private readonly logger: Logger,
+    private readonly options: PiRuntimeOptions<Resource>,
   ) {
-    initializePiRuntime(context.extensionUri.fsPath);
+    this.eventEmitter = context.createEmitter<PiRpcEvent>();
+    this.stateEmitter = context.createEmitter<PiRuntimeState>();
+    this.onEvent = this.eventEmitter.event;
+    this.onDidChangeState = this.stateEmitter.event;
+    this.annotations = context.createAnnotations();
+    this.bridge = context.createBridge((method, params, isCancelled) =>
+      this.annotationRequest(method, params, isCancelled),
+    );
     this.initialSession = options.initialSession ? { ...options.initialSession } : undefined;
     this.rememberedSession = this.initialSession?.file;
     if (this.isAdditionalSession && options.editorWorkspace) {
-      this.editorWorkspace = { ...options.editorWorkspace, identity: options.editorWorkspace.uri.toString() };
+      this.editorWorkspace = {
+        ...options.editorWorkspace,
+        identity: context.describe(options.editorWorkspace.uri).identity,
+      };
       this.resource = this.editorWorkspace.uri;
     }
     this.state = emptyState();
@@ -435,7 +472,9 @@ export class PiRuntimeManager implements vscode.Disposable {
   }
 
   public get currentCwd(): string {
-    return this.editorWorkspace?.uri.fsPath ?? readPiInvocationSettings(this.resource).cwd;
+    return this.editorWorkspace
+      ? this.context.describe(this.editorWorkspace.uri).path
+      : this.context.settings(this.resource).cwd;
   }
 
   private get isAdditionalSession(): boolean {
@@ -443,7 +482,7 @@ export class PiRuntimeManager implements vscode.Disposable {
   }
 
   private get bridgeExtensionPath(): string {
-    return path.join(this.context.extensionUri.fsPath, "resources", "pi-bridge.ts");
+    return path.join(this.context.extensionRoot, "resources", "pi-bridge.ts");
   }
 
   private async bridgeEnvironment(): Promise<NodeJS.ProcessEnv> {
@@ -461,15 +500,7 @@ export class PiRuntimeManager implements vscode.Disposable {
   public async initializeBridge(): Promise<void> {
     if (this.isAdditionalSession) return;
     const environment = await this.bridgeEnvironment();
-    this.context.environmentVariableCollection.description =
-      "Connects process-local Pi bridge extensions to the active Pi VS Code window.";
-    for (const key of [
-      vscodeBridgePortEnvironmentKey,
-      vscodeBridgeTokenEnvironmentKey,
-      vscodeBridgeExtensionEnvironmentKey,
-    ]) {
-      this.context.environmentVariableCollection.replace(key, environment[key] ?? "");
-    }
+    this.context.publishBridgeEnvironment(environment);
   }
 
   public broadcastToPi(event: string, data: unknown): number {
@@ -497,7 +528,7 @@ export class PiRuntimeManager implements vscode.Disposable {
       if (
         this.disposed ||
         isCancelled() ||
-        !vscode.workspace.isTrusted ||
+        !this.context.isTrusted() ||
         this.annotationLaunch !== launch ||
         this.client !== launch.client ||
         !launch.client.isRunning ||
@@ -542,16 +573,16 @@ export class PiRuntimeManager implements vscode.Disposable {
     );
   }
 
-  public async ensureStarted(resource?: vscode.Uri, operationId?: OperationId): Promise<void> {
+  public async ensureStarted(resource?: Resource, operationId?: OperationId): Promise<void> {
     if (this.disposed) throw new Error("Pi runtime is closing.");
     await this.control.initializeOwnership();
     if (this.disposed) throw new Error("Pi runtime is closing.");
     this.control.assertSidebarOwnership();
-    if (!vscode.workspace.isTrusted) throw new Error("Pi requires a trusted workspace.");
-    if (resource && !["file", "untitled"].includes(resource.scheme))
+    if (!this.context.isTrusted()) throw new Error("Pi requires a trusted workspace.");
+    if (resource && !["file", "untitled"].includes(this.context.describe(resource).scheme))
       throw new Error("Pi requires file-backed resources (or an untitled editor in a file-backed workspace).");
-    const folder = resource ? vscode.workspace.getWorkspaceFolder(resource) : vscode.workspace.workspaceFolders?.[0];
-    if (folder && folder.uri.scheme !== "file") throw new Error("Pi does not support virtual workspaces.");
+    const folder = this.context.workspace(resource);
+    if (folder && folder.scheme !== "file") throw new Error("Pi does not support virtual workspaces.");
     if (this.editorWorkspace) await this.assertEditorWorkspace();
     if (this.disposed) throw new Error("Pi runtime is closing.");
     if (this.startPromise) {
@@ -560,8 +591,7 @@ export class PiRuntimeManager implements vscode.Disposable {
     if (this.client?.isRunning) {
       return;
     }
-    this.resource =
-      this.editorWorkspace?.uri ?? resource ?? this.resource ?? vscode.window.activeTextEditor?.document.uri;
+    this.resource = this.editorWorkspace?.uri ?? resource ?? this.resource ?? this.context.activeResource();
     this.startPromise = this.startClient(operationId);
     try {
       await this.startPromise;
@@ -574,21 +604,22 @@ export class PiRuntimeManager implements vscode.Disposable {
     const binding = this.editorWorkspace;
     if (!binding) return;
     this.assertEditorWorkspaceMembership();
-    const root = await realpath(binding.uri.fsPath);
+    const root = await realpath(this.context.describe(binding.uri).path);
     this.assertEditorWorkspaceMembership();
     if (root !== binding.root) throw new Error("Pi session workspace changed. Close this session and open a new one.");
-    if (!vscode.workspace.isTrusted) throw new Error("Pi requires a trusted workspace.");
+    if (!this.context.isTrusted()) throw new Error("Pi requires a trusted workspace.");
   }
 
   private assertEditorWorkspaceMembership(): void {
     const binding = this.editorWorkspace;
-    if (binding && vscode.workspace.getWorkspaceFolder(binding.uri)?.uri.toString() !== binding.identity)
+    if (binding && this.context.workspace(binding.uri)?.identity !== binding.identity)
       throw new Error("Pi session workspace changed. Close this session and open a new one.");
   }
 
-  private async assertResourceMatchesActiveWorkspace(resource: vscode.Uri): Promise<void> {
-    if (!["file", "untitled"].includes(resource.scheme)) throw new Error("Pi requests require file-backed resources.");
-    const target = readPiInvocationSettings(resource).cwd;
+  private async assertResourceMatchesActiveWorkspace(resource: Resource): Promise<void> {
+    if (!["file", "untitled"].includes(this.context.describe(resource).scheme))
+      throw new Error("Pi requests require file-backed resources.");
+    const target = this.context.settings(resource).cwd;
     if ((await realpath(target)) !== (await realpath(this.currentCwd)))
       throw new Error(
         "The target workspace differs from Pi's active working directory. Switch workspace/session explicitly.",
@@ -597,7 +628,7 @@ export class PiRuntimeManager implements vscode.Disposable {
 
   public async prompt(
     message: string,
-    resource?: vscode.Uri,
+    resource?: Resource,
     images?: readonly PiRpcImage[],
     onAccepted?: () => void,
     beforeSubmit?: () => void | Promise<() => void>,
@@ -612,7 +643,7 @@ export class PiRuntimeManager implements vscode.Disposable {
   private async promptRequest(
     request: RuntimeRequestLog,
     message: string,
-    resource?: vscode.Uri,
+    resource?: Resource,
     images?: readonly PiRpcImage[],
     onAccepted?: () => void,
     beforeSubmit?: () => void | Promise<() => void>,
@@ -634,7 +665,7 @@ export class PiRuntimeManager implements vscode.Disposable {
       if (resource && preparation) await this.assertResourceMatchesActiveWorkspace(resource);
       if (this.editorWorkspace) await this.assertEditorWorkspace();
       this.assertEditorWorkspaceMembership();
-      if (!vscode.workspace.isTrusted) throw new Error("Pi requires a trusted workspace.");
+      if (!this.context.isTrusted()) throw new Error("Pi requires a trusted workspace.");
       const current = [this.generation, this.state.sessionId, this.state.sessionFile, this.currentCwd];
       if (
         this.disposed ||
@@ -707,17 +738,15 @@ export class PiRuntimeManager implements vscode.Disposable {
       validateShellCommand(command);
       if (this.state.busy || this.state.queue?.steering.length || this.state.queue?.followUp.length)
         throw new Error("Direct shell requires an idle session with no queued work.");
-      const folder = this.resource
-        ? vscode.workspace.getWorkspaceFolder(this.resource)
-        : vscode.workspace.workspaceFolders?.[0];
-      if (!folder || folder.uri.scheme !== "file") throw new Error("Direct shell requires a file-backed workspace.");
+      const folder = this.context.workspace(this.resource);
+      if (folder?.scheme !== "file") throw new Error("Direct shell requires a file-backed workspace.");
       const cwd = await realpath(this.currentCwd);
-      if ((await realpath(folder.uri.fsPath)) !== cwd)
+      if ((await realpath(folder.path)) !== cwd)
         throw new Error("Direct shell workspace differs from Pi's working directory.");
       // The shared owner verifies existing headers and the canonical launch binding for unsaved sessions.
       await assertCurrent();
       const commands = await client.getCommands();
-      const readOnlyPath = path.join(this.context.extensionUri.fsPath, "resources", "pi-read-only-gate.ts");
+      const readOnlyPath = path.join(this.context.extensionRoot, "resources", "pi-read-only-gate.ts");
       const hasPolicy = async (name: string, sourcePath: string, descriptions: readonly string[]): Promise<boolean> => {
         const matches = commands.filter((value) => isRecord(value) && value.name === name);
         const value = matches[0];
@@ -756,7 +785,7 @@ export class PiRuntimeManager implements vscode.Disposable {
         sessionId: this.state.sessionId,
         sessionFile: this.state.sessionFile,
         cwd,
-        workspacePath: folder.uri.fsPath,
+        workspacePath: folder.path,
         assertCurrent,
         cancelled: false,
         execution: undefined as Promise<BashResultView> | undefined,
@@ -875,10 +904,10 @@ export class PiRuntimeManager implements vscode.Disposable {
     });
   }
 
-  private async assertShellOrigin(shell: NonNullable<PiRuntimeManager["shellActive"]>): Promise<void> {
+  private async assertShellOrigin(shell: NonNullable<Runtime<Resource>["shellActive"]>): Promise<void> {
     await shell.assertCurrent();
     if (
-      !vscode.workspace.isTrusted ||
+      !this.context.isTrusted() ||
       this.shellActive !== shell ||
       shell.cancelled ||
       this.client !== shell.client ||
@@ -891,7 +920,7 @@ export class PiRuntimeManager implements vscode.Disposable {
       throw new Error("Direct shell origin is stale or belongs to another workspace/session.");
     // Repeat synchronous identity checks after the asynchronous canonical checks.
     if (
-      !vscode.workspace.isTrusted ||
+      !this.context.isTrusted() ||
       this.shellActive !== shell ||
       shell.cancelled ||
       this.client !== shell.client ||
@@ -901,14 +930,15 @@ export class PiRuntimeManager implements vscode.Disposable {
       throw new Error("Direct shell origin changed during validation.");
   }
 
-  private async stopShell(shell: NonNullable<PiRuntimeManager["shellActive"]>): Promise<void> {
+  private async stopShell(shell: NonNullable<Runtime<Resource>["shellActive"]>): Promise<void> {
     shell.cancelled = true;
-    if (!shell.execution) return;
+    const execution = shell.execution;
+    if (!execution) return;
     if (shell.stopping) return shell.stopping;
     shell.stopping = (async () => {
       try {
         await withDeadline(shell.client.abortBash(), shellAbortDeadlineMs, "Shell abort was not acknowledged.");
-        await withDeadline(shell.execution!, shellAbortDeadlineMs, "Shell did not settle after abort.");
+        await withDeadline(execution, shellAbortDeadlineMs, "Shell did not settle after abort.");
         this.markClientCleanupUnverified(shell.client);
         this.emitWarning(
           {
@@ -940,7 +970,7 @@ export class PiRuntimeManager implements vscode.Disposable {
   public async queueInstruction(
     kind: "steer" | "followUp",
     text: string,
-    options: QueueInstructionOptions = {},
+    options: QueueInstructionOptions<Resource> = {},
   ): Promise<void> {
     if (!this.state.busy || !this.state.queueable || this.queueStopping || text.trimStart().startsWith("/"))
       throw new Error(
@@ -1080,7 +1110,7 @@ export class PiRuntimeManager implements vscode.Disposable {
     const retainedReversed: typeof candidates = [];
     let retainedBytes = 0;
     for (let index = candidates.length - 1; index >= 0 && retainedReversed.length < 20; index -= 1) {
-      const candidate = candidates[index]!;
+      const candidate = candidates[index];
       const bytes = this.recoveredAttachmentHandles.get(candidate.id)?.bytes ?? 0;
       if (retainedBytes + bytes > maxQueueRecoveryBytes) continue;
       retainedBytes += bytes;
@@ -1212,8 +1242,8 @@ export class PiRuntimeManager implements vscode.Disposable {
     const deletion = {};
     try {
       await this.options.sessionWriters?.reserve(deletion, sessionFile);
-      if (this.disposed || !vscode.workspace.isTrusted) throw new Error("Pi session deletion is no longer available.");
-      await vscode.workspace.fs.delete(vscode.Uri.file(sessionFile), { useTrash });
+      if (this.disposed || !this.context.isTrusted()) throw new Error("Pi session deletion is no longer available.");
+      await this.context.deleteSessionFile(sessionFile, useTrash);
     } finally {
       this.options.sessionWriters?.release(deletion);
     }
@@ -1313,8 +1343,8 @@ export class PiRuntimeManager implements vscode.Disposable {
       const origin = JSON.stringify([this.state.sessionFile, this.state.sessionId]);
       const policy = () =>
         JSON.stringify({
-          ...readPiInvocationSettings(this.resource),
-          approveProjectResources: piConfiguration().get<boolean>("approveProjectResources", false),
+          ...this.context.settings(this.resource),
+          approveProjectResources: this.context.projectResourcesApproved(),
         });
       const launchPolicy = policy();
       const root = await realpath(cwd);
@@ -1323,14 +1353,12 @@ export class PiRuntimeManager implements vscode.Disposable {
         throw new Error("The destination session no longer matches the selected session.");
       const assertSwitchOrigin = (checkSession = false) => {
         this.control.assertSidebarOwnership();
-        const folder =
-          (resource ? vscode.workspace.getWorkspaceFolder(resource) : undefined) ??
-          vscode.workspace.workspaceFolders?.[0];
+        const folder = this.context.workspace(resource) ?? this.context.workspace();
         if (
           this.disposed ||
-          !vscode.workspace.isTrusted ||
+          !this.context.isTrusted() ||
           !folder ||
-          folder.uri.scheme !== "file" ||
+          folder.scheme !== "file" ||
           client !== this.client ||
           !client.isRunning ||
           this.state.busy ||
@@ -1594,7 +1622,7 @@ export class PiRuntimeManager implements vscode.Disposable {
       client !== this.client ||
       !client.isRunning ||
       this.state.busy ||
-      !vscode.workspace.isTrusted
+      !this.context.isTrusted()
     )
       throw new Error("The session import no longer owns the current Pi client.");
     const cwd = this.currentCwd;
@@ -1605,7 +1633,7 @@ export class PiRuntimeManager implements vscode.Disposable {
       (await realpath(cwd)) !== root ||
       client !== this.client ||
       !client.isRunning ||
-      !vscode.workspace.isTrusted
+      !this.context.isTrusted()
     )
       throw new Error("The imported session or workspace changed before activation.");
     this.control.invalidate();
@@ -1619,7 +1647,7 @@ export class PiRuntimeManager implements vscode.Disposable {
         client !== this.client ||
         !client.isRunning ||
         this.state.sessionFile !== target ||
-        !vscode.workspace.isTrusted ||
+        !this.context.isTrusted() ||
         (await realpath(cwd)) !== root
       )
         throw new Error("Pi could not verify the imported session as active.");
@@ -1683,7 +1711,7 @@ export class PiRuntimeManager implements vscode.Disposable {
       if (failure?.status === "rejected") throw failure.reason;
     } finally {
       this.control.dispose();
-      if (!this.isAdditionalSession) this.context.environmentVariableCollection.clear();
+      if (!this.isAdditionalSession) this.context.clearBridgeEnvironment();
       this.eventEmitter.dispose();
       this.stateEmitter.dispose();
     }
@@ -1703,11 +1731,17 @@ export class PiRuntimeManager implements vscode.Disposable {
 
   private async startClient(operationId: OperationId = this.logger.operation()): Promise<void> {
     const savedSession = this.restoreSession();
-    const settings = readPiInvocationSettings(this.resource);
-    const approveProjectResources = piConfiguration().get<boolean>("approveProjectResources", false);
+    const settings = this.context.settings(this.resource);
+    const approveProjectResources = this.context.projectResourcesApproved();
+    const workspaceIdentity = this.context.workspace(this.resource)?.identity;
+    const launchUnchanged = () =>
+      this.context.workspace(this.resource)?.identity === workspaceIdentity &&
+      JSON.stringify(settings) === JSON.stringify(this.context.settings(this.resource)) &&
+      approveProjectResources === this.context.projectResourcesApproved();
     let root: string | undefined;
     try {
       root = this.editorWorkspace?.root ?? (await realpath(this.currentCwd));
+      if (!launchUnchanged()) throw new Error("Pi launch settings changed during startup.");
       await this.createAndStartClient(savedSession, false, root, operationId);
       this.initialSession = undefined;
     } catch (error) {
@@ -1718,8 +1752,8 @@ export class PiRuntimeManager implements vscode.Disposable {
         error instanceof SessionInUseError ||
         this.disposed ||
         (settings.executablePath === "" && !(error instanceof MissingSessionFileError)) ||
-        JSON.stringify(settings) !== JSON.stringify(readPiInvocationSettings(this.resource)) ||
-        approveProjectResources !== piConfiguration().get<boolean>("approveProjectResources", false)
+        !this.context.isTrusted() ||
+        !launchUnchanged()
       ) {
         throw error;
       }
@@ -1729,10 +1763,9 @@ export class PiRuntimeManager implements vscode.Disposable {
         this.control.assertSidebarOwnership();
         if (
           this.disposed ||
-          !vscode.workspace.isTrusted ||
+          !this.context.isTrusted() ||
           this.restoreSession() !== expectedSession ||
-          JSON.stringify(settings) !== JSON.stringify(readPiInvocationSettings(this.resource)) ||
-          approveProjectResources !== piConfiguration().get<boolean>("approveProjectResources", false) ||
+          !launchUnchanged() ||
           currentRoot !== root
         )
           throw new Error("Pi session recovery changed. Reconnect before trying again.");
@@ -1778,6 +1811,7 @@ export class PiRuntimeManager implements vscode.Disposable {
       }
       try {
         if (error instanceof MissingSessionFileError) await assertRecoveryCurrent(undefined);
+        if (!launchUnchanged()) throw new Error("Pi launch settings changed during session recovery.");
         await this.createAndStartClient(undefined, false, root, operationId);
         this.logger.record("info", "restore-fallback", { operationId, generation: this.generation, result: "ready" });
       } catch (recoveryError) {
@@ -1843,7 +1877,17 @@ export class PiRuntimeManager implements vscode.Disposable {
   ): Promise<void> {
     if (this.disposed) throw new Error("Pi startup was disposed.");
     if (this.editorWorkspace) await this.assertEditorWorkspace();
+    const workspaceIdentity = this.context.workspace(this.resource)?.identity;
     const launch = JSON.stringify(this.buildClientOptions(sessionPath, {}));
+    const assertLaunchCurrent = () => {
+      if (this.disposed) throw new Error("Pi startup was disposed.");
+      if (!this.context.isTrusted()) throw new Error("Pi startup requires a trusted workspace.");
+      this.assertEditorWorkspaceMembership();
+      if (this.context.workspace(this.resource)?.identity !== workspaceIdentity)
+        throw new Error("Pi workspace changed during startup.");
+      if (JSON.stringify(this.buildClientOptions(sessionPath, {})) !== launch)
+        throw new Error("Pi launch settings changed during startup.");
+    };
     const root = this.editorWorkspace?.root ?? expectedRoot ?? (await realpath(this.currentCwd));
     if ((await realpath(this.currentCwd)) !== root) throw new Error("Pi workspace changed during startup.");
     const initialTarget =
@@ -1862,10 +1906,7 @@ export class PiRuntimeManager implements vscode.Disposable {
     }
     const bridgeEnvironment = await this.bridgeEnvironment();
     if ((await realpath(this.currentCwd)) !== root) throw new Error("Pi workspace changed during startup.");
-    if (this.disposed) throw new Error("Pi startup was disposed.");
-    if (!vscode.workspace.isTrusted) throw new Error("Pi startup requires a trusted workspace.");
-    if (JSON.stringify(this.buildClientOptions(sessionPath, {})) !== launch)
-      throw new Error("Pi launch settings changed during startup.");
+    assertLaunchCurrent();
     const credential = randomBytes(32).toString("hex");
     const baseOptions = this.buildClientOptions(initialTarget?.sessionFile ?? sessionPath, bridgeEnvironment);
     const options = {
@@ -1877,7 +1918,7 @@ export class PiRuntimeManager implements vscode.Disposable {
       },
     };
     const runtime = this;
-    const client = createPiRpcClient(options, {
+    const client = this.context.createClient(options, {
       logger: this.logger,
       generation,
       get operationId() {
@@ -1906,11 +1947,10 @@ export class PiRuntimeManager implements vscode.Disposable {
         const currentTarget = await readSessionSwitchTarget(sessionPath, root);
         if (JSON.stringify(currentTarget) !== JSON.stringify(initialTarget))
           throw new Error("The destination session changed before startup.");
-        this.assertEditorWorkspaceMembership();
-        if (!vscode.workspace.isTrusted) throw new Error("Pi startup requires a trusted workspace.");
-        if (JSON.stringify(this.buildClientOptions(sessionPath, {})) !== launch)
-          throw new Error("Pi launch settings changed during startup.");
       }
+      // Writer reservation and synchronous reset listeners can invalidate the selected launch.
+      if ((await realpath(this.currentCwd)) !== root) throw new Error("Pi workspace changed during startup.");
+      assertLaunchCurrent();
       if (this.disposed || this.client !== client) throw new Error("Pi startup was disposed or replaced.");
       if (this.isAdditionalSession) this.control.assertSidebarOwnership();
       await client.start();
@@ -1934,17 +1974,16 @@ export class PiRuntimeManager implements vscode.Disposable {
     sessionPath: string | undefined,
     bridgeEnvironment: NodeJS.ProcessEnv,
   ): PiRpcClientOptions {
-    const invocation = readPiInvocationOptions(this.resource);
-    const configuration = piConfiguration();
+    const invocation = this.context.resolveLaunch(this.resource);
     return {
       ...invocation,
       extensions: [
         this.bridgeExtensionPath,
-        path.join(this.context.extensionUri.fsPath, "resources", "pi-read-only-gate.ts"),
-        path.join(this.context.extensionUri.fsPath, "resources", "pi-control.ts"),
+        path.join(this.context.extensionRoot, "resources", "pi-read-only-gate.ts"),
+        path.join(this.context.extensionRoot, "resources", "pi-control.ts"),
       ],
       sessionPath,
-      approveProjectResources: configuration.get<boolean>("approveProjectResources", false),
+      approveProjectResources: this.context.projectResourcesApproved(),
       env: {
         ...invocation.env,
         ...bridgeEnvironment,
@@ -2179,7 +2218,7 @@ export class PiRuntimeManager implements vscode.Disposable {
         continue;
       }
       for (let index = 0; index < remote.length; index += 1) {
-        const text = remote[index]!;
+        const text = remote[index];
         const record = tracked[index];
         records.push(record?.message === text ? record : this.textOnlyQueueRecord(kind, text));
       }
@@ -2386,7 +2425,7 @@ export class PiRuntimeManager implements vscode.Disposable {
   } {
     const response = new ConversationResponseCapture();
     let finish: (() => void) | undefined;
-    let subscription: vscode.Disposable | undefined;
+    let subscription: Disposable | undefined;
     let timeout: NodeJS.Timeout | undefined;
     const promise = new Promise<string | undefined>((resolve, reject) => {
       finish = () => resolve(undefined);
@@ -2590,10 +2629,6 @@ function publicQueueInstruction(record: TrackedQueueInstruction): PendingQueueIn
   };
 }
 
-function emptyPendingQueue(): PiRuntimePendingQueue {
-  return { steering: [], followUp: [] };
-}
-
 function userMessageText(event: PiRpcEvent): string | undefined {
   if (event.type !== "message_start" || !isRecord(event.message) || event.message.role !== "user") return undefined;
   const content = event.message.content;
@@ -2603,17 +2638,6 @@ function userMessageText(event: PiRpcEvent): string | undefined {
     .filter((part) => isRecord(part) && part.type === "text" && typeof part.text === "string")
     .map((part) => String(part.text))
     .join("");
-}
-
-function emptyState(): PiRuntimeState {
-  return {
-    connected: false,
-    busy: false,
-    availableModels: [],
-    availableThinkingLevels: [],
-    commands: [],
-    pendingQueue: emptyPendingQueue(),
-  };
 }
 
 function stringField(record: Record<string, unknown>, key: string): string | undefined {

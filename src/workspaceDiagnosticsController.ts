@@ -7,7 +7,7 @@ import { diagnosticDiskText } from "./diagnosticEncoding";
 import { filterFixableDiagnostics } from "./diagnosticQuickFix";
 import { addMultiFileEditProposal, isDocumentWritable, registerEditPreviewProvider } from "./editProposalController";
 import { ExclusiveOperationGate } from "./pi/sessions";
-import type { PiRuntimeManager } from "./piRuntime";
+import type { VscodeRuntime } from "./runtimeHost";
 import { assertRuntimeTarget, pickWorkspace, WorkflowDocuments, workflowCommand } from "./workflowUi";
 import {
   type DiagnosticRepairSnapshot,
@@ -23,7 +23,7 @@ import { readWorkspaceFile } from "./workspaceFiles";
 
 export function registerWorkspaceDiagnostics(
   context: vscode.ExtensionContext,
-  runtime: PiRuntimeManager,
+  runtime: VscodeRuntime,
   conversation: PiConversationController,
 ): void {
   const previews = registerEditPreviewProvider(context);

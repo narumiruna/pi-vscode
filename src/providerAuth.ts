@@ -3,13 +3,13 @@ import path from "node:path";
 import * as vscode from "vscode";
 import { type IsolatedPiAuthInteraction, IsolatedPiHelperError, runIsolatedPiHelper } from "./isolatedPi";
 import { resolveNativeAgentDirectory } from "./nativePiFiles";
-import type { PiRuntimeManager } from "./piRuntime";
+import type { VscodeRuntime } from "./runtimeHost";
 import { readPiInvocationOptions } from "./vscodePi";
 
 const stores = new Set<string>();
 
 /** Native, user-initiated auth only. Settings and catalog browsing do not call this controller. */
-export function registerProviderAuthentication(context: vscode.ExtensionContext, runtime: PiRuntimeManager): void {
+export function registerProviderAuthentication(context: vscode.ExtensionContext, runtime: VscodeRuntime): void {
   const controllers = new Set<AbortController>();
   context.subscriptions.push({
     dispose: () => {

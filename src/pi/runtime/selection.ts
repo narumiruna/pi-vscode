@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import type { PiLaunchDescription } from "./piLaunch";
+import type { PiLaunchDescription } from "../../piLaunch";
 
 export const bundledPiVersion = "1.10.0";
 const packageName = "@earendil-works/pi-coding-agent";

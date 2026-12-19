@@ -6,7 +6,7 @@ import path from "node:path";
 import { crc32 } from "node:zlib";
 import type { PiRpcEvent } from "../pi/rpc";
 import { PiRpcClient } from "../pi/rpc/client";
-import { resolvePiRuntime } from "../piRuntimeSelection";
+import { resolvePiRuntime } from "../pi/runtime";
 
 function historyImage(): string {
   const png = Buffer.from(

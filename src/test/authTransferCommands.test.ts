@@ -5,7 +5,7 @@ import path from "node:path";
 import type * as vscode from "vscode";
 import type { IsolatedPiRequest } from "../isolatedPi";
 import { resolveNativeAgentDirectory } from "../nativePiFiles";
-import type { PiRuntimeManager } from "../piRuntime";
+import type { VscodeRuntime } from "../runtimeHost";
 import { hashSessionEntries, validateSessionJsonl } from "../sessionTransfer";
 import { installVscodeMock } from "./vscodeMock";
 
@@ -103,7 +103,7 @@ async function fixture() {
       await client.switchSession(target);
       throw new Error("cancelled");
     },
-  } as unknown as PiRuntimeManager;
+  } as unknown as VscodeRuntime;
   mock.window.withProgress = async (_options: unknown, action: any) =>
     action({}, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });
   mock.window.showWarningMessage = async (message: string) => {

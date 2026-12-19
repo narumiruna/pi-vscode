@@ -11,13 +11,13 @@ const mock = installVscodeMock();
 mock.QuickPickItemKind = { Separator: -1 };
 const { SidebarSessions } = require("../sidebarSessions") as typeof import("../sidebarSessions");
 const { ConcurrentSessions } = require("../concurrentSessions") as typeof import("../concurrentSessions");
-const { InteractiveSessionSlots } =
-  require("../interactiveSessionSlots") as typeof import("../interactiveSessionSlots");
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+const { InteractiveSessionSlots } = require("../pi/sessions") as typeof import("../pi/sessions");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+const { Runtime } = require("../pi/runtime/manager") as typeof import("../pi/runtime/manager");
 const { PiChatViewProvider, registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
 const { WorkspaceChangeTracker } = require("../changeTracker") as typeof import("../changeTracker");
 const { registerExtensionUiDialogs } = require("../extensionUiDialogs") as typeof import("../extensionUiDialogs");
-const { SessionWriters } = require("../sessionWriters") as typeof import("../sessionWriters");
+const { SessionWriters } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { nullLogger } = require("../logging") as typeof import("../logging");
 
 // Only process creation is replaced. Prompts, events, history, dialogs, writer claims, and shutdown use the real hosts.
@@ -79,7 +79,7 @@ async function fixture(
   const starts: any[] = [];
   const acceptances = new Map<any, ReturnType<typeof deferred<string>>>();
   let sequence = 0;
-  const start = vi.spyOn(PiRuntimeManager.prototype, "ensureStarted").mockImplementation(async function (
+  const start = vi.spyOn(Runtime.prototype, "ensureStarted").mockImplementation(async function (
     this: any,
     resource?: import("vscode").Uri,
   ) {
@@ -165,7 +165,7 @@ async function fixture(
       this.fixtureStarting = undefined;
     }
   });
-  const runtime = new PiRuntimeManager(context, nullLogger, { sessionWriters: writers });
+  const runtime = createVscodeRuntime(context, nullLogger, { sessionWriters: writers });
   const primary = registerPiSidebar(context, runtime, nullLogger);
   const dialogs = registerExtensionUiDialogs(context, runtime);
   const editors = new ConcurrentSessions(context, runtime, primary, dialogs, writers, nullLogger, slots);
@@ -1812,7 +1812,7 @@ test.each(["repeated Previous", "direction reversal"])(
         f.rows().map((row: any) => row.sessionId),
         [f.runtime.currentState.sessionId, "cycle-A", "cycle-B", "cycle-C"],
       );
-      const switchSession = vi.spyOn(PiRuntimeManager.prototype, "switchSession");
+      const switchSession = vi.spyOn(Runtime.prototype, "switchSession");
       try {
         await mock.registrations.get("pi.previousSession")();
         const c = f.displayed();
@@ -1995,7 +1995,7 @@ test.each(["captured launcher send", "admitted auxiliary"])(
     await fixture(async (f) => {
       const safety = vi.spyOn(WorkspaceChangeTracker.prototype, "enableConcurrentSafety");
       const invalidate = vi.spyOn(f.primary.changeTracker, "invalidateCheckpoints");
-      const prompt = vi.spyOn(PiRuntimeManager.prototype, "prompt");
+      const prompt = vi.spyOn(Runtime.prototype, "prompt");
       try {
         await f.manager.showSessions();
         const launcher = f.displayed();

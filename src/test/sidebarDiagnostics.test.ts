@@ -234,7 +234,7 @@ test.each(["composer", "editor", "retry"])(
 for (const accepted of [false, true]) {
   test(`permanent deletion confirmation ${accepted ? "accepted" : "cancelled"} preserves the runtime operation ID`, async () => {
     const f = fixture();
-    const { SessionTrashUnavailableError } = require("../piRuntime") as typeof import("../piRuntime");
+    const { SessionTrashUnavailableError } = require("../pi/runtime") as typeof import("../pi/runtime");
     try {
       const confirmations: unknown[][] = [];
       f.vscode.window.showWarningMessage = async (...args: unknown[]) => {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { NativePiForm } from "./nativePiForm";
-import type { PiRuntimeManager } from "./piRuntime";
+import type { VscodeRuntime } from "./runtimeHost";
 import { getSettingsHtml } from "./settingsHtml";
 import {
   maxSettingsMessage,
@@ -17,7 +17,7 @@ function openSettings(): Thenable<unknown> {
 
 export function registerSettingsPanel(
   context: vscode.ExtensionContext,
-  runtime?: PiRuntimeManager,
+  runtime?: VscodeRuntime,
 ): SettingsPanelController {
   const controller = new SettingsPanelController(context.extensionUri, runtime);
   context.subscriptions.push(
@@ -41,7 +41,7 @@ export class SettingsPanelController implements vscode.Disposable {
 
   public constructor(
     private readonly extensionUri: vscode.Uri,
-    private readonly runtime?: PiRuntimeManager,
+    private readonly runtime?: VscodeRuntime,
   ) {}
 
   public show(): void {

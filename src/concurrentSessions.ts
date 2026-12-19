@@ -2,17 +2,16 @@ import { realpath } from "node:fs/promises";
 import * as vscode from "vscode";
 import { WorkspaceChangeTracker } from "./changeTracker";
 import type { ExtensionUiDialogs } from "./extensionUiDialogs";
-import { InteractiveSessionSlots } from "./interactiveSessionSlots";
 import type { Logger } from "./logging";
-import { ExclusiveOperationGate } from "./pi/sessions";
-import { PiRuntimeManager } from "./piRuntime";
-import type { SessionWriters } from "./sessionWriters";
+import type { SessionWriters } from "./pi/sessions";
+import { ExclusiveOperationGate, InteractiveSessionSlots } from "./pi/sessions";
+import { createVscodeRuntime, type VscodeRuntime } from "./runtimeHost";
 import { PiChatViewProvider } from "./sidebar";
 import { requireTrustedFile } from "./workflowUi";
 
 interface EditorSession {
   readonly panel: vscode.WebviewPanel;
-  readonly runtime: PiRuntimeManager;
+  readonly runtime: VscodeRuntime;
   readonly provider: PiChatViewProvider;
   readonly tracker: WorkspaceChangeTracker;
   readonly subscriptions: vscode.Disposable[];
@@ -30,7 +29,7 @@ export class ConcurrentSessions implements vscode.Disposable {
 
   public constructor(
     private readonly context: vscode.ExtensionContext,
-    private readonly primaryRuntime: PiRuntimeManager,
+    private readonly primaryRuntime: VscodeRuntime,
     private readonly primary: PiChatViewProvider,
     private readonly dialogs: ExtensionUiDialogs,
     private readonly writers: SessionWriters,
@@ -81,7 +80,7 @@ export class ConcurrentSessions implements vscode.Disposable {
       if ((await realpath(resource.fsPath)) !== root) throw new Error("Pi workspace changed.");
       assertBinding();
       this.primary.changeTracker.enableConcurrentSafety(root);
-      const runtime = new PiRuntimeManager(this.context, this.logger, {
+      const runtime = createVscodeRuntime(this.context, this.logger, {
         editorSession: true,
         editorWorkspace: { uri: resource, root },
         sessionWriters: this.writers,

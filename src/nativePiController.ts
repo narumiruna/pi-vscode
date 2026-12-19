@@ -17,7 +17,8 @@ import {
   validateNativeSetting,
   validMcpName,
 } from "./nativePiModel";
-import { NativeRuntimeControlAppliedError, type PiRuntimeManager } from "./piRuntime";
+import { NativeRuntimeControlAppliedError } from "./pi/runtime";
+import type { VscodeRuntime } from "./runtimeHost";
 import { readPiInvocationOptions } from "./vscodePi";
 
 interface Choice extends vscode.QuickPickItem {
@@ -50,7 +51,7 @@ function scopeLabel(scope: NativeScope): string {
 }
 
 /** Native host dialogs only. No browser receives native file text, env, headers, OAuth or commands. */
-export function registerNativePiManagement(context: vscode.ExtensionContext, runtime: PiRuntimeManager): void {
+export function registerNativePiManagement(context: vscode.ExtensionContext, runtime: VscodeRuntime): void {
   let disposed = false;
   let lastDiagnostic: McpDiagnostic | undefined;
   let lastDiagnosticOrigin: string | undefined;

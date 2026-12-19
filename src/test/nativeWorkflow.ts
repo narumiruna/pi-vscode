@@ -7,7 +7,7 @@ import * as vscode from "vscode";
 import { addMultiFileEditProposal, registerEditPreviewProvider } from "../editProposalController";
 import { captureGitReview } from "../gitSnapshots";
 import { vscodeBridgePortEnvironmentKey, vscodeBridgeTokenEnvironmentKey } from "../pi/bridge";
-import { PiRuntimeManager } from "../piRuntime";
+import { createVscodeRuntime } from "../runtimeHost";
 import type { CodeContextResult } from "../semanticContext";
 import { queryCodeContext } from "../semanticContext";
 import { ReviewFindingStore } from "../vscode/views/reviewFindings";
@@ -194,7 +194,7 @@ async function verifyAnnotationTrust(root: vscode.Uri): Promise<void> {
   assert.ok((await vscode.commands.getCommands(true)).includes("pi.clearAnnotations"));
   await vscode.commands.executeCommand("pi.clearAnnotations");
   const environment: Record<string, string> = {};
-  const runtime = new PiRuntimeManager({
+  const runtime = createVscodeRuntime({
     extensionUri: vscode.Uri.file(path.resolve(__dirname, "../..")),
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: {

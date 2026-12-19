@@ -15,7 +15,7 @@ import {
   scopeLabel,
 } from "../../gitSnapshots";
 import { ExclusiveOperationGate } from "../../pi/sessions";
-import type { PiRuntimeManager } from "../../piRuntime";
+import type { VscodeRuntime } from "../../runtimeHost";
 import { GitReviewWorkflow, type ReviewTarget } from "../../workflows/gitReview";
 import {
   assertRuntimeTarget,
@@ -29,7 +29,7 @@ import { ReviewViews } from "../views";
 
 export function registerGitReview(
   context: vscode.ExtensionContext,
-  runtime: PiRuntimeManager,
+  runtime: VscodeRuntime,
   conversation: PiConversationController,
 ): void {
   const documents = new WorkflowDocuments();

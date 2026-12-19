@@ -1,8 +1,8 @@
 import * as vscode from "vscode";
 import { type PiConfiguration, piConfiguration } from "./configuration";
+import { resolvePiRuntime } from "./pi/runtime";
 import { invokePi } from "./piClient";
 import type { PiInvocationOptions } from "./piLaunch";
-import { resolvePiRuntime } from "./piRuntimeSelection";
 
 const activeControllers = new Set<AbortController>();
 let extensionRoot: string | undefined;

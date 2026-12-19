@@ -4,7 +4,7 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { contextWarnings } from "./contextInspector";
-import type { PiRuntimeManager } from "./piRuntime";
+import type { RuntimeLifecycle } from "./pi/runtime";
 
 /** Immutable, memory-only documents; callers release each result's resources. */
 export class WorkflowDocuments implements vscode.TextDocumentContentProvider, vscode.Disposable {
@@ -55,7 +55,11 @@ export function requireTrustedFile(uri?: vscode.Uri): void {
   if (uri && uri.scheme !== "file")
     throw new Error("This Pi workflow requires file-backed resources; virtual resources are unsupported.");
 }
-export async function assertRuntimeTarget(runtime: PiRuntimeManager, root: string, sessionId?: string): Promise<void> {
+export async function assertRuntimeTarget(
+  runtime: Pick<RuntimeLifecycle<vscode.Uri>, "currentState" | "ensureStarted" | "currentCwd">,
+  root: string,
+  sessionId?: string,
+): Promise<void> {
   requireTrustedFile(vscode.Uri.file(root));
   if ((await realpath(runtime.currentCwd)) !== (await realpath(root))) {
     throw new Error(

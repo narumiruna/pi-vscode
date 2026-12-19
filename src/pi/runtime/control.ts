@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
-import * as vscode from "vscode";
-import { piConfiguration } from "./configuration";
-import { vscodeAnnotationTokenEnvironmentKey } from "./pi/bridge";
+import { buildPiProcessEnvironment, planPiSpawn } from "../../piSpawn";
+import { acquireOperation } from "../../workspace/operations";
+import { vscodeAnnotationTokenEnvironmentKey } from "../bridge";
 import {
   buildRpcArguments,
   controlCommand,
@@ -13,18 +13,16 @@ import {
   type PiRpcEvent,
   type PiSessionTree,
   verifyPackagedCommands,
-} from "./pi/rpc";
-import type { PiRuntimeState } from "./piRuntime";
-import { buildPiProcessEnvironment, planPiSpawn } from "./piSpawn";
-import { assertSessionWorkspace, canonicalAssignedSessionPath } from "./sessionIdentity";
-import { readPiInvocationSettings } from "./vscodePi";
-import { acquireOperation } from "./workspace/operations";
+} from "../rpc";
+import { assertSessionWorkspace, canonicalAssignedSessionPath } from "../sessions";
+import { type ControlPlatform, externalOwnershipKey } from "./host";
+import type { PiRuntimeState } from "./state";
 
-export interface RuntimeControlHost {
-  readonly context: vscode.ExtensionContext;
+export interface RuntimeControlHost<Resource = unknown> {
+  readonly context: ControlPlatform<Resource>;
   readonly editorSession?: boolean;
   readonly cwd: string;
-  readonly resource: vscode.Uri | undefined;
+  readonly resource: Resource | undefined;
   readonly state: PiRuntimeState;
   readonly client: PiRpcClient | undefined;
   readonly hasPendingDialogs: boolean;
@@ -39,7 +37,6 @@ export interface RuntimeControlHost {
   terminalOptions(): Promise<PiRpcClientOptions>;
 }
 
-const externalOwnershipKey = "pi.control.externalOwnership.v1";
 interface ExternalOwnership {
   readonly version: 1;
   readonly root: string;
@@ -80,7 +77,7 @@ export interface PiSessionTransferSnapshot {
 }
 
 /** Foreground control, origin validation, and terminal ownership share one lifecycle. */
-export class PiRuntimeControl {
+export class PiRuntimeControl<Resource = unknown> {
   private generation = 0;
   private launchPolicy: string | undefined;
   private ownershipLoaded = false;
@@ -88,7 +85,7 @@ export class PiRuntimeControl {
   private disposed = false;
   private terminal: { readonly root: string; readonly release: () => void } | undefined;
 
-  public constructor(private readonly host: RuntimeControlHost) {}
+  public constructor(private readonly host: RuntimeControlHost<Resource>) {}
 
   public invalidate(): void {
     this.generation++;
@@ -182,21 +179,28 @@ export class PiRuntimeControl {
   }
 
   private policyFingerprint(): string {
-    const config = piConfiguration();
     return JSON.stringify({
-      ...readPiInvocationSettings(this.host.resource),
-      approveProjectResources: config.get<boolean>("approveProjectResources", false),
+      ...this.host.context.settings(this.host.resource),
+      approveProjectResources: this.host.context.projectResourcesApproved(),
     });
   }
   private async workspaceRoot(): Promise<string> {
-    if (!vscode.workspace.isTrusted) throw new Error("Pi controls require a trusted workspace.");
-    if (this.host.resource && !["file", "untitled"].includes(this.host.resource.scheme))
+    const { context, resource, cwd } = this.host;
+    if (!context.isTrusted()) throw new Error("Pi controls require a trusted workspace.");
+    if (resource && !["file", "untitled"].includes(context.describe(resource).scheme))
       throw new Error("Pi controls require a file-backed workspace.");
-    const folder =
-      (this.host.resource ? vscode.workspace.getWorkspaceFolder(this.host.resource) : undefined) ??
-      vscode.workspace.workspaceFolders?.[0];
-    if (!folder || folder.uri.scheme !== "file") throw new Error("Pi controls require a file-backed workspace.");
-    return realpath(this.host.cwd);
+    const workspace = () => context.workspace(resource) ?? context.workspace();
+    const folder = workspace();
+    if (folder?.scheme !== "file") throw new Error("Pi controls require a file-backed workspace.");
+    const root = await realpath(cwd);
+    if (
+      !context.isTrusted() ||
+      this.host.resource !== resource ||
+      cwd !== this.host.cwd ||
+      workspace()?.identity !== folder.identity
+    )
+      throw new Error("Pi control workspace changed.");
+    return root;
   }
 
   /** Cold operations do not start Pi. Approval callbacks must call assertCurrent after each dialog. */
@@ -285,12 +289,11 @@ export class PiRuntimeControl {
 
   public async reloadResources(): Promise<boolean> {
     return this.withForegroundOperation("reload Pi resources", async (client, assertCurrent) => {
-      const approval = await vscode.window.showWarningMessage(
+      const approval = await this.host.context.confirm(
         "Reload approved Pi resources? This executes extension code. Launch policy remains unchanged.",
-        { modal: true },
         "Reload Resources",
       );
-      if (approval !== "Reload Resources") return false;
+      if (!approval) return false;
       await assertCurrent();
       const tree = await client.getTree();
       await this.runControl(client, assertCurrent, tree.leafId, "reload");
@@ -299,12 +302,11 @@ export class PiRuntimeControl {
   }
   public async restartSessionProcess(): Promise<boolean> {
     return this.withWorkspaceOperation("restart Pi with current launch policy", async (assertCurrent) => {
-      const approval = await vscode.window.showWarningMessage(
+      const approval = await this.host.context.confirm(
         "Restart Pi with the current launch settings and project-resource approval? This stops the foreground process, retains the session, and does not replay requests.",
-        { modal: true },
         "Restart Pi",
       );
-      if (approval !== "Restart Pi") return false;
+      if (!approval) return false;
       await assertCurrent();
       const client = this.host.client;
       const sessionId = this.host.state.sessionId;
@@ -330,12 +332,11 @@ export class PiRuntimeControl {
         subscription?.dispose();
       }
       if (uncertain) {
-        const inspected = await vscode.window.showWarningMessage(
+        const inspected = await this.host.context.confirm(
           "Pi cleanup is unverified. Inspect and stop remaining Pi processes and tools before restarting.",
-          { modal: true },
           "I Checked: Restart Pi",
         );
-        if (inspected !== "I Checked: Restart Pi") return false;
+        if (!inspected) return false;
       }
       if (
         this.disposed ||
@@ -356,7 +357,7 @@ export class PiRuntimeControl {
         );
         await verifyPackagedCommands(
           await this.requireActiveClient().getCommands(),
-          path.join(this.host.context.extensionUri.fsPath, "resources"),
+          path.join(this.host.context.extensionRoot, "resources"),
         );
         const expectedId =
           this.persistedOwnership && this.persistedOwnership !== "invalid"
@@ -462,12 +463,12 @@ export class PiRuntimeControl {
       if (event.type === "extension_error") extensionFailed = true;
     });
     try {
-      const result = action === "fork" ? await client.fork(targetId!) : await client.clone();
+      const result = action === "fork" && target ? await client.fork(target.id) : await client.clone();
       if (extensionFailed) throw new Error("Pi extension failed during branching.");
       if (!result.cancelled) {
         await verifyPackagedCommands(
           await client.getCommands(),
-          path.join(this.host.context.extensionUri.fsPath, "resources"),
+          path.join(this.host.context.extensionRoot, "resources"),
         );
         await this.host.refresh();
         if (extensionFailed || this.host.client !== client || this.host.state.sessionId === oldSessionId)
@@ -493,7 +494,7 @@ export class PiRuntimeControl {
     await assertCurrent();
     this.assertSidebarOwnership();
     if (client !== this.host.client || !client.isRunning) throw new Error("The snapshot query has an expired client.");
-    const resources = path.join(this.host.context.extensionUri.fsPath, "resources");
+    const resources = path.join(this.host.context.extensionRoot, "resources");
     await verifyPackagedCommands(await client.getCommands(), resources);
     const cwd = await realpath(this.host.cwd);
     await assertCurrent();
@@ -587,7 +588,7 @@ export class PiRuntimeControl {
     action: "reload" | "navigate",
     targetId?: string,
   ): Promise<boolean> {
-    const resources = path.join(this.host.context.extensionUri.fsPath, "resources");
+    const resources = path.join(this.host.context.extensionRoot, "resources");
     await verifyPackagedCommands(await client.getCommands(), resources);
     const cwd = await realpath(this.host.cwd);
     await assertCurrent();
@@ -665,12 +666,11 @@ export class PiRuntimeControl {
   }
   public async openInTerminal(expectedOrigin?: () => Promise<void>): Promise<void> {
     await this.withForegroundOperation("hand Pi to terminal", async (client, assertCurrent) => {
-      const approval = await vscode.window.showWarningMessage(
+      const approval = await this.host.context.confirm(
         "Hand this session to Pi in a terminal? The sidebar writer will stop. Return ownership explicitly before resuming here.",
-        { modal: true },
         "Hand Off to Terminal",
       );
-      if (approval !== "Hand Off to Terminal") return;
+      if (!approval) return;
       await expectedOrigin?.();
       await assertCurrent();
       const options = await this.host.terminalOptions();
@@ -690,12 +690,11 @@ export class PiRuntimeControl {
         subscription.dispose();
       }
       if (cleanupUnverified) {
-        const inspected = await vscode.window.showWarningMessage(
+        const inspected = await this.host.context.confirm(
           "Pi cleanup is unverified. Inspect and stop remaining Pi processes and tools before another writer starts. Continue only after that check.",
-          { modal: true },
           "I Checked: Continue Handoff",
         );
-        if (inspected !== "I Checked: Continue Handoff") return;
+        if (!inspected) return;
       }
       if (
         this.disposed ||
@@ -715,14 +714,7 @@ export class PiRuntimeControl {
       const terminalEnv: Record<string, string | null | undefined> = buildPiProcessEnvironment({}, options.env);
       for (const key of unsetEnv) terminalEnv[process.platform === "win32" ? key.toUpperCase() : key] = null;
       // Use the normalized executable and argument array, including standard Windows npm shims.
-      const terminal = vscode.window.createTerminal({
-        name: "Pi",
-        cwd: options.cwd,
-        shellPath: plan.command,
-        shellArgs: plan.args,
-        env: terminalEnv,
-      });
-      terminal.show();
+      this.host.context.openTerminal({ cwd: options.cwd, command: plan.command, args: plan.args, env: terminalEnv });
     });
   }
   public async returnFromTerminal(): Promise<boolean> {
@@ -739,14 +731,13 @@ export class PiRuntimeControl {
       const policy = this.policyFingerprint();
       const sessionFile = marker && marker !== "invalid" ? marker.sessionFile : this.host.state.sessionFile;
       const sessionId = marker && marker !== "invalid" ? marker.sessionId : this.host.state.sessionId;
-      const approval = await vscode.window.showWarningMessage(
+      const approval = await this.host.context.confirm(
         marker === "invalid"
           ? "The saved Pi ownership record is invalid. Inspect and stop all Pi terminal processes and tools before clearing it. This does not resume an unverifiable session."
           : "Confirm Pi and its tools stopped. Closure does not prove descendants stopped. Resume sidebar ownership with the current launch settings and project-resource approval despite this uncertainty?",
-        { modal: true },
         "Return Ownership",
       );
-      if (approval !== "Return Ownership") return false;
+      if (!approval) return false;
       if (
         this.disposed ||
         ownership !== this.terminal ||
@@ -765,12 +756,11 @@ export class PiRuntimeControl {
         subscription?.dispose();
       }
       if (cleanupUnverified) {
-        const inspected = await vscode.window.showWarningMessage(
+        const inspected = await this.host.context.confirm(
           "Pi cleanup remains unverified. Inspect and stop remaining processes and tools before returning ownership.",
-          { modal: true },
           "I Checked: Return Ownership",
         );
-        if (inspected !== "I Checked: Return Ownership") return false;
+        if (!inspected) return false;
       }
       if (
         this.disposed ||
@@ -794,7 +784,7 @@ export class PiRuntimeControl {
         await this.host.startSession(sessionFile, marker !== undefined && marker.sessionId === undefined, root);
         await verifyPackagedCommands(
           await this.requireActiveClient().getCommands(),
-          path.join(this.host.context.extensionUri.fsPath, "resources"),
+          path.join(this.host.context.extensionRoot, "resources"),
         );
         await this.host.refresh();
         if (

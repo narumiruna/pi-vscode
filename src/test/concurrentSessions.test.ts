@@ -9,10 +9,11 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 const mock = installVscodeMock();
 mock.QuickPickItemKind = { Separator: -1 };
 const { ConcurrentSessions } = require("../concurrentSessions") as typeof import("../concurrentSessions");
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+const { Runtime } = require("../pi/runtime/manager") as typeof import("../pi/runtime/manager");
 const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
 const { registerExtensionUiDialogs } = require("../extensionUiDialogs") as typeof import("../extensionUiDialogs");
-const { SessionWriters } = require("../sessionWriters") as typeof import("../sessionWriters");
+const { SessionWriters } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { nullLogger } = require("../logging") as typeof import("../logging");
 const { readPiInvocationSettings } = require("../vscodePi") as typeof import("../vscodePi");
 
@@ -57,7 +58,7 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
   const clients = new Map<any, any>();
   const starts: { runtime: any; resource?: import("vscode").Uri }[] = [];
   let sequence = 0;
-  const start = vi.spyOn(PiRuntimeManager.prototype, "ensureStarted").mockImplementation(async function (
+  const start = vi.spyOn(Runtime.prototype, "ensureStarted").mockImplementation(async function (
     this: any,
     resource?: import("vscode").Uri,
   ) {
@@ -131,7 +132,7 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
       this.fixtureStarting = undefined;
     }
   });
-  const runtime = new PiRuntimeManager(context, nullLogger, { sessionWriters: writers });
+  const runtime = createVscodeRuntime(context, nullLogger, { sessionWriters: writers });
   const primary = registerPiSidebar(context, runtime, nullLogger);
   const dialogs = registerExtensionUiDialogs(context, runtime);
   const manager = new ConcurrentSessions(context, runtime, primary, dialogs, writers, nullLogger);

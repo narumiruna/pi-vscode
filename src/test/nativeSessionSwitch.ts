@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
 import { PiRpcClient } from "../pi/rpc/client";
-import { PiRuntimeManager } from "../piRuntime";
+import { createVscodeRuntime } from "../runtimeHost";
 import { listRecentPiSessions } from "../sessionHistory";
 
 /** Native host registration/trust and realistic saved JSONL through fixture RPC only. */
@@ -15,7 +15,7 @@ export async function verifyNativeSessionSwitch(root: vscode.Uri): Promise<strin
     assert.ok(commands.includes(command), `Missing native session command ${command}`);
   }
   if (!vscode.workspace.isTrusted) {
-    const runtime = new PiRuntimeManager({
+    const runtime = createVscodeRuntime({
       extensionUri: vscode.Uri.file(path.resolve(__dirname, "../..")),
       workspaceState: { get: () => undefined, update: async () => {} },
       environmentVariableCollection: { clear() {} },

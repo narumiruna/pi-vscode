@@ -6,7 +6,7 @@ import { acquireOperation, hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
 afterAll(() => mock.restore());
 
 async function fixture(action: (f: any) => Promise<void>): Promise<void> {
@@ -22,7 +22,7 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
   mock.workspace.isTrusted = true;
   mock.workspace.getConfiguration = () => ({ get: (_key: string, fallback: unknown) => fallback });
   const writes: unknown[] = [];
-  const runtime = new PiRuntimeManager({
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     workspaceState: {
       get: () => undefined,
