@@ -1648,6 +1648,7 @@ export function getSidebarHtml(
     function showSessionDetail(navigate = true) {
       if (sidebar) {
         if (navigate) composerDraft?.select('session');
+        else if (sidebar.view === 'session') input.focus({ preventScroll: true });
         return;
       }
       composerDraft?.select('session');

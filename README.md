@@ -17,6 +17,8 @@ Without a permission policy, actions can run without confirmation.
 ![Pi sidebar with a sample file attachment and a question ready to send](resources/screenshots/attach-and-ask.png)
 
 Choose **Attach** and inspect the captured context before sending your question.
+To add multiple code selections, run **Pi: Ask About Selection** for each one.
+Focus returns to the composer without sending or replacing your draft.
 
 ### Review a focused edit
 
