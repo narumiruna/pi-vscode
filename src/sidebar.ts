@@ -7,17 +7,10 @@ import * as vscode from "vscode";
 import { BackgroundAgentManager } from "./backgroundAgents";
 import { type TrackedFileChange, WorkspaceChangeTracker } from "./changeTracker";
 import type { RequestCheckpoint } from "./checkpointHistory";
-import {
-  ConversationRequestGate,
-  ConversationRequestLifecycle,
-  type ConversationRequestOptions,
-  type ConversationRequestOrigin,
-  ConversationSideEffectTracker,
-  conversationRequestBehavior,
-  ExclusiveOperationGate,
-  type PiEditorConversationController,
-  type PreparedEditorRequestOptions,
-  shouldTrackConversationChanges,
+import type {
+  ConversationRequestOptions,
+  PiEditorConversationController,
+  PreparedEditorRequestOptions,
 } from "./conversationController";
 import {
   type ConversationHistoryPage,
@@ -31,6 +24,15 @@ import { ImageAssetCache, ImageAssetDeliveryTracker } from "./imageAssets";
 import { type LogEvent, type Logger, type LogMetadata, nullLogger, safeErrorCategory, safeErrorCode } from "./logging";
 import { escapeHtml, MarkdownRenderer } from "./markdown";
 import { acquireAgentOperation } from "./operationLocks";
+import {
+  ConversationRequestGate,
+  ConversationRequestLifecycle,
+  type ConversationRequestOrigin,
+  ConversationSideEffectTracker,
+  conversationRequestBehavior,
+  ExclusiveOperationGate,
+  shouldTrackConversationChanges,
+} from "./pi/sessions";
 import type { PiRpcEvent, PiRpcImage } from "./piRpcClient";
 import { deleteConversationWithTrashFallback, type PiRuntimeManager, runtimeSessionIdentityChanged } from "./piRuntime";
 import { type AgentRequestPolicy, buildAgentPrompt, type ChatReferenceContext } from "./prompts";

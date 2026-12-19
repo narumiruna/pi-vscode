@@ -3,7 +3,7 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { assertSafeFile } from "../../backgroundResults";
-import { ExclusiveOperationGate, type PiConversationController } from "../../conversationController";
+import type { PiConversationController } from "../../conversationController";
 import { addDocumentEditProposal, isDocumentWritable, registerEditPreviewProvider } from "../../editProposalController";
 import {
   assertGitReviewCurrent,
@@ -14,6 +14,7 @@ import {
   listGitReviewBases,
   scopeLabel,
 } from "../../gitSnapshots";
+import { ExclusiveOperationGate } from "../../pi/sessions";
 import type { PiRuntimeManager } from "../../piRuntime";
 import { GitReviewWorkflow, type ReviewTarget } from "../../workflows/gitReview";
 import {

@@ -4,7 +4,6 @@ import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { piConfiguration } from "./configuration";
-import { ConversationResponseCapture, ExclusiveOperationGate } from "./conversationController";
 import {
   type BashResultView,
   shellAbortDeadlineMs,
@@ -15,6 +14,7 @@ import { EditorAnnotations } from "./editorAnnotations";
 import { type ExtensionDialogRequest, ExtensionDialogRequests } from "./extensionDialogRequests";
 import { type Logger, nullLogger, type OperationId, safeErrorCategory, safeErrorCode } from "./logging";
 import { markWorkspaceCleanupUnverified } from "./operationLocks";
+import { ConversationResponseCapture, ExclusiveOperationGate } from "./pi/sessions";
 import {
   PiRpcClient,
   type PiRpcClientOptions,

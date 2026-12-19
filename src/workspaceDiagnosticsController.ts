@@ -2,10 +2,11 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { assertSafeFile } from "./backgroundResults";
-import { ExclusiveOperationGate, type PiConversationController } from "./conversationController";
+import type { PiConversationController } from "./conversationController";
 import { diagnosticDiskText } from "./diagnosticEncoding";
 import { filterFixableDiagnostics } from "./diagnosticQuickFix";
 import { addMultiFileEditProposal, isDocumentWritable, registerEditPreviewProvider } from "./editProposalController";
+import { ExclusiveOperationGate } from "./pi/sessions";
 import type { PiRuntimeManager } from "./piRuntime";
 import { assertRuntimeTarget, pickWorkspace, WorkflowDocuments, workflowCommand } from "./workflowUi";
 import {

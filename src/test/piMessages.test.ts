@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { ConversationResponseCapture } from "../conversationController";
 import { ImageAssetCache } from "../imageAssets";
+import { ConversationResponseCapture } from "../pi/sessions";
 import { piMessageContentText, piMessageThinking } from "../piMessages";
 import { installVscodeMock } from "./vscodeMock";
 

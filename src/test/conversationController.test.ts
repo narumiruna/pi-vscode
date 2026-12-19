@@ -8,7 +8,7 @@ import {
   ExclusiveOperationGate,
   requestMayHaveProducedSideEffects,
   shouldTrackConversationChanges,
-} from "../conversationController";
+} from "../pi/sessions";
 
 test("exclusive operation gates reject overlap and release idempotently", () => {
   const gate = new ConversationRequestGate();

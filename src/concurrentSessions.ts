@@ -1,10 +1,10 @@
 import { realpath } from "node:fs/promises";
 import * as vscode from "vscode";
 import { WorkspaceChangeTracker } from "./changeTracker";
-import { ExclusiveOperationGate } from "./conversationController";
 import type { ExtensionUiDialogs } from "./extensionUiDialogs";
 import { InteractiveSessionSlots } from "./interactiveSessionSlots";
 import type { Logger } from "./logging";
+import { ExclusiveOperationGate } from "./pi/sessions";
 import { PiRuntimeManager } from "./piRuntime";
 import type { SessionWriters } from "./sessionWriters";
 import { PiChatViewProvider } from "./sidebar";
