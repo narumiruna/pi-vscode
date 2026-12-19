@@ -1,23 +1,23 @@
 # RFC: Pi + Workflows — a Pi-first modular monolith for VS Code
 
-**Status:** Draft with [Git Review](../architecture.md#git-review) and [Edit Proposals](../architecture.md#focused-edit) in place.
-The remaining module moves are proposals.
+**Status:** Implemented in the workspace Extension Host.
+See the [architecture overview](../architecture.md#inside-the-extension-host) for module owners and communication paths.
 
-**Decision requested:** Decide whether to extend **Pi + Workflows** to Sessions.
+**Decision:** Use **Pi + Workflows** within one VSIX.
 Pi defines session behavior, workflows decide how to use Pi for a task, and VS Code supplies the controls and editor access.
-Keep one VSIX and the current process boundaries.
+Keep the existing process boundaries.
 
 ## Problem
 
 The [current architecture](../architecture.md) separates the webview, the workspace Extension Host, and Pi processes.
-Inside the Extension Host, a feature can still depend on the view that displays it and the runtime that executes it.
+The process boundaries alone did not separate task decisions from the view and runtime.
 
 Before the pilot, one Git Review controller received both `PiRuntimeManager` and `PiConversationController`.
 It checked session state, sent a read-only request, and could offer a fix for a finding.
-The [conversation interface](../../src/conversationController.ts) combines `sendRequest` and `addEditProposal`.
-[PiChatViewProvider](../../src/sidebar.ts) implements both, creates one Edit Proposals workflow per conversation, and coordinates request completion with history refresh.
+The [conversation interface](../../src/vscode/views/conversationController.ts) combines `sendRequest` and `addEditProposal`.
+[PiChatViewProvider](../../src/vscode/views/sidebar.ts) implements both, creates one Edit Proposals workflow per conversation, and supplies host operations to Sessions.
 
-A maintainer changing review behavior must therefore understand which checks belong to Git, which belong to a Pi session, and which run in the Sidebar.
+Before the change, a maintainer changing review behavior had to understand which checks belong to Git, which belong to a Pi session, and which run in the Sidebar.
 Moving these files into separate directories would leave that dependency intact.
 
 ## Goals and non-goals
@@ -31,7 +31,7 @@ The problem is coordination within a window, not horizontal scaling.
 This RFC does not introduce a server, a message broker, an actor framework, separate packages, or an SDK runtime inside the Extension Host.
 It preserves the [separate launch paths](../architecture.md#other-pi-processes) for `@pi` chat, inline completions, background tasks, and isolated helpers.
 
-## Proposal
+## Decision
 
 ### Use Pi terms first
 
@@ -92,12 +92,12 @@ flowchart TB
     Pi <--> History[(Session JSONL)]
 ```
 
-### Proposed locations
+### Module boundaries
 
 All four groups run in the workspace Extension Host.
-Create a directory only when its module migrates.
+Keep one public entry point for each responsibility.
 
-| Proposed location | Responsibility | Must not own |
+| Location | Responsibility | Must not own |
 | --- | --- | --- |
 | `src/pi/sessions/` | Bind requests, steering, follow-up, cancellation, and history refresh to the originating Pi session. | A second persistent session tree or the selected webview. |
 | `src/pi/runtime/` | Manage Pi startup, shutdown, and cleanup for each interactive runtime. | Git Review rules or view selection. |
@@ -134,7 +134,7 @@ Do not create a module for every Pi noun: selecting a model belongs to Sessions 
    Keep Git commands, RPC, dialogs, and document edits outside these functions.
 4. Check the migrated boundaries in `src/test/` using TypeScript module resolution.
    Reject imports of another module's private files, cycles between migrated modules, and imports that violate the rules above.
-   For example, a workflow may import the public Sessions contract but not `PiRuntimeManager`, even through a public entry point.
+   For example, a workflow may import the public Sessions contract but not Runtime, even through a public entry point.
    Apply these checks to type-only imports as well as runtime imports.
    Test both a permitted import and a rejected import so the check cannot pass by scanning no files.
 
@@ -148,7 +148,7 @@ A session ID alone does not prove that an old callback still belongs to the curr
   Reject stale view messages and recheck the client generation, session, workspace, and cancellation before dispatch.
   A late response must not update a replacement session.
 - **Per window:** Keep one Primary runtime and the existing [eight additional slots](../security.md#shared-runtime-limit-and-admission) shared by auxiliary Sidebar and editor sessions.
-  Retain one [writer registry](../../src/sessionWriters.ts) for canonical session file paths and one [operation registry](../../src/operationLocks.ts) for canonical workspace roots.
+  Retain one [writer registry](../../src/pi/sessions/sessionWriters.ts) for canonical session file paths and one [operation registry](../../src/workspace/operations/index.ts) for canonical workspace roots.
   If cleanup is uncertain, retain the writer and slot reservations and block exclusive work on the affected root until reload.
 - **Per request:** Keep [ordinary tool permissions](../security.md#tool-and-shell-permissions) distinct from [read-only proposal generation](../security.md#focused-edits).
   Ordinary requests retain checkpoint capture before dispatch and shared workspace access through settlement.
@@ -208,7 +208,7 @@ Changing the selected hunks requires a new preview.
 ### Migration and verification
 
 Keep command IDs, configuration and storage keys, Pi session files, RPC records, and webview messages compatible.
-The pilot requires no data migration, new process, or user setting.
+The change requires no data migration, new process, or user setting.
 Keep one active implementation of each operation so a rollback never requires reconciling two writers.
 
 1. **Establish the baseline.**
@@ -218,15 +218,18 @@ Keep one active implementation of each operation so a rollback never requires re
    Keep [finding validation](../../src/workflows/gitReview/findings.ts) and review decisions in `src/workflows/gitReview/`.
    Keep [command registration](../../src/vscode/commands/index.ts) in `src/vscode/commands/` and [finding presentation](../../src/vscode/views/index.ts) in `src/vscode/views/`.
    Wire the workflow to Primary in `src/extension.ts`.
-   Run the boundary check without requiring the rest of the proposed directories to exist.
+   Keep the workflow independent of the runtime and VS Code.
 3. **Isolate Edit Proposals.**
    The [workflow](../../src/workflows/editProposals/index.ts) owns proposal state, hunk selection, and preview validity.
-   The [host adapter](../../src/editProposalController.ts) opens diffs, validates targets, and submits workspace edits.
+   The [host adapter](../../src/vscode/commands/editProposalController.ts) opens diffs, validates targets, and submits workspace edits.
    Test [partial previews](../../src/test/editPlan.test.ts) without VS Code and [cleared proposals](../../src/test/editProposalLifecycle.test.ts) during asynchronous validation.
-4. **Evaluate before moving Sessions.**
-   Review the evidence below before moving session ownership to `src/pi/sessions/`.
-   If a migration fails its checks, revert the affected workflow and its wiring together.
-   Leave unrelated features in place and update the [architecture overview](../architecture.md) only as changes land.
+4. **Apply the pilot checks to the other modules.**
+   The [Sessions tests](../../src/test/sessionRequest.test.ts) distinguish submission from settlement and history refresh.
+   [Writer admission](../../src/test/sessionSwitchRuntime.test.ts) must reject a replaced destination before switch RPC.
+   [Queue tests](../../src/test/sessionQueueShell.test.ts) replace the active client during resource validation.
+   The [Test Repair](../../src/test/testRepairWorkflow.test.ts) and [Diagnostics](../../src/test/diagnosticsWorkflow.test.ts) tests use injected operations without starting VS Code.
+   The [packaged smoke test](../../scripts/fixtures/bundled-runtime/smoke.mjs) checks capture and settlement with the archived worker.
+   Revert a failed migration with its consumer wiring, not by changing stored session data.
 
 | Acceptance check | Required evidence |
 | --- | --- |
@@ -253,11 +256,13 @@ Use the [module boundary tests](../../src/test/moduleBoundaries.test.ts) to chec
   Package exports can enforce stronger isolation, but separate builds and dependency management add cost to a single VSIX.
   Reconsider packages if a second consumer needs to release a module independently.
 
-The proposed design adds explicit contracts and tests that maintainers must keep current.
+This decision adds explicit contracts and tests that maintainers must keep current.
 Its value depends on removing concrete dependencies, not on the number of new directories.
 
-## Questions for reviewers
+## Review criteria
 
-1. Do the Git Review and Edit Proposals tests cover the ownership rules needed to move Sessions next?
-2. Should Git Review supply a validation callback to Edit Proposals, or should the host keep it behind an opaque review ID with explicit expiry?
-3. Which import checks should apply to the next module before it can replace its current controller?
+1. Does each operation check its original session, client and workspace after asynchronous work?
+2. Does each proposed change still use the conversation's preview plan and the shared workspace lock?
+   Keep Git Review's validation callback on Preview and Apply instead of adding a second registry.
+3. Can the new rule run with plain data and injected operations, or does it require a VS Code adapter?
+   Keep platform dependencies out of Pi, workflows and workspace modules.

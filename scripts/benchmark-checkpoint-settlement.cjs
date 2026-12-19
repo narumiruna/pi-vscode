@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: wait } = require("node:timers/promises");
-const { transformSync } = require("esbuild");
+const stageBaseline = require("./benchmark-checkpoint-baseline.cjs");
 
 const repository = path.resolve(__dirname, "..");
 const commit = process.argv[2] ?? "5fef13b";
@@ -13,27 +13,9 @@ const prototype = process.argv[3] && path.resolve(process.argv[3]);
 const samples = Number(process.env.CHECKPOINT_BENCH_SAMPLES ?? 24);
 assert.match(commit, /^[a-f0-9]{7,40}$/);
 assert.ok(Number.isInteger(samples) && samples > 0);
-const controlledPaths = new Set(["changeTracker", "checkpointCapture", "checkpointCaptureHost", "checkpointWorker"]);
 const primaryFiles = 9800;
 const before = "// checkpoint fixture\n".repeat(40);
 const percentile = (values, p) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1];
-
-// Isolated transpilation. Do not write to the shared extension build directory.
-function stage(dir, baseline) {
-  fs.mkdirSync(dir);
-  fs.mkdirSync(path.join(dir, "test"));
-  fs.symlinkSync(path.join(repository, "node_modules"), path.join(dir, "node_modules"), "junction");
-  const entries = fs.readdirSync(path.join(repository, "src")).filter((name) => name.endsWith(".ts"));
-  for (const file of [...entries, "test/vscodeMock.ts"]) {
-    const name = file.slice(0, -3);
-    const text = !controlledPaths.has(name) || (!baseline && !prototype)
-      ? fs.readFileSync(path.join(repository, "src", file), "utf8")
-      : baseline
-        ? execFileSync("git", ["show", `${commit}:src/${file}`], { cwd: repository, encoding: "utf8" })
-        : fs.readFileSync(path.join(prototype, file), "utf8");
-    fs.writeFileSync(path.join(dir, `${name}.js`), transformSync(text, { loader: "ts", format: "cjs", target: "es2022" }).code);
-  }
-}
 
 function fixture(root, count, large) {
   fs.mkdirSync(root);
@@ -92,15 +74,19 @@ const summary = (rows) => Object.fromEntries(["timer", "elapsed"].map((key) => {
 
 async function main() {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-settlement-bench-")));
-  const directories = [path.join(base, "baseline"), path.join(base, "candidate")];
+  const out = path.join(repository, "out");
+  const mock = require(path.join(out, "test/vscodeMock.js")).installVscodeMock();
   const pools = [];
-  let mock;
   try {
-    stage(directories[0], true);
-    stage(directories[1], false);
-    mock = require(path.join(directories[0], "test/vscodeMock.js")).installVscodeMock();
-    const types = directories.map((dir) => require(path.join(dir, "changeTracker.js")).WorkspaceChangeTracker);
-    for (const dir of directories) pools.push(require(path.join(dir, "checkpointCaptureHost.js")).checkpointCaptureWorker);
+    pools.push(stageBaseline(path.join(base, "baseline"), commit, { worker: true }));
+    // Optional legacy prototype sources replace only the original benchmark's measured files.
+    pools.push(prototype
+      ? stageBaseline(path.join(base, "candidate"), commit, { worker: true, prototype })
+      : {
+          WorkspaceChangeTracker: require(path.join(out, "vscode/views/changeTracker.js")).WorkspaceChangeTracker,
+          close: require(path.join(out, "workspace/checkpoints")).closeCheckpointWorker,
+        });
+    const types = pools.map((pool) => pool.WorkspaceChangeTracker);
     const root = path.join(base, "workspace");
     const largeRoot = path.join(base, "workspace-large");
     const secondRoot = path.join(base, "workspace-other");

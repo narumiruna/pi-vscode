@@ -464,6 +464,7 @@ The Pi button in the editor title opens Sessions.
 #### Ask about a selection
 
 **Ask About Selection** adds selected text to the **Primary** Sidebar composer without sending it or replacing your draft.
+Each time you add a selection, focus returns to the composer.
 Repeat for other selections, then describe what to discuss or change for each file or range.
 Remove references individually or capture the same range again to update its snapshot.
 Range labels use one-based lines and columns and exclude the end position.

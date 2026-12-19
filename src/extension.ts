@@ -1,28 +1,31 @@
 import * as vscode from "vscode";
-import { WorkspaceChangeTracker } from "./changeTracker";
-import { registerPiChat } from "./chat";
-import { checkpointCaptureWorker } from "./checkpointCaptureHost";
-import { ConcurrentSessions } from "./concurrentSessions";
-import { registerDebugContext } from "./debugContextController";
-import { registerEditorActions } from "./editorActions";
-import { registerExtensionUiDialogs } from "./extensionUiDialogs";
 import { registerInlineCompletions } from "./inlineCompletion";
-import { InteractiveSessionSlots } from "./interactiveSessionSlots";
 import { removeLegacyGlobalBridgeExtensions } from "./legacyBridge";
 import { type LogMetadata, PiLogger, safeErrorCategory, safeErrorCode } from "./logging";
-import { registerNativePiManagement } from "./nativePiController";
-import { registerPiCompatibility } from "./piCompatibility";
-import { PiRuntimeManager } from "./piRuntime";
-import { registerProviderAuthentication } from "./providerAuth";
-import { SessionWriters } from "./sessionWriters";
-import { registerSettingsPanel } from "./settingsPanel";
-import { PiChatViewProvider, registerPiSidebar } from "./sidebar";
-import { SidebarSessions } from "./sidebarSessions";
-import { registerTestRepair } from "./testRepairController";
-import { registerGitReview } from "./vscode/commands";
-import { abortAllPiInvocations, initializePiRuntime } from "./vscodePi";
-import { registerWorkspaceDiagnostics } from "./workspaceDiagnosticsController";
-import { registerWorktreeCommand } from "./worktreeController";
+import { InteractiveSessionSlots, SessionWriters } from "./pi/sessions";
+import { createVscodeRuntime } from "./runtimeHost";
+import { abortAllPiInvocations, registerPiChat } from "./vscode/chat";
+import {
+  registerDebugContext,
+  registerEditorActions,
+  registerGitReview,
+  registerPiCompatibility,
+  registerProviderAuthentication,
+  registerSessionTransfer,
+  registerTestRepair,
+  registerWorkspaceDiagnostics,
+  registerWorktreeCommand,
+} from "./vscode/commands";
+import { initializePiRuntime, registerNativePiManagement, registerSettingsPanel } from "./vscode/settings";
+import {
+  ConcurrentSessions,
+  PiChatViewProvider,
+  registerExtensionUiDialogs,
+  registerPiSidebar,
+  SidebarSessions,
+  WorkspaceChangeTracker,
+} from "./vscode/views";
+import { closeCheckpointWorker } from "./workspace/checkpoints";
 
 let shutdownSessions: (() => Promise<void>) | undefined;
 
@@ -83,7 +86,7 @@ async function activateWithLogger(
     throw new Error(`Could not remove the legacy global Pi bridge extension: ${formatError(error)}`, { cause: error });
   }
   const writers = new SessionWriters();
-  const runtime = new PiRuntimeManager(context, logger, { sessionWriters: writers });
+  const runtime = createVscodeRuntime(context, logger, { sessionWriters: writers });
   context.subscriptions.push(
     runtime,
     vscode.commands.registerCommand("pi.clearAnnotations", () => runtime.clearAnnotations()),
@@ -94,6 +97,7 @@ async function activateWithLogger(
   await runtime.initializeBridge();
   stage("registration");
   const dialogs = registerExtensionUiDialogs(context, runtime);
+  registerSessionTransfer(context, runtime);
   const conversation = registerPiSidebar(context, runtime, logger);
   const slots = new InteractiveSessionSlots();
   const sessions = new ConcurrentSessions(context, runtime, conversation, dialogs, writers, logger, slots);
@@ -154,7 +158,7 @@ async function activateWithLogger(
 
 export async function deactivate(): Promise<void> {
   abortAllPiInvocations();
-  await Promise.allSettled([shutdownSessions?.(), checkpointCaptureWorker.close()]);
+  await Promise.allSettled([shutdownSessions?.(), closeCheckpointWorker()]);
   shutdownSessions = undefined;
 }
 

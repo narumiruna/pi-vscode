@@ -4,7 +4,7 @@ import {
   parseVscodeBridgeRequest,
   serializeVscodeBridgeEvent,
   VscodeBridgeLineDecoder,
-} from "../vscodeBridgeProtocol";
+} from "../pi/bridge";
 
 test("VscodeBridgeLineDecoder uses strict LF framing across UTF-8 chunks", () => {
   const lines: string[] = [];

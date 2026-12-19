@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import { installVscodeMock } from "./vscodeMock";
 
 const vscode = installVscodeMock();
+const subscribe = () => ({ dispose() {} });
+vscode.debug = {
+  onDidChangeActiveStackItem: subscribe,
+  registerDebugAdapterTrackerFactory: subscribe,
+  onDidTerminateDebugSession: subscribe,
+};
 const restored: (() => void)[] = [];
 function replace(module: string, name: string, value: unknown): void {
   const exports = require(module);
@@ -13,7 +19,7 @@ function replace(module: string, name: string, value: unknown): void {
 }
 
 replace(
-  "../sidebarSessions",
+  "../vscode/views/sidebarSessions",
   "SidebarSessions",
   class {
     async shutdown() {}
@@ -29,39 +35,30 @@ replace("../legacyBridge", "removeLegacyGlobalBridgeExtensions", async () => {
   migrationChannelCounts.push(vscode.outputChannels.length);
   if (failMigration) throw Object.assign(new Error("PRIVATE_ACTIVATION_SENTINEL"), { code: "EACCES" });
 });
-replace(
-  "../piRuntime",
-  "PiRuntimeManager",
-  class {
-    constructor(
-      _context: unknown,
-      public logger: unknown,
-    ) {
-      createdRuntime++;
-    }
-    async initializeControlOwnership() {}
+replace("../runtimeHost", "createVscodeRuntime", (_context: unknown, logger: unknown) => {
+  createdRuntime++;
+  return {
+    logger,
+    async initializeControlOwnership() {},
     async initializeBridge() {
       if (failBridge) throw new Error("PRIVATE_ACTIVATION_SENTINEL");
-    }
-    clearAnnotations() {}
+    },
+    clearAnnotations() {},
     broadcastToPi() {
       return 0;
-    }
-    dispose() {}
-  },
-);
+    },
+    dispose() {},
+  };
+});
 for (const [module, method] of [
-  ["../chat", "registerPiChat"],
-  ["../debugContextController", "registerDebugContext"],
-  ["../editorActions", "registerEditorActions"],
-  ["../extensionUiDialogs", "registerExtensionUiDialogs"],
-  ["../nativePiController", "registerNativePiManagement"],
-  ["../piCompatibility", "registerPiCompatibility"],
-  ["../providerAuth", "registerProviderAuthentication"],
-  ["../settingsPanel", "registerSettingsPanel"],
-  ["../sidebar", "registerPiSidebar"],
-  ["../testRepairController", "registerTestRepair"],
-  ["../workspaceDiagnosticsController", "registerWorkspaceDiagnostics"],
+  ["../vscode/chat/chat", "registerPiChat"],
+  ["../vscode/commands/editorActions", "registerEditorActions"],
+  ["../vscode/views/extensionUiDialogs", "registerExtensionUiDialogs"],
+  ["../vscode/settings/nativePiController", "registerNativePiManagement"],
+  ["../vscode/commands/piCompatibility", "registerPiCompatibility"],
+  ["../vscode/commands/providerAuth", "registerProviderAuthentication"],
+  ["../vscode/settings/settingsPanel", "registerSettingsPanel"],
+  ["../vscode/views/sidebar", "registerPiSidebar"],
 ])
   replace(module!, method!, () => undefined);
 const { activate } = require("../extension") as typeof import("../extension");
@@ -86,12 +83,15 @@ beforeEach(() => {
   vscode.outputChannels.length = 0;
 });
 
-test("activation registers each Git Review command exactly once", async () => {
+test("activation registers each workflow command exactly once", async () => {
   const ctx = context();
   const register = vi.spyOn(vscode.commands, "registerCommand");
   try {
     await activate(ctx);
     for (const id of [
+      "pi.fixWorkspaceDiagnostics",
+      "pi.repairFailedTest",
+      "pi.askDebugContext",
       "pi.askReviewFinding",
       "pi.fixReviewFinding",
       "pi.reviewChanges",

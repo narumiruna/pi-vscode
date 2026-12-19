@@ -5,18 +5,18 @@ import path from "node:path";
 import type { MockInstance } from "vitest";
 import type * as vscode from "vscode";
 import type { EditorAnnotations } from "../editorAnnotations";
-import type { ExtensionDialogRequest } from "../extensionDialogRequests";
-import { acquireAgentOperation, acquireOperation } from "../operationLocks";
-import type { PiRpcClientOptions, PiRpcEvent, PiRpcClient as RpcClient } from "../piRpcClient";
-import type { PiRuntimeOptions } from "../piRuntime";
-import type { PiRuntimeControl } from "../piRuntimeControl";
-import { SessionInUseError, SessionWriters } from "../sessionWriters";
+import type { PiRpcClientOptions, PiRpcEvent, PiRpcClient as RpcClient } from "../pi/rpc";
+import type { PiRuntimeControl } from "../pi/runtime/control";
+import type { ExtensionDialogRequest } from "../pi/sessions";
+import { SessionInUseError, SessionWriters } from "../pi/sessions";
+import type { PiRuntimeOptions } from "../runtimeHost";
+import { acquireAgentOperation, acquireOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-const { PiRpcClient } = require("../piRpcClient") as typeof import("../piRpcClient");
-const operationLocks = require("../operationLocks") as typeof import("../operationLocks");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
+const operationLocks = require("../workspace/operations") as typeof import("../workspace/operations");
 afterAll(() => mock.restore());
 
 const restoreKey = "pi.rpc.sessionPath.v1";
@@ -69,7 +69,7 @@ interface RuntimeInternals {
 }
 
 interface RuntimeHandle {
-  runtime: InstanceType<typeof PiRuntimeManager>;
+  runtime: ReturnType<typeof createVscodeRuntime>;
   internal: RuntimeInternals;
   reads: string[];
   writes: { key: string; value: unknown }[];
@@ -102,7 +102,7 @@ async function fixture(action: (f: RuntimeFixture) => Promise<void>): Promise<vo
   mock.workspace.fs = { delete: async () => {} };
   mock.window.activeTextEditor = undefined;
   const writers = new SessionWriters();
-  const runtimes: InstanceType<typeof PiRuntimeManager>[] = [];
+  const runtimes: ReturnType<typeof createVscodeRuntime>[] = [];
   const clients: RpcClient[] = [];
   const transports = new WeakMap<RpcClient, Transport>();
   const transport = (client: RpcClient | undefined): Transport => {
@@ -169,7 +169,7 @@ async function fixture(action: (f: RuntimeFixture) => Promise<void>): Promise<vo
         environment.set(key, value);
       },
     };
-    const runtime = new PiRuntimeManager(
+    const runtime = createVscodeRuntime(
       {
         extensionUri: MockUri.file(process.cwd()),
         workspaceState: {

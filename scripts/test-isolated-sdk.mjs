@@ -11,7 +11,7 @@ const { runIsolatedPiHelper, buildIsolatedPiHelperArguments, buildIsolatedPiHelp
 const { validateSessionJsonl, hashSessionEntries } = require("../out/sessionTransfer.js");
 const { planPiSpawn } = require("../out/piSpawn.js");
 const { PiProcessOwner } = require("../out/piProcess.js");
-const { verifyPackagedCommands } = require("../out/piControl.js");
+const { verifyPackagedCommands } = require("../out/pi/rpc/index.js");
 
 // Exercise the actual command context after opening a same-cwd file outside the configured session directory.
 async function verifySessionLocation(invocation, directory, input) {

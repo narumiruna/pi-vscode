@@ -3,7 +3,7 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
 vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
 
 test("only explicit idle composer submissions use shell; literal escapes use prompts and attachments/queue/other origins reject", async () => {
   const subscription = () => ({ dispose() {} });

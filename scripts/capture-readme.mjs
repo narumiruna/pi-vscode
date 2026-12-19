@@ -6,7 +6,7 @@ import { chromium } from "playwright-core";
 // Capture the real sidebar document with sample data and simulated VS Code IPC.
 // No Pi process, provider, workspace files, or native Preview/Apply actions are used.
 const require = createRequire(import.meta.url);
-const { getSidebarHtml } = require("../out/sidebarHtml.js");
+const { getSidebarHtml } = require("../out/vscode/views/sidebarHtml.js");
 const { renderSafeMarkdown } = require("../out/markdown.js");
 const output = new URL("../resources/screenshots/", import.meta.url);
 await mkdir(output, { recursive: true });

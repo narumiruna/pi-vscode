@@ -6,7 +6,7 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 const { initializePiRuntime, readPiInvocationOptions, readPiInvocationSettings } =
-  require("../vscodePi") as typeof import("../vscodePi");
+  require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
 afterAll(() => mock.restore());
 
 test("runtime settings preserve User, Workspace and folder overrides, including saved legacy pi", () => {
@@ -42,7 +42,8 @@ test("runtime settings preserve User, Workspace and folder overrides, including 
 
 test("native configuration forms remain readable without packaged runtime assets", async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-passive-form-")));
-  const { NativePiAccess } = require("../nativePiAccess") as typeof import("../nativePiAccess");
+  const { NativePiAccess } =
+    require("../vscode/settings/nativePiAccess") as typeof import("../vscode/settings/nativePiAccess");
   initializePiRuntime(path.join(root, "missing-extension"));
   mock.workspace.getConfiguration = () => ({ get: (_key: string, fallback: unknown) => fallback });
   mock.workspace.workspaceFolders = [{ uri: MockUri.file(root) }];
@@ -50,7 +51,7 @@ test("native configuration forms remain readable without packaged runtime assets
   vi.stubEnv("PI_CODING_AGENT_DIR", path.join(root, "agent"));
   try {
     const access = new NativePiAccess(
-      { currentCwd: root } as unknown as import("../piRuntime").PiRuntimeManager,
+      { currentCwd: root } as unknown as import("../runtimeHost").VscodeRuntime,
       () => false,
     );
     const files = await access.files("settings");

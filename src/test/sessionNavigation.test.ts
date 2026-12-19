@@ -6,8 +6,8 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
 vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-const history = require("../sessionHistory") as typeof import("../sessionHistory");
-const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+const history = require("../pi/sessions/sessionHistory") as typeof import("../pi/sessions/sessionHistory");
+const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
 afterAll(() => vscode.restore());
 afterEach(() => vi.restoreAllMocks());
 

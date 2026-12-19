@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { bundledPiVersion, resolvePiRuntime, supportsBundledPi } from "../piRuntimeSelection";
+import { bundledPiVersion, resolvePiRuntime, supportsBundledPi } from "../pi/runtime";
 import { buildPiProcessEnvironment } from "../piSpawn";
 
 async function fixture(action: (root: string, pkg: string) => Promise<void>) {

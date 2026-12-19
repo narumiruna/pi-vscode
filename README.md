@@ -17,6 +17,8 @@ Without a permission policy, actions can run without confirmation.
 ![Pi sidebar with a sample file attachment and a question ready to send](resources/screenshots/attach-and-ask.png)
 
 Choose **Attach** and inspect the captured context before sending your question.
+To add multiple code selections, run **Pi: Ask About Selection** for each one.
+Focus returns to the composer without sending or replacing your draft.
 
 ### Review a focused edit
 
@@ -79,6 +81,7 @@ For shortcuts, see [slash commands](docs/user-guide.md#focused-workflows), [edit
 
 Use **Pi: Switch Session** to work in another conversation while a request runs.
 Editor actions, review, repair, and terminal handoff still target the **Primary** Sidebar session, not the selected conversation.
+If the active request changes while Pi checks a queued instruction, Pi does not send it to the new request.
 If Pi blocks a draft after replacing the session, verify the session and clear the retained text before sending.
 
 See the [status icon legend](docs/user-guide.md#concurrent-sidebar-sessions) or use a screen reader to hear a session's status.

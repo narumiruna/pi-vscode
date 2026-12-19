@@ -117,16 +117,18 @@ async function fixture(alias = false) {
     getText: () => "source\n",
   });
   for (const module of [
-    "../sidebarFileCompletion",
-    "../sidebarAttachments",
-    "../sidebarHelpers",
-    "../workflowUi",
-    "../configuration",
+    "../vscode/views/sidebarFileCompletion",
+    "../vscode/views/sidebarAttachments",
+    "../vscode/views/sidebarHelpers",
+    "../vscode/views/workflowUi",
+    "../vscode/settings",
+    "../vscode/settings/configuration",
   ])
     delete require.cache[require.resolve(module)];
-  const { SidebarAttachmentManager } = require("../sidebarAttachments") as typeof import("../sidebarAttachments");
+  const { SidebarAttachmentManager } =
+    require("../vscode/views/sidebarAttachments") as typeof import("../vscode/views/sidebarAttachments");
   const { SidebarFileCompletion, fileCompletionLimits } =
-    require("../sidebarFileCompletion") as typeof import("../sidebarFileCompletion");
+    require("../vscode/views/sidebarFileCompletion") as typeof import("../vscode/views/sidebarFileCompletion");
   const notices: string[] = [];
   const attachments = new SidebarAttachmentManager({
     maxAttachments: 8,
@@ -537,7 +539,7 @@ test("dirty versions, retargeted root aliases and nested parent swaps fail befor
     await assert.rejects(
       f.attachments.attachCompletion(candidate as any, async () => {
         const { validateCompletionCandidate } =
-          require("../sidebarFileCompletion") as typeof import("../sidebarFileCompletion");
+          require("../vscode/views/sidebarFileCompletion") as typeof import("../vscode/views/sidebarFileCompletion");
         await validateCompletionCandidate(candidate as any);
       }),
       /changed/,
@@ -550,7 +552,8 @@ test("dirty versions, retargeted root aliases and nested parent swaps fail befor
 test("selection is single-use, attachment bounds are atomic, and search configuration is explicit", async () => {
   const f = await fixture();
   try {
-    const { isWebviewMessage } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { isWebviewMessage } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     assert.equal(
       isWebviewMessage({ type: "fileCompletionQuery", id: 1, revision: 0, text: "@", token: token("@") }, 100),
       true,

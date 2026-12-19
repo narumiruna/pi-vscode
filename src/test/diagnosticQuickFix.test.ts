@@ -4,7 +4,7 @@ import {
   type DiagnosticLike,
   filterFixableDiagnostics,
   selectDiagnosticAtPosition,
-} from "../diagnosticQuickFix";
+} from "../workflows/diagnostics";
 
 const warning: DiagnosticLike = {
   severity: 1,

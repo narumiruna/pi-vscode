@@ -3,7 +3,8 @@ import path from "node:path";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
-const { registerWorktreeCommand } = require("../worktreeController") as typeof import("../worktreeController");
+const { registerWorktreeCommand } =
+  require("../vscode/commands/worktreeController") as typeof import("../vscode/commands/worktreeController");
 vscode.restore();
 
 const command = "pi.newWorktreeInNewWindow";

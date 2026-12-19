@@ -12,8 +12,8 @@ const privateError = (code?: string) =>
 function fixture() {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  delete require.cache[require.resolve("../sidebar")];
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  delete require.cache[require.resolve("../vscode/views/sidebar")];
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const records: Array<{ level: LogLevel; event: LogEvent; metadata?: LogMetadata }> = [];
   const posted: Record<string, unknown>[] = [];
   const shows: boolean[] = [];
@@ -99,7 +99,7 @@ test("runtime notices never retain raw details or duplicate logs and Show Output
 
 test("oversized history logs frame-too-large and keeps raw diagnostics out of notices", async () => {
   const f = fixture();
-  const { RpcFrameTooLargeError } = require("../rpcFrame") as typeof import("../rpcFrame");
+  const { RpcFrameTooLargeError } = require("../pi/rpc") as typeof import("../pi/rpc");
   try {
     const error = new RpcFrameTooLargeError();
     error.message = sentinel;
@@ -234,7 +234,7 @@ test.each(["composer", "editor", "retry"])(
 for (const accepted of [false, true]) {
   test(`permanent deletion confirmation ${accepted ? "accepted" : "cancelled"} preserves the runtime operation ID`, async () => {
     const f = fixture();
-    const { SessionTrashUnavailableError } = require("../piRuntime") as typeof import("../piRuntime");
+    const { SessionTrashUnavailableError } = require("../pi/sessions") as typeof import("../pi/sessions");
     try {
       const confirmations: unknown[][] = [];
       f.vscode.window.showWarningMessage = async (...args: unknown[]) => {

@@ -5,6 +5,16 @@ import path from "node:path";
 import * as vscode from "vscode";
 import { AnnotationThreadPrototype } from "./annotationThreadPrototype";
 
+function activeCheckpointWorker() {
+  const extension = vscode.extensions.getExtension("narumi.narumi-pi");
+  assert.ok(extension?.isActive);
+  const host = require.resolve(
+    path.join(extension.extensionPath, "out/workspace/checkpoints/checkpointCaptureHost.js"),
+  );
+  assert.ok(require.cache[host], "pause the active extension's checkpoint worker, not a new instance");
+  return (require(host) as typeof import("../workspace/checkpoints/checkpointCaptureHost")).checkpointCaptureWorker;
+}
+
 export async function run(): Promise<void> {
   const directory = process.env.PI_VSCODE_UI_FIXTURE;
   assert.ok(directory);
@@ -97,11 +107,7 @@ export async function run(): Promise<void> {
             result = await vscode.commands.executeCommand(request.command, ...(request.args ?? []));
             break;
           case "holdCheckpointCaptureOnce": {
-            const extension = vscode.extensions.getExtension("narumi.narumi-pi");
-            assert.ok(extension);
-            const { checkpointCaptureWorker } = require(
-              path.join(extension.extensionPath, "out/checkpointCaptureHost.js"),
-            ) as typeof import("../checkpointCaptureHost");
+            const checkpointCaptureWorker = activeCheckpointWorker();
             const original = checkpointCaptureWorker.capture;
             checkpointCaptureWorker.capture = async (_root, _dirty, signal, _accept) => {
               checkpointCaptureWorker.capture = original;
@@ -115,11 +121,7 @@ export async function run(): Promise<void> {
             break;
           }
           case "holdCheckpointSettlementOnce": {
-            const extension = vscode.extensions.getExtension("narumi.narumi-pi");
-            assert.ok(extension);
-            const { checkpointCaptureWorker } = require(
-              path.join(extension.extensionPath, "out/checkpointCaptureHost.js"),
-            ) as typeof import("../checkpointCaptureHost");
+            const checkpointCaptureWorker = activeCheckpointWorker();
             const original = checkpointCaptureWorker.settle;
             checkpointCaptureWorker.settle = async (...args) => {
               checkpointCaptureWorker.settle = original;

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { acquireOperation, hasOperation } from "../operationLocks";
 import { type EditProposalInput, EditProposalWorkflow } from "../workflows/editProposals";
+import { acquireOperation, hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
@@ -67,7 +67,7 @@ test("multi-file proposal previews chosen hunks, rejects stale/readonly/foreign 
     previewTexts.push(providers.get(after.scheme).provideTextDocumentContent(after));
   };
   const { addMultiFileEditProposal, registerEditPreviewProvider } =
-    require("../editProposalController") as typeof import("../editProposalController");
+    require("../vscode/commands/editProposalController") as typeof import("../vscode/commands/editProposalController");
   const previews = registerEditPreviewProvider(context);
   await writeFile(a.uri.fsPath, a.text);
   await writeFile(b.uri.fsPath, b.text);

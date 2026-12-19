@@ -8,8 +8,9 @@ test("Trash classification is narrow and permanent deletion stays bound to the o
   const vscode = installVscodeMock();
   const root = mkdtempSync(path.join(os.tmpdir(), "pi-delete-target-"));
   try {
-    const { isTrashUnavailableError, PiRuntimeManager, runtimeSessionIdentityChanged } =
-      require("../piRuntime") as typeof import("../piRuntime");
+    const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+    const { runtimeSessionIdentityChanged } = require("../pi/runtime") as typeof import("../pi/runtime");
+    const { isTrashUnavailableError } = require("../pi/sessions") as typeof import("../pi/sessions");
     const originalIdentity = { sessionFile: "/sessions/original.jsonl", sessionId: "original" };
     assert.equal(runtimeSessionIdentityChanged(originalIdentity, originalIdentity), false);
     assert.equal(
@@ -51,7 +52,7 @@ test("Trash classification is narrow and permanent deletion stays bound to the o
         rmSync(uri.fsPath);
       },
     };
-    const runtime = new PiRuntimeManager({
+    const runtime = createVscodeRuntime({
       extensionUri: MockUri.file(process.cwd()),
       environmentVariableCollection: { clear() {} },
     } as any);
@@ -76,8 +77,8 @@ test("Trash classification is narrow and permanent deletion stays bound to the o
 test("conversation deletion releases unreachable recovered attachment handles", async () => {
   const vscode = installVscodeMock();
   try {
-    const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-    const runtime = new PiRuntimeManager({
+    const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+    const runtime = createVscodeRuntime({
       extensionUri: MockUri.file(process.cwd()),
       workspaceState: { get: () => undefined, update: async () => {} },
       environmentVariableCollection: { clear() {} },
@@ -91,10 +92,10 @@ test("conversation deletion releases unreachable recovered attachment handles", 
       commands: [],
       recoveredDrafts: [{ id: "recovered", text: "draft", uncertain: false, hasAttachments: true }],
     };
-    internal.recoveredAttachmentHandles.set("recovered", { restore() {}, bytes: 5 * 1024 * 1024 });
+    internal.queue.recoveredAttachmentHandles.set("recovered", { restore() {}, bytes: 5 * 1024 * 1024 });
     internal.ensureStarted = async () => {};
     await internal.finishDeletedSession();
-    assert.equal(internal.recoveredAttachmentHandles.size, 0);
+    assert.equal(internal.queue.recoveredAttachmentHandles.size, 0);
     assert.equal(runtime.currentState.recoveredDrafts, undefined);
     runtime.dispose();
   } finally {
@@ -105,8 +106,9 @@ test("conversation deletion releases unreachable recovered attachment handles", 
 test("runtime binds permanent deletion to the original Trash-unavailable session", async () => {
   const vscode = installVscodeMock();
   try {
-    const { PiRuntimeManager, SessionTrashUnavailableError } = require("../piRuntime") as typeof import("../piRuntime");
-    const runtime = new PiRuntimeManager({
+    const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+    const { SessionTrashUnavailableError } = require("../pi/sessions") as typeof import("../pi/sessions");
+    const runtime = createVscodeRuntime({
       extensionUri: MockUri.file(process.cwd()),
       environmentVariableCollection: { clear() {} },
     } as any);
@@ -137,7 +139,7 @@ test("unsupported Trash keeps the conversation when permanent deletion is cancel
   const vscode = installVscodeMock();
   try {
     const { deleteConversationWithTrashFallback, SessionTrashUnavailableError } =
-      require("../piRuntime") as typeof import("../piRuntime");
+      require("../pi/sessions") as typeof import("../pi/sessions");
     let permanentCalls = 0;
     const outcome = await deleteConversationWithTrashFallback({
       moveToTrash: async () => {
@@ -162,7 +164,7 @@ test("unsupported Trash requires separate confirmation before successful permane
   const vscode = installVscodeMock();
   try {
     const { deleteConversationWithTrashFallback, SessionTrashUnavailableError } =
-      require("../piRuntime") as typeof import("../piRuntime");
+      require("../pi/sessions") as typeof import("../pi/sessions");
     const calls: string[] = [];
     const outcome = await deleteConversationWithTrashFallback({
       moveToTrash: async () => {
@@ -188,7 +190,7 @@ test("permanent and ordinary deletion failures preserve explicit failure outcome
   const vscode = installVscodeMock();
   try {
     const { deleteConversationWithTrashFallback, SessionTrashUnavailableError } =
-      require("../piRuntime") as typeof import("../piRuntime");
+      require("../pi/sessions") as typeof import("../pi/sessions");
     const permanentError = new Error("remote permanent failure /long/internal/session/path");
     const permanent = await deleteConversationWithTrashFallback({
       moveToTrash: async () => {

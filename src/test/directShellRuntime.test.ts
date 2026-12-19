@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { shellExecutionDeadlineMs } from "../directShell";
-import { acquireOperation, hasOperation } from "../operationLocks";
+import { acquireOperation, hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
 
 async function fixture(action: (f: any) => Promise<void>): Promise<void> {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-shell-runtime-")));
@@ -20,7 +20,7 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
   vscode.workspace.isTrusted = true;
   vscode.workspace.getConfiguration = () => ({ get: (_key: string, fallback: unknown) => fallback });
   vscode.window.showWarningMessage = async () => assert.fail("Direct shell must not request host confirmation");
-  const runtime = new PiRuntimeManager({
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(extensionRoot),
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: { clear() {} },
@@ -127,7 +127,7 @@ test("direct shell dispatches without host confirmation and retains locks while 
     assert.equal(f.executions(), 2);
     assert.equal(hasOperation(f.root), false);
     assert.equal(f.runtime.currentState.busy, false);
-    assert.equal(f.internal.shellActive, undefined);
+    assert.equal(f.internal.shell.isActive, false);
   });
 });
 
@@ -343,7 +343,7 @@ test("Stop during final asynchronous validation keeps the submission unaccepted 
     let stopped = false;
     let accepted = false;
     f.client.getState = async () => {
-      if (f.internal.shellActive) {
+      if (f.internal.shell.isActive) {
         await f.runtime.abort();
         stopped = true;
       }
@@ -359,7 +359,7 @@ test("Stop during final asynchronous validation keeps the submission unaccepted 
     assert.equal(accepted, false);
     assert.equal(f.executions(), 0);
     assert.equal(hasOperation(f.root), false);
-    assert.equal(f.internal.shellActive, undefined);
+    assert.equal(f.internal.shell.isActive, false);
   });
 });
 

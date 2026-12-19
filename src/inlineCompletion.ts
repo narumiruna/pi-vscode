@@ -1,9 +1,9 @@
 import path from "node:path";
 import * as vscode from "vscode";
 import { buildCompletionPrompt, extractCompletion } from "./completion";
-import { type PiConfiguration, piConfiguration } from "./configuration";
 import { type Logger, nullLogger, safeErrorCategory, safeErrorCode } from "./logging";
-import { invokePiWithCancellation, readPiInvocationSettings } from "./vscodePi";
+import { invokePiWithCancellation } from "./vscode/chat";
+import { type PiConfiguration, piConfiguration, readPiInvocationSettings } from "./vscode/settings";
 
 const maxPrefixCharacters = 12_000;
 const maxSuffixCharacters = 6_000;

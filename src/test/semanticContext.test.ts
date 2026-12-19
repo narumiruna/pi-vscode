@@ -275,7 +275,8 @@ test("semantic attachments remain inspectable snapshots, respect aggregate bound
       fn({}, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });
     vscode.commands.executeCommand = async () => [{ uri, range: range() }];
     const notices: string[] = [];
-    const { SidebarAttachmentManager } = require("../sidebarAttachments") as typeof import("../sidebarAttachments");
+    const { SidebarAttachmentManager } =
+      require("../vscode/views/sidebarAttachments") as typeof import("../vscode/views/sidebarAttachments");
     const manager = new SidebarAttachmentManager({
       maxAttachments: 8,
       maxImageAttachments: 5,
@@ -310,8 +311,8 @@ test("semantic attachments remain inspectable snapshots, respect aggregate bound
 
 test.each([false, true])("authenticated semantic bridge (workspace alias: %s)", async (aliasRoot) =>
   fixture(async (_root, uri) => {
-    const { VscodeBridgeServer } = require("../vscodeBridge") as typeof import("../vscodeBridge");
-    const bridge = new VscodeBridgeServer();
+    const { createVscodeBridge } = require("../vscodeBridge") as typeof import("../vscodeBridge");
+    const bridge = createVscodeBridge();
     const env = await bridge.start();
     vscode.commands.executeCommand = async () => [{ uri, range: range() }];
     const request = (params: unknown, token = env.PI_VSCODE_BRIDGE_TOKEN) =>

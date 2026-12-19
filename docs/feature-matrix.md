@@ -617,6 +617,7 @@ Interactive TUI, remote and other-platform checks remain unverified.
 ### In-flight instructions
 
 Queue ordinary text, text context or images.
+After checking the resource, the host rejects **Steering** and **Follow-up** if the original request has stopped or changed.
 Queued items enter the transcript only when Pi reports delivery.
 Unsupported or uncertain delivery disconnects without replay.
 Pi queue grouping settings remain native.
@@ -744,6 +745,7 @@ Windows/macOS client, remote and real assistive-technology checks were not rerun
 ### Codex context from open files and selections
 
 Ask About Selection, the Ask Pi code action and Ctrl+Alt+A (Cmd+Alt+A on macOS) stage an unsent reference in the Primary composer.
+Each invocation returns focus to the composer, even when the same conversation is already visible.
 Staging preserves the session, history and draft.
 Attachment count, size and total limits apply.
 Different ranges on the same line stay distinct; capturing the same range again replaces its snapshot.

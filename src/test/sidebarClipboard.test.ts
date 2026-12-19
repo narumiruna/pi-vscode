@@ -3,8 +3,9 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 mock.window.registerWebviewViewProvider = () => ({ dispose() {} });
-const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
-const { isWebviewMessage } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
+const { isWebviewMessage } =
+  require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
 afterAll(() => mock.restore());
 
 function fixture() {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { SessionActivity, type SessionActivityOutcome } from "../sessionActivity";
+import { SessionActivity, type SessionActivityOutcome } from "../pi/sessions";
 
 const outcomes: readonly SessionActivityOutcome[] = ["completed", "failed", "stopped"];
 

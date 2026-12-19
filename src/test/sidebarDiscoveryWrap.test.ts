@@ -3,7 +3,7 @@ import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createContext, Script } from "node:vm";
-import { getSidebarHtml } from "../sidebarHtml";
+import { getSidebarHtml } from "../vscode/views/sidebarHtml";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const html = () => getSidebarHtml(100_000, 1024);
@@ -232,7 +232,8 @@ test("file completion support checks canonical workspace metadata without discov
   const alias = `${root}-alias`;
   try {
     await symlink(root, alias, "junction");
-    const { SidebarFileCompletion } = require("../sidebarFileCompletion") as typeof import("../sidebarFileCompletion");
+    const { SidebarFileCompletion } =
+      require("../vscode/views/sidebarFileCompletion") as typeof import("../vscode/views/sidebarFileCompletion");
     const folder = (uri: MockUri) => ({ uri, name: "fixture", index: 0 });
     vscode.workspace.workspaceFolders = [folder(MockUri.file(alias))];
     vscode.workspace.findFiles = () => assert.fail("passive support must not search files");
@@ -241,7 +242,7 @@ test("file completion support checks canonical workspace metadata without discov
     const completion = new SidebarFileCompletion({
       cwd: () => cwd,
       session: () => "fixture",
-      attachments: {} as import("../sidebarAttachments").SidebarAttachmentManager,
+      attachments: {} as import("../vscode/views/sidebarAttachments").SidebarAttachmentManager,
       post: () => assert.fail("passive support must not post completion results"),
       onSupportChange: () => (callbacks += 1),
     });

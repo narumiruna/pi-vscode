@@ -4,14 +4,14 @@ import { realpath, writeFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import * as vscode from "vscode";
-import { addMultiFileEditProposal, registerEditPreviewProvider } from "../editProposalController";
 import { captureGitReview } from "../gitSnapshots";
-import { PiRuntimeManager } from "../piRuntime";
+import { vscodeBridgePortEnvironmentKey, vscodeBridgeTokenEnvironmentKey } from "../pi/bridge";
+import { createVscodeRuntime } from "../runtimeHost";
 import type { CodeContextResult } from "../semanticContext";
 import { queryCodeContext } from "../semanticContext";
+import { addMultiFileEditProposal, registerEditPreviewProvider } from "../vscode/commands/editProposalController";
 import { ReviewFindingStore } from "../vscode/views/reviewFindings";
-import { VscodeBridgeServer } from "../vscodeBridge";
-import { vscodeBridgePortEnvironmentKey, vscodeBridgeTokenEnvironmentKey } from "../vscodeBridgeProtocol";
+import { createVscodeBridge } from "../vscodeBridge";
 import { EditProposalWorkflow } from "../workflows/editProposals";
 import { verifyNativeAuthTransfer } from "./nativeAuthTransfer";
 import { verifyDiagnosticEncodings } from "./nativeDiagnosticEncoding";
@@ -65,7 +65,7 @@ export async function run(): Promise<void> {
     const result = await queryCodeContext(operation, uri, new vscode.Position(0, 17));
     assert.equal(result.operation, operation);
   }
-  const bridge = new VscodeBridgeServer();
+  const bridge = createVscodeBridge();
   try {
     const environment = await bridge.start();
     const response = await new Promise<{ ok: boolean; result: CodeContextResult }>((resolve, reject) => {
@@ -194,7 +194,7 @@ async function verifyAnnotationTrust(root: vscode.Uri): Promise<void> {
   assert.ok((await vscode.commands.getCommands(true)).includes("pi.clearAnnotations"));
   await vscode.commands.executeCommand("pi.clearAnnotations");
   const environment: Record<string, string> = {};
-  const runtime = new PiRuntimeManager({
+  const runtime = createVscodeRuntime({
     extensionUri: vscode.Uri.file(path.resolve(__dirname, "../..")),
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: {

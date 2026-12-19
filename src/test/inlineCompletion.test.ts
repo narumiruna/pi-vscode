@@ -5,7 +5,7 @@ import { boundCompletionContext, buildCompletionPrompt } from "../completion";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
-const invocation = require("../vscodePi") as typeof import("../vscodePi");
+const invocation = require("../vscode/chat/oneShot") as typeof import("../vscode/chat/oneShot");
 const { PiInlineCompletionProvider } = require("../inlineCompletion") as typeof import("../inlineCompletion");
 const originalInvocation = invocation.invokePiWithCancellation;
 const response = "<<<PI_VSCODE_COMPLETION_START>>>\ninsert\n<<<PI_VSCODE_COMPLETION_END>>>";

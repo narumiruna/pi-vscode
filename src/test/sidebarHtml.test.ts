@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createContext, Script } from "node:vm";
 import { imageAssetId } from "../imageAssets";
-import { getSidebarHtml } from "../sidebarHtml";
 import { sidebarSlashCommands } from "../slashCommands";
+import { getSidebarHtml } from "../vscode/views/sidebarHtml";
 import { installVscodeMock } from "./vscodeMock";
 
 test("composer blockers use the primary status and preserve non-live descriptions and button titles", () => {
@@ -779,7 +779,8 @@ test("follow-up shortcut selection uses the webview client OS", () => {
 test("webview protocol rejects removed mode messages", () => {
   const vscode = installVscodeMock();
   try {
-    const { isWebviewMessage } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { isWebviewMessage } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     assert.equal(isWebviewMessage({ type: "setMode", mode: "agent" }, 1024), false);
     assert.equal(isWebviewMessage({ type: "handoffAgent" }, 1024), false);
     assert.equal(

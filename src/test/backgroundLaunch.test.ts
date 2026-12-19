@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { hasOperation } from "../operationLocks";
-import { PiRpcClient } from "../piRpcClient";
+import { PiRpcClient } from "../pi/rpc/client";
+import { hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 function deferred() {
@@ -16,8 +16,9 @@ function deferred() {
 
 test("background launch retains runtime options and appends credential removal to runtime unsets", async () => {
   const vscode = installVscodeMock();
-  const { BackgroundAgentManager } = require("../backgroundAgents") as typeof import("../backgroundAgents");
-  const vscodePi = require("../vscodePi") as typeof import("../vscodePi");
+  const { BackgroundAgentManager } =
+    require("../vscode/views/backgroundAgents") as typeof import("../vscode/views/backgroundAgents");
+  const vscodePi = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
   const { buildPiProcessEnvironment } = require("../piSpawn") as typeof import("../piSpawn");
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-background-runtime-")));
   const read = vi.spyOn(vscodePi, "readPiInvocationOptions").mockReturnValue({
@@ -67,8 +68,9 @@ test("background launch retains runtime options and appends credential removal t
 for (const isolated of [false, true]) {
   test(`missing packaged runtime fails the background task and retains prepared worktree (${isolated})`, async () => {
     const vscode = installVscodeMock();
-    const { BackgroundAgentManager } = require("../backgroundAgents") as typeof import("../backgroundAgents");
-    const vscodePi = require("../vscodePi") as typeof import("../vscodePi");
+    const { BackgroundAgentManager } =
+      require("../vscode/views/backgroundAgents") as typeof import("../vscode/views/backgroundAgents");
+    const vscodePi = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
     const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-background-missing-runtime-")));
     const manager = new BackgroundAgentManager({
       workspaceState: { get: () => undefined, update: async () => {} },
@@ -96,7 +98,8 @@ for (const isolated of [false, true]) {
 
 test("background manager preserves launch order, acceptance, cancellation and failure cleanup", async () => {
   const vscode = installVscodeMock();
-  const { BackgroundAgentManager } = require("../backgroundAgents") as typeof import("../backgroundAgents");
+  const { BackgroundAgentManager } =
+    require("../vscode/views/backgroundAgents") as typeof import("../vscode/views/backgroundAgents");
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-background-launch-")));
   vscode.workspace.getConfiguration = () => ({
     get: (key: string, fallback: unknown) => (key === "executablePath" ? "pi" : fallback),

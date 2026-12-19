@@ -14,7 +14,8 @@ function gif(width: number, height: number, marker = 0): Buffer {
 test("history retains thinking-only and redacted assistants without interpreting thinking as an edit", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const converted = convertPiMessages(
       [
         {
@@ -76,7 +77,8 @@ test("history retains thinking-only and redacted assistants without interpreting
 test("More accepts an optional wrapping boolean and rejects malformed menu state", () => {
   const vscode = installVscodeMock();
   try {
-    const { isWebviewMessage } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { isWebviewMessage } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const message = { type: "showMoreActions", text: "keep this draft", revision: 37 };
     assert.equal(isWebviewMessage(message, 100), true, "old callers do not need wrapping state");
     for (const codeWrapping of [undefined, false, true]) {
@@ -102,7 +104,8 @@ function imageCache(maxTotalBytes = 1024): ImageAssetCache {
 test("action error notices preserve queued delivery uncertainty after nested warnings", () => {
   const vscode = installVscodeMock();
   try {
-    const { shouldPostActionErrorNotice } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { shouldPostActionErrorNotice } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     assert.equal(shouldPostActionErrorNotice("send", 1, 2), false);
     assert.equal(shouldPostActionErrorNotice("send", 2, 2), true);
     assert.equal(shouldPostActionErrorNotice("queueInstruction", 1, 2), true);
@@ -114,7 +117,8 @@ test("action error notices preserve queued delivery uncertainty after nested war
 test("Pi history conversion preserves observed text-plus-image user content and merges local labels by stable asset ID", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const cache = imageCache();
     const data = gif(4, 5).toString("base64");
     const first = convertPiMessages(
@@ -182,7 +186,8 @@ test("Pi history conversion preserves observed text-plus-image user content and 
 test("history conversion renders source-built pre-rename prompt envelopes as requests and context", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const serializedPrompt = [
       "<<<PI_VSCODE_CONTEXT_START: src/legacy.ts:4-8>>>",
       "const value = 42;",
@@ -213,7 +218,8 @@ test("history conversion renders source-built pre-rename prompt envelopes as req
 test("history synchronization preserves labels for each repeated image occurrence", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const cache = imageCache();
     const data = gif(6, 7).toString("base64");
     const history = [
@@ -262,7 +268,8 @@ test("history synchronization preserves labels for each repeated image occurrenc
 test("history synchronization aligns retained labels with the newest surviving image occurrences", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const cache = imageCache();
     const data = gif(8, 9).toString("base64");
     const history = ["oldest", "middle", "newest"].map((text, timestamp) => ({
@@ -300,7 +307,8 @@ test("history synchronization aligns retained labels with the newest surviving i
 test("history conversion bounds the retained suffix before decoding image payloads", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const cache = imageCache();
     const images = [1, 2, 3, 4].map((marker) => gif(marker, marker, marker));
     const history = images.flatMap((bytes, index) => [
@@ -338,7 +346,8 @@ test("history conversion bounds the retained suffix before decoding image payloa
 test("history conversion caps aggregate image processing and prioritizes the newest messages", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     class TrackingImageCache extends ImageAssetCache {
       public readonly processedMarkers: number[] = [];
       public override store(mimeType: string, data: string) {
@@ -369,7 +378,8 @@ test("history conversion caps aggregate image processing and prioritizes the new
 test("Pi history conversion deduplicates image payloads and preserves bounded unavailable placeholders", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const cache = imageCache();
     const data = gif(1, 1).toString("base64");
     const converted = convertPiMessages(
@@ -414,7 +424,8 @@ test("Pi history conversion deduplicates image payloads and preserves bounded un
 test("history conversion marks payloads evicted by the bounded cache unavailable", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const cache = imageCache(11);
     const converted = convertPiMessages(
       [

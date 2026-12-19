@@ -124,6 +124,13 @@ export async function assertSidebarConcurrency(browser, getSidebarHtml, renderSa
     assert.equal(await page.locator("#input").inputValue(), "A saved draft");
     assert.equal(await page.locator("#new-session").isEnabled(), true, "busy A must not block admission");
     assert.equal(await page.locator("#close-sidebar-session").isVisible(), false);
+    // Repeated Ask About Selection reveals an already bound conversation, without a new state binding.
+    await page.locator("#new-session").focus();
+    await post(page, { type: "showSessionDetail", sidebar: { ...envelope(), bindingGeneration: generation - 1 } });
+    assert.equal(await page.evaluate(() => document.activeElement.id), "new-session", "a late reveal cannot steal focus");
+    await post(page, { type: "showSessionDetail", sidebar: envelope() });
+    assert.equal(await page.evaluate(() => document.activeElement.id), "input", "Ask refocuses the bound composer");
+    assert.equal(await page.locator("#input").inputValue(), "A saved draft");
     await page.locator("#input").fill("A unsent draft 日本語");
     const aOrigin = envelope();
     for (const command of ["/new", "/resume"]) {

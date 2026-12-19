@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { buildPiArguments, invokePi, PiInvocationError, type PiInvocationOptions } from "../piClient";
+import { buildPiArguments, invokePi, PiInvocationError } from "../piClient";
+import type { PiInvocationOptions } from "../piLaunch";
 import { alive, fixturePid, launchFixture, waitUntil } from "./piLaunchFixtures";
 
 test("one-shot launch preserves real arguments and sends the prompt only over stdin", async () => {

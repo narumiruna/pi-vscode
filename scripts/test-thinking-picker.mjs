@@ -4,7 +4,7 @@ import { chromium } from "playwright-core";
 import { browserPlatformArgs } from "./test-browser-platform.mjs";
 
 const require = createRequire(import.meta.url);
-const { getSidebarHtml } = require("../out/sidebarHtml.js");
+const { getSidebarHtml } = require("../out/vscode/views/sidebarHtml.js");
 const browser = await chromium.launch({ headless: true, args: browserPlatformArgs() });
 try {
   const page = await browser.newPage();

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { hasOperation } from "../operationLocks";
 import { EditProposalWorkflow } from "../workflows/editProposals";
+import { hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
@@ -154,7 +154,8 @@ test.each([
   const proposalReady = new Promise<string>((resolve) => {
     resolveProposal = resolve;
   });
-  const { registerTestRepair } = require("../testRepairController") as typeof import("../testRepairController");
+  const { registerTestRepair } =
+    require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
   registerTestRepair(context, runtime, {
     sendRequest: async (_request, _contexts, options) => {
       requests++;

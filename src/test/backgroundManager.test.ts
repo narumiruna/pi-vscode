@@ -4,14 +4,16 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gitEnvironment, gitIdentity, gitRevision } from "../gitSnapshots";
-import { acquireOperation, hasOperation } from "../operationLocks";
-import { buildPiProcessEnvironment, buildRpcArguments, PiRpcClient } from "../piRpcClient";
 import {
   vscodeAnnotationTokenEnvironmentKey,
   vscodeBridgeExtensionEnvironmentKey,
   vscodeBridgePortEnvironmentKey,
   vscodeBridgeTokenEnvironmentKey,
-} from "../vscodeBridgeProtocol";
+} from "../pi/bridge";
+import { buildRpcArguments } from "../pi/rpc";
+import { PiRpcClient } from "../pi/rpc/client";
+import { buildPiProcessEnvironment } from "../piSpawn";
+import { acquireOperation, hasOperation } from "../workspace/operations";
 import { seedTaskRepository, simulateSharedGitDirectory } from "./backgroundGitFixture";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
@@ -23,7 +25,8 @@ test("background manager restores legacy/interrupted tasks safely, previews canc
   vscode.ProgressLocation = { Notification: 1 };
   vscode.window.withProgress = async (_options: unknown, run: any) =>
     run({}, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });
-  const { BackgroundAgentManager } = require("../backgroundAgents") as typeof import("../backgroundAgents");
+  const { BackgroundAgentManager } =
+    require("../vscode/views/backgroundAgents") as typeof import("../vscode/views/backgroundAgents");
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-background-manager-")));
   const repository = path.join(root, "repo");
   const storage = path.join(root, "storage");

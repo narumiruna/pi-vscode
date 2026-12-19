@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import type { ConversationHistoryWindow } from "../conversationHistory";
 import { ImageAssetCache } from "../imageAssets";
+import type { ConversationHistoryWindow } from "../vscode/views/conversationHistory";
 import {
   limitSidebarMessages,
   persistableSidebarMessages,
   restoreSidebarMessages,
   type SidebarMessage,
-} from "../sidebarState";
+} from "../vscode/views/sidebarState";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 function toolMessage(id: string, input = "arguments", output = "result"): SidebarMessage {
@@ -25,7 +25,7 @@ function imageCache(): ImageAssetCache {
 function sidebarFixture() {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   let stateChanged = () => {};
   const runtime: any = {
     currentState: { connected: true, sessionId: "one" },
@@ -241,7 +241,8 @@ test("message retention accounts for tool arguments and results in the shared ch
 test("history reconstructs chronological tools from assistant calls and correlated results without opaque metadata", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     let window: ConversationHistoryWindow | undefined;
     const messages = convertPiMessages(
       [
@@ -327,7 +328,8 @@ test("history reconstructs chronological tools from assistant calls and correlat
 test("history tools obey payload, shared budget, retention and source-window boundaries", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const history: unknown[] = [];
     for (let index = 0; index < 40; index += 1) {
       history.push({

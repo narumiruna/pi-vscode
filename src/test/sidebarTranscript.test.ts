@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { limitSidebarMessages, type SidebarMessage } from "../sidebarState";
-import { assistantTextTail, patchRetainedTranscript } from "../sidebarTranscript";
+import { limitSidebarMessages, type SidebarMessage } from "../vscode/views/sidebarState";
+import { assistantTextTail, patchRetainedTranscript } from "../vscode/views/sidebarTranscript";
 
 const user: SidebarMessage = { id: "user", role: "user", content: "Start" };
 const before: SidebarMessage = { id: "reply", role: "assistant", content: "First" };

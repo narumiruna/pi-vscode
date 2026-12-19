@@ -3,13 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
-import { PiRpcClient } from "../piRpcClient";
-import { PiRuntimeManager } from "../piRuntime";
+import { PiRpcClient } from "../pi/rpc/client";
+import { createVscodeRuntime } from "../runtimeHost";
 
 /** Isolated Extension Host checks. No model, real Pi profile, or arbitrary command. */
 export async function verifyNativeDirectShell(): Promise<string> {
   if (!vscode.workspace.isTrusted) {
-    const runtime = new PiRuntimeManager({
+    const runtime = createVscodeRuntime({
       extensionUri: vscode.Uri.file(path.resolve(__dirname, "../..")),
       workspaceState: { get: () => undefined, update: async () => {} },
       environmentVariableCollection: { clear() {} },

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SessionInUseError, SessionWriters } from "../sessionWriters";
+import { SessionInUseError, SessionWriters } from "../pi/sessions";
 
 async function fixture(action: (writers: SessionWriters, root: string) => Promise<void>): Promise<void> {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-session-writers-")));

@@ -2,7 +2,7 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { assertSafeFile } from "./backgroundResults";
-import { requireTrustedFile } from "./workflowUi";
+import { requireTrustedFile } from "./workspaceAccess";
 
 export type CodeContextOperation = "definition" | "references" | "callers" | "callees" | "documentSymbols";
 export const maxSemanticResults = 50;

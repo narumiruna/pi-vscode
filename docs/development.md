@@ -25,6 +25,8 @@ npm test
 npm exec --yes --package=@biomejs/biome@2.5.13 -- biome check src resources
 ```
 
+The [module tests](../src/test/moduleBoundaries.test.ts) check cross-module imports with the Node16 resolver and load the compiled extension with a mock VS Code API.
+After moving a module, check browser fixtures, native coordinators and archived worker paths separately.
 The background result tests simulate linked worktrees.
 They do not verify removal of a real linked worktree.
 
@@ -37,6 +39,15 @@ They do not verify removal of a real linked worktree.
   Rerun `npm run compile` after renderer or style changes.
 - `npm run package` runs the full test suite and **overwrites `pi.vsix`**.
 - `npm run test:bundled-runtime` checks an existing archive without rebuilding it.
+  The smoke test starts the archived checkpoint worker and verifies a before-image and the settled change.
+
+To keep an existing `pi.vsix`, first run `npm test`, then use a fresh output path:
+
+```bash
+artifact="$(mktemp -d)/pi.vsix"
+npm exec -- vsce package --out "$artifact"
+node scripts/test-bundled-runtime.mjs "$artifact"
+```
 
 #### Dependency versions
 
@@ -98,6 +109,8 @@ Append `untrusted` to `test:native` for Restricted Mode.
 #### Native UI selectors
 
 Append a selector after the VS Code version in the `test:native-ui` command.
+The `annotations` and `output-diagnostics` fixtures select the Primary conversation if **Open Sessions** displays the launcher.
+The launcher has a separate composer and does not show the foreground client's connection state.
 Only `settings` supports both Linux and macOS.
 The other native UI modes are Linux-only.
 
@@ -346,7 +359,9 @@ Run this benchmark separately from compilation and other system-intensive checks
 To check the packaged worker:
 
 1. Run `npm run package`.
-2. Inspect `extension/out/checkpointWorker.js` in `pi.vsix`.
+   The offline smoke test verifies capture, settlement and shutdown with the worker extracted from `pi.vsix`.
+2. Inspect `extension/out/workspace/checkpoints/checkpointWorker.js` in `pi.vsix`.
+   The archive must not contain root-level checkpoint modules under `extension/out/`.
 3. Run the [native UI suite](#native-vs-code-checks) with the `packaged` selector in a disposable profile.
 
 ### Settlement, file completion, and streamed rendering validation

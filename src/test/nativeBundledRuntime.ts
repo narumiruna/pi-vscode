@@ -4,11 +4,11 @@ import { chmod, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { runIsolatedPiHelper } from "../isolatedPi";
-import { hasOperation } from "../operationLocks";
-import { verifyPackagedCommands } from "../piControl";
-import type { PiRpcClient } from "../piRpcClient";
-import { PiRuntimeManager } from "../piRuntime";
-import { initializePiRuntime, readPiInvocationOptions } from "../vscodePi";
+import type { PiRpcClient } from "../pi/rpc";
+import { verifyPackagedCommands } from "../pi/rpc";
+import { createVscodeRuntime, type VscodeRuntime } from "../runtimeHost";
+import { initializePiRuntime, readPiInvocationOptions } from "../vscode/settings/launch";
+import { hasOperation } from "../workspace/operations";
 
 interface ChildEvidence {
   pid: number;
@@ -46,7 +46,7 @@ export async function run(): Promise<void> {
   assert.equal(process.env.PATH ?? "", "", "All hosts and Pi children must have no PATH lookup");
   process.env.PATH = ""; // VS Code can remove an empty inherited variable.
   process.env.PI_PACKAGE_DIR = path.join(directory, "must-not-be-used");
-  const runtime = new PiRuntimeManager(context);
+  const runtime = createVscodeRuntime(context);
   const evidence: Record<string, unknown> = {
     version: vscode.version,
     platform: process.platform,
@@ -220,15 +220,15 @@ export async function run(): Promise<void> {
   }
 }
 
-function clientOrUndefined(runtime: PiRuntimeManager): PiRpcClient | undefined {
+function clientOrUndefined(runtime: VscodeRuntime): PiRpcClient | undefined {
   return (runtime as unknown as { client?: PiRpcClient }).client;
 }
-function client(runtime: PiRuntimeManager): PiRpcClient {
+function client(runtime: VscodeRuntime): PiRpcClient {
   const value = clientOrUndefined(runtime);
   assert.ok(value?.isRunning);
   return value;
 }
-function assertIdentity(runtime: PiRuntimeManager, sessionId: string, sessionFile: string): void {
+function assertIdentity(runtime: VscodeRuntime, sessionId: string, sessionFile: string): void {
   assert.equal(runtime.currentState.connected, true);
   assert.equal(runtime.currentState.sessionId, sessionId);
   assert.equal(runtime.currentState.sessionFile, sessionFile);

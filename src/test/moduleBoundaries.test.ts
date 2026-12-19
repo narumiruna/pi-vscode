@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { installVscodeMock } from "./vscodeMock";
 
 type Node = import("typescript/ast", { with: { "resolution-mode": "import" }}).Node;
 type ResolvedModule = import("typescript/sync", { with: { "resolution-mode": "import" }}).ResolvedModule;
 
-const workflows = ["workflows/gitReview", "workflows/editProposals"];
-const modules = [...workflows, "vscode/commands", "vscode/views"];
+const workflows = ["workflows/gitReview", "workflows/editProposals", "workflows/testRepair", "workflows/diagnostics"];
+const modules = [
+  ...workflows,
+  "pi/sessions",
+  "pi/runtime",
+  "pi/rpc",
+  "pi/bridge",
+  "workspace/operations",
+  "workspace/checkpoints",
+  "vscode/chat",
+  "vscode/settings",
+  "vscode/commands",
+  "vscode/views",
+];
 const owner = (file: string) => modules.find((name) => file.startsWith(`${name}/`));
 const hostOnly = new Set([
   "vscode",
@@ -25,7 +38,23 @@ const hostOnly = new Set([
   "../resources/pi-bridge.ts",
   "@earendil-works/pi-coding-agent",
 ]);
-const hostDirectories = ["vscode/", "pi/runtime/", "pi/rpc/", "pi/bridge/"];
+function forbidden(name: string, target: string): boolean {
+  if (name.startsWith("vscode/")) return false;
+  if (
+    target === "vscode" ||
+    target.startsWith("vscode/") ||
+    target.startsWith("../resources/") ||
+    target.startsWith("@earendil-works/pi-coding-agent")
+  )
+    return true;
+  if (name.startsWith("workflows/")) {
+    return hostOnly.has(target) || /^pi\/(runtime|rpc|bridge)\//.test(target);
+  }
+  if (target.startsWith("workflows/")) return true;
+  if (name.startsWith("workspace/")) return target.startsWith("pi/");
+  if (name === "pi/sessions") return /^pi\/(runtime|rpc|bridge)\//.test(target);
+  return (name === "pi/rpc" || name === "pi/bridge") && /^pi\/(runtime|sessions)\//.test(target);
+}
 
 async function dependencies(root = path.resolve("src"), fixtureFiles?: string[]) {
   const { API, ModuleKind, ModuleResolutionKind } = await import("typescript/sync");
@@ -56,10 +85,14 @@ async function dependencies(root = path.resolve("src"), fixtureFiles?: string[])
     }
     // Plain CommonJS require() calls in .ts files are not in source.imports.
     source.forEachChild(function visit(node: Node) {
-      if (ast.isCallExpression(node) && ast.isIdentifier(node.expression) && node.expression.text === "require") {
-        const [arg] = node.arguments;
-        if (arg && ast.isStringLiteralLikeNode(arg)) {
-          add(arg.text, resolver.resolveModuleName(arg.text, path.dirname(file), ModuleKind.CommonJS).resolvedModule);
+      if (ast.isCallExpression(node)) {
+        const isRequire = ast.isIdentifier(node.expression) && node.expression.text === "require";
+        if (isRequire || node.expression.kind === ast.SyntaxKind.ImportKeyword) {
+          const [arg] = node.arguments;
+          assert(arg && ast.isStringLiteralLikeNode(arg), `Computed module load: ${from}`);
+          if (isRequire) {
+            add(arg.text, resolver.resolveModuleName(arg.text, path.dirname(file), ModuleKind.CommonJS).resolvedModule);
+          }
         }
       }
       node.forEachChild(visit);
@@ -88,15 +121,13 @@ function checkBoundaries(graph: Map<string, string[]>) {
     // The set is also a queue: follow each helper or barrel once per module.
     for (const source of files) {
       for (const target of graph.get(source) ?? []) {
-        if (
-          workflows.includes(name) &&
-          (hostOnly.has(target) || hostDirectories.some((dir) => target.startsWith(dir)))
-        ) {
-          assert.fail(`Forbidden workflow dependency: ${source} -> ${target}`);
+        if (forbidden(name, target)) {
+          const group = workflows.includes(name) ? "workflow" : name;
+          assert.fail(`Forbidden ${group} dependency: ${source} -> ${target}`);
         }
         const next = owner(target);
         if (next && next !== name) visit(next, chain);
-        else files.add(target);
+        files.add(target);
       }
     }
     checked.add(name);
@@ -105,13 +136,47 @@ function checkBoundaries(graph: Map<string, string[]>) {
 }
 
 test("production imports respect workflow and VS Code adapter boundaries", async () => {
-  checkBoundaries(await dependencies());
+  const graph = await dependencies();
+  checkBoundaries(graph);
+  for (const name of modules) {
+    const entry = `${name}/index.ts`;
+    assert(
+      [...graph].some(([file, targets]) => owner(file) !== name && targets.includes(entry)),
+      `Unused ${entry}`,
+    );
+  }
+});
+
+test("the extension loads a callable API from all 14 module entries, not just type declarations", () => {
+  const entries = ["pi", "workflows", "workspace", "vscode"].flatMap((group) =>
+    readdirSync(path.resolve("src", group), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => group + "/" + entry.name),
+  );
+  assert.equal(entries.length, 14);
+  assert.deepEqual(entries.sort(), [...modules].sort());
+  const mock = installVscodeMock();
+  try {
+    require("../extension");
+    for (const name of entries) {
+      const entry = require.resolve("../" + name);
+      const loaded = require.cache[entry];
+      assert(loaded, `No runtime consumer for ${name}`);
+      assert(
+        Object.values(loaded.exports).some((value) => typeof value === "function"),
+        `Empty API: ${name}`,
+      );
+    }
+  } finally {
+    mock.restore();
+  }
 });
 
 async function fixture(overrides: Record<string, string> = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "pi-boundaries-"));
   try {
     const files = {
+      ...Object.fromEntries(modules.map((name) => [`${name}/index.ts`, "export const api = 1;"])),
       "workflows/editProposals/index.ts": 'export type { EditProposalInput } from "./plan";',
       "workflows/editProposals/plan.ts": "export type EditProposalInput = { label: string };",
       "conversationController.ts": 'import type { EditProposalInput } from "./workflows/editProposals";',
@@ -173,6 +238,36 @@ test("workflows cannot form a cycle through their public APIs", async () => {
     "workflows/editProposals/helper.ts": 'import type { Finding } from "../gitReview";',
   });
   assert.throws(() => checkBoundaries(graph), /Module cycle/);
+});
+
+test("a missing module cannot silently drop out of the graph", async () => {
+  const graph = await fixture();
+  graph.delete("pi/sessions/index.ts");
+  assert.throws(() => checkBoundaries(graph), /Missing pi\/sessions/);
+});
+
+test.each(["import(path)", "require(path)"])("reject computed module loads: %s", async (code) => {
+  await assert.rejects(fixture({ "pi/sessions/helper.ts": code }), /Computed module load/);
+});
+
+test.each([
+  ["pi/sessions", "vscode"],
+  ["pi/sessions", "pi/runtime"],
+  ["pi/runtime", "workflows/diagnostics"],
+  ["pi/rpc", "pi/sessions"],
+  ["pi/bridge", "pi/runtime"],
+  ["workspace/checkpoints", "pi/sessions"],
+  ["workspace/operations", "workflows/gitReview"],
+  ["workflows/gitReview", "pi/rpc"],
+])("reject %s -> %s even through shared code", async (name, target) => {
+  assert(forbidden(name, target === "vscode" ? target : `${target}/index.ts`));
+  assert(modules.includes(name));
+  const graph = await fixture({
+    [`${name}/helper.ts`]: 'import "../../shared";',
+    "shared.ts": target === "vscode" ? 'import "vscode";' : `export * from "./${target}";`,
+    [`${target}/index.ts`]: "export const value = 1;",
+  });
+  assert.throws(() => checkBoundaries(graph), /Forbidden/);
 });
 
 test.each(workflows)("%s cannot import VS Code types", async (workflow) => {

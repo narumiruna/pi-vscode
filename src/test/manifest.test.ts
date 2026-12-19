@@ -63,7 +63,7 @@ test("extension identity stays consistent across packaging, settings, and docume
   assert.equal(lock.name, manifest.name);
   assert.equal(lock.packages[""].name, manifest.name);
   const id = `${manifest.publisher}.${manifest.name}`;
-  assert.ok(readFileSync("src/editorActions.ts", "utf8").includes(`"@ext:${id}"`));
+  assert.ok(readFileSync("src/vscode/commands/editorActions.ts", "utf8").includes(`"@ext:${id}"`));
   assert.ok(readFileSync("README.md", "utf8").includes(`The extension ID is \`${id}\``));
   assert.ok(manifest.scripts.package.includes("--out pi.vsix"));
   assert.ok(manifest.scripts["install:vsix"].includes("code --install-extension pi.vsix --force"));
@@ -131,27 +131,24 @@ test("workflow commands are contributed, registered, documented and keep minimum
   const entry = readFileSync("src/extension.ts", "utf8");
   const readme = readFileSync("README.md", "utf8");
   const cleanupIndex = entry.indexOf("await removeLegacyGlobalBridgeExtensions()");
-  assert.ok(cleanupIndex >= 0 && cleanupIndex < entry.indexOf("new PiRuntimeManager(context, logger,"));
+  assert.ok(cleanupIndex >= 0 && cleanupIndex < entry.indexOf("createVscodeRuntime(context, logger,"));
   assert.ok(entry.indexOf('createOutputChannel("Pi", { log: true })') < cleanupIndex);
-  for (const [command, controller, register] of [
-    ["reviewStagedChanges"],
-    ["reviewChanges"],
-    ["showReviewFindings"],
-    ["askReviewFinding"],
-    ["fixReviewFinding"],
-    ["showStagedFindings"],
-    ["fixWorkspaceDiagnostics", "workspaceDiagnosticsController", "registerWorkspaceDiagnostics"],
-    ["repairFailedTest", "testRepairController", "registerTestRepair"],
-    ["askDebugContext", "debugContextController", "registerDebugContext"],
+  for (const command of [
+    "reviewStagedChanges",
+    "reviewChanges",
+    "showReviewFindings",
+    "askReviewFinding",
+    "fixReviewFinding",
+    "showStagedFindings",
+    "fixWorkspaceDiagnostics",
+    "repairFailedTest",
+    "askDebugContext",
   ]) {
     const id = `pi.${command}`;
     assert.match(
       manifest.contributes.commands.find((item) => item.command === id)?.enablement ?? "",
       /isWorkspaceTrusted/,
     );
-    if (!controller) continue; // loggingActivation.test.ts checks review registration during activation.
-    assert.ok(readFileSync(`src/${controller}.ts`, "utf8").includes(`"${id}"`));
-    assert.ok(entry.includes(`${register}(context, runtime, conversation)`));
   }
   for (const label of [
     "Review Changes",
@@ -179,7 +176,7 @@ test("new-window worktree creation is a Pi overflow and Command Palette action, 
 
 test("session navigation commands keep stable IDs and guarded, overridable chords", () => {
   const raw = JSON.parse(readFileSync("package.json", "utf8"));
-  const sidebar = readFileSync("src/sidebar.ts", "utf8");
+  const sidebar = readFileSync("src/vscode/views/sidebar.ts", "utf8");
   for (const [command, title, key, mac] of [
     ["pi.switchSession", "Switch Session", "s", "s"],
     ["pi.previousSession", "Previous Session", "left", "left"],
@@ -209,7 +206,7 @@ test("session navigation commands keep stable IDs and guarded, overridable chord
 });
 
 test("extension editor commands use matching IDs, guarded context and keyboard bindings", () => {
-  const controller = readFileSync("src/extensionUiDialogs.ts", "utf8");
+  const controller = readFileSync("src/vscode/views/extensionUiDialogs.ts", "utf8");
   assert.ok(readFileSync("src/extension.ts", "utf8").includes("registerExtensionUiDialogs(context, runtime)"));
   const raw = JSON.parse(readFileSync("package.json", "utf8"));
   for (const action of ["submit", "cancel"]) {
@@ -231,7 +228,7 @@ test("extension editor commands use matching IDs, guarded context and keyboard b
 });
 
 test("timed extension confirmations expose approval only for the active owned review", () => {
-  const controller = readFileSync("src/extensionUiDialogs.ts", "utf8");
+  const controller = readFileSync("src/vscode/views/extensionUiDialogs.ts", "utf8");
   for (const action of ["allow", "block"]) {
     const id = `pi.extensionDialog.${action}`;
     assert.ok(controller.includes(`"${id}"`));

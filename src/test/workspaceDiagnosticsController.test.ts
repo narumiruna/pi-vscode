@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { hasOperation } from "../operationLocks";
 import type { EditProposalInput } from "../workflows/editProposals";
+import { hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
@@ -117,7 +117,7 @@ test.each([false, true])("batch diagnostic repair (workspace alias: %s)", async 
     diffs++;
   };
   const { registerWorkspaceDiagnostics } =
-    require("../workspaceDiagnosticsController") as typeof import("../workspaceDiagnosticsController");
+    require("../vscode/commands/workspaceDiagnosticsController") as typeof import("../vscode/commands/workspaceDiagnosticsController");
   registerWorkspaceDiagnostics(context, runtime, {
     sendRequest: async (_request, contexts, options) => {
       requests++;

@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type * as vscode from "vscode";
 import { type LogMetadata, PiLogger } from "../logging";
-import type { PiRpcEvent } from "../piRpcClient";
+import type { PiRpcEvent } from "../pi/rpc";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const { PiRuntimeManager, SessionTrashUnavailableError } = require("../piRuntime") as typeof import("../piRuntime");
-const { PiRpcClient } = require("../piRpcClient") as typeof import("../piRpcClient");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+const { SessionTrashUnavailableError } = require("../pi/sessions") as typeof import("../pi/sessions");
+const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
 afterAll(() => mock.restore());
 
 const secret = "PRIVATE_SENTINEL_prompt_shell_queue_path_title_stderr_stack_auth_mcp_annotation";
@@ -61,7 +62,7 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
     };
   }
   const logger = new PiLogger(channel as unknown as vscode.LogOutputChannel);
-  const runtime = new PiRuntimeManager(
+  const runtime = createVscodeRuntime(
     {
       extensionUri: MockUri.file(process.cwd()),
       workspaceState: { get: () => undefined, update: async () => {} },
@@ -116,7 +117,7 @@ test("runtime warnings are logged without a Sidebar and suppression never remove
 });
 
 test("local RPC size failures log frame-too-large without frame data", async () => {
-  const { RpcFrameTooLargeError } = require("../rpcFrame") as typeof import("../rpcFrame");
+  const { RpcFrameTooLargeError } = require("../pi/rpc") as typeof import("../pi/rpc");
   await fixture(async ({ client, records }: any) => {
     const error = new RpcFrameTooLargeError();
     error.message = secret;

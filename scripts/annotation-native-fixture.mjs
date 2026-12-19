@@ -277,7 +277,7 @@ export async function assertNativeAnnotationPrototype({ page, workspace, invoke,
 }
 
 /** Actual foreground-child bridge calls and Monaco DOM. No controller access or provider. */
-export async function assertNativeAnnotations({ page, directory, workspace, invoke, until, frame, pick }) {
+export async function assertNativeAnnotations({ page, directory, workspace, invoke, until, frame, openPrimary, pick }) {
   const codeLines = Array.from({ length: 100 }, (_, index) =>
     index === 30 ? "export const annotationTarget = 31;" : `export const line${index + 1} = ${index + 1};`,
   );
@@ -433,7 +433,7 @@ export async function assertNativeAnnotations({ page, directory, workspace, invo
   await invoke("command", { command: "pi.clearAnnotations" });
   await assert.rejects(readFile(path.join(directory, "pids.jsonl")), { code: "ENOENT" });
   await invoke("command", { command: "pi.openChat" });
-  let pi = await frame();
+  let pi = await openPrimary();
   await until(async () => (await pi.locator("#runtime").getAttribute("data-connection")) === "connected" &&
     (await pi.locator("#status").textContent()) === "", "annotation foreground idle");
   await until(async () => (await readFile(path.join(directory, "pids.jsonl"), "utf8").catch(() => "")).trim(), "foreground fixture started");

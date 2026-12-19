@@ -7,8 +7,9 @@ import type * as vscode from "vscode";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-const { PiRpcClient, buildPiProcessEnvironment } = require("../piRpcClient") as typeof import("../piRpcClient");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+const { buildPiProcessEnvironment } = require("../piSpawn") as typeof import("../piSpawn");
+const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
 const annotationKey = "PI_VSCODE_ANNOTATION_TOKEN";
 afterAll(() => mock.restore());
 
@@ -62,7 +63,7 @@ function rejected(response: Response | undefined, secrets: readonly string[]) {
 }
 
 interface Fixture {
-  runtime: InstanceType<typeof PiRuntimeManager>;
+  runtime: ReturnType<typeof createVscodeRuntime>;
   internal: any;
   root: string;
   environment: NodeJS.ProcessEnv;
@@ -87,7 +88,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
   mock.window.activeTextEditor = undefined;
   mock.window.visibleTextEditors = [];
   const terminalEnvironment = new Map<string, string>();
-  const runtime = new PiRuntimeManager({
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: {

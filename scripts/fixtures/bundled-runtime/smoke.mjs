@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { access, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,13 +9,66 @@ import { Worker } from "node:worker_threads";
 const extension = process.argv[2];
 const root = path.dirname(extension);
 const require = createRequire(path.join(extension, "package.json"));
-const { bundledPiVersion, resolvePiRuntime } = require(path.join(extension, "out/piRuntimeSelection.js"));
+const { bundledPiVersion, resolvePiRuntime } = require(path.join(extension, "out/pi/runtime/index.js"));
 const resources = path.join(extension, "resources");
 const packageRoot = path.join(extension, "node_modules/@earendil-works/pi-coding-agent");
 const manifest = JSON.parse(await readFile(path.join(extension, "package.json"), "utf8"));
 assert.equal(bundledPiVersion, manifest.dependencies["@earendil-works/pi-coding-agent"]);
 const workspace = path.join(root, "workspace");
 await mkdir(workspace);
+async function verifyCheckpointWorker() {
+  const out = path.join(extension, "out");
+  const checkpoints = path.join(out, "workspace/checkpoints");
+  const packaged = await realpath(checkpoints);
+  assert.equal(packaged, path.join(await realpath(process.cwd()), "extension/out/workspace/checkpoints"));
+  const old = (await readdir(out)).filter((file) => /^checkpoint(Capture(Host)?|History|Worker)\.js$/i.test(file));
+  assert.deepEqual(old, [], "obsolete checkpoint modules in packaged output");
+
+  const directory = path.join(root, "checkpoint-workspace");
+  await mkdir(directory);
+  const cwd = await realpath(directory);
+  const file = path.join(cwd, "known.txt");
+  await writeFile(file, "known before");
+  const threads = require("node:worker_threads");
+  const started = [];
+  // Observe the real constructor used by the archived capture host, without substituting a worker path.
+  threads.Worker = class extends Worker {
+    constructor(filename, options) {
+      super(filename, options);
+      started.push({ worker: this, filename, options });
+    }
+  };
+  const signal = AbortSignal.timeout(15_000);
+  try {
+    const { closeCheckpointWorker } = require(checkpoints);
+    const { checkpointCaptureWorker } = require(path.join(checkpoints, "checkpointCaptureHost.js"));
+    try {
+      const records = [];
+      await checkpointCaptureWorker.capture(cwd, new Set(), signal, (record) => records.push(record));
+      const images = records.filter((record) => "path" in record);
+      assert.deepEqual(images, [{ path: "known.txt", before: "known before" }]);
+      await writeFile(file, "known after");
+      const changes = [];
+      const entries = [{ ...images[0], expected: "known after" }];
+      await checkpointCaptureWorker.settle(cwd, entries.values(), signal, (change) => changes.push(change));
+      assert.deepEqual(changes, [{ path: "known.txt", matched: true }]);
+      assert.equal(started.length, 1, "capture and settlement must share the packaged worker");
+      const [{ filename, options }] = started;
+      assert.equal(await realpath(filename), path.join(packaged, "checkpointWorker.js"));
+      assert.deepEqual(options.env, {});
+      assert.deepEqual(options.execArgv, []);
+    } finally {
+      await closeCheckpointWorker();
+    }
+    assert.equal(started[0].worker.threadId, -1, "shutdown must terminate the capture worker");
+  } finally {
+    threads.Worker = Worker;
+  }
+  console.log("PASS archived checkpoint worker capture, settlement and shutdown");
+}
+
+await verifyCheckpointWorker();
+
 const selectedStore = path.join(root, "selected-store");
 await mkdir(selectedStore);
 const credentials = Buffer.from('{"fixture":{"type":"api_key","key":"not-a-real-credential"}}');
@@ -365,7 +418,7 @@ try {
   ]);
   const commands = await child.request("get_commands");
   assert.equal(commands.success, true);
-  await require(path.join(extension, "out/piControl.js")).verifyPackagedCommands(commands.data.commands, resources);
+  await require(path.join(extension, "out/pi/rpc/index.js")).verifyPackagedCommands(commands.data.commands, resources);
   for (const [name, file] of [
     ["vscode-pi-bridge-ready", "pi-bridge.ts"],
     ["vscode-pi-read-only-ready", "pi-read-only-gate.ts"],

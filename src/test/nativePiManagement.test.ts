@@ -2,15 +2,6 @@ import assert from "node:assert/strict";
 import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { checkNativeMcp, projectMcpDiagnostic } from "../nativeMcpDiagnostics";
-import {
-  nativeFileByteLimit,
-  nativeFileTarget,
-  readNativeFile,
-  resolveNativeAgentDirectory,
-  saveNativeFile,
-} from "../nativePiFiles";
-import { parseNativeJson, patchNativeJson } from "../nativePiJson";
 import {
   effectiveMcpMetadata,
   mcpMetadata,
@@ -19,6 +10,15 @@ import {
   validateMcpEntry,
   validateNativeSetting,
 } from "../nativePiModel";
+import { checkNativeMcp, projectMcpDiagnostic } from "../vscode/settings/nativeMcpDiagnostics";
+import {
+  nativeFileByteLimit,
+  nativeFileTarget,
+  readNativeFile,
+  resolveNativeAgentDirectory,
+  saveNativeFile,
+} from "../vscode/settings/nativePiFiles";
+import { parseNativeJson, patchNativeJson } from "../vscode/settings/nativePiJson";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const guard = async () => {};
@@ -221,9 +221,9 @@ test("native runtime selection retains one guard, rejects stale approval and dis
   nativeManagementVscode ??= installVscodeMock();
   const vscode = nativeManagementVscode;
   try {
-    const { PiRuntimeManager, NativeRuntimeControlAppliedError } =
-      require("../piRuntime") as typeof import("../piRuntime");
-    const runtime = new PiRuntimeManager({
+    const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+    const { NativeRuntimeControlAppliedError } = require("../pi/runtime") as typeof import("../pi/runtime");
+    const runtime = createVscodeRuntime({
       extensionUri: vscode.Uri.file(process.cwd()),
       environmentVariableCollection: { clear() {} },
     } as any);
@@ -313,7 +313,8 @@ test("native settings and MCP surfaces use passive host dialogs, explicit target
   process.env.PI_CODING_AGENT_DIR = path.join(root, "agent");
   try {
     await mkdir(path.join(root, ".pi"));
-    const { registerNativePiManagement } = require("../nativePiController") as typeof import("../nativePiController");
+    const { registerNativePiManagement } =
+      require("../vscode/settings/nativePiController") as typeof import("../vscode/settings/nativePiController");
     vscode.workspace.workspaceFolders = [{ uri: MockUri.file(root) }];
     const context = { subscriptions: [] } as any;
     let starts = 0;
@@ -528,7 +529,8 @@ test("Pi Configuration scopes inherit without creation and create only the file 
         starts++;
       },
     } as any;
-    const { registerNativePiManagement } = require("../nativePiController") as typeof import("../nativePiController");
+    const { registerNativePiManagement } =
+      require("../vscode/settings/nativePiController") as typeof import("../vscode/settings/nativePiController");
     registerNativePiManagement(context, runtime);
     const picks: string[] = [];
     const menus: any[][] = [];

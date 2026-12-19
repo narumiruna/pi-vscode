@@ -1,16 +1,9 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import type { PiInvocationOptions } from "./piLaunch";
 import { PiProcessOwner } from "./piProcess";
-import type { PiLaunchDescription } from "./piRuntimeSelection";
 import { buildPiProcessEnvironment, planPiSpawn } from "./piSpawn";
 
 const maxOutputBytes = 5 * 1024 * 1024;
-
-export interface PiInvocationOptions extends PiLaunchDescription {
-  readonly cwd: string;
-  readonly provider?: string;
-  readonly model?: string;
-  readonly thinkingLevel?: string;
-}
 
 export class PiInvocationError extends Error {
   public constructor(

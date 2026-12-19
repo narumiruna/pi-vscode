@@ -102,7 +102,7 @@ async function setup(alias: boolean) {
   };
   vscode.languages.getDiagnostics = (target?: any) => (target ? [diagnostic] : [[document.uri, [diagnostic]]]);
   const { registerWorkspaceDiagnostics } =
-    require("../workspaceDiagnosticsController") as typeof import("../workspaceDiagnosticsController");
+    require("../vscode/commands/workspaceDiagnosticsController") as typeof import("../vscode/commands/workspaceDiagnosticsController");
   registerWorkspaceDiagnostics(
     context,
     {

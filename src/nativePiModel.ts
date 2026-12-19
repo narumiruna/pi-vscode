@@ -1,4 +1,6 @@
-import { nativeObject } from "./nativePiJson";
+export function nativeObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 export type NativeScope = "global" | "project";
 

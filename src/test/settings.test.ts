@@ -78,7 +78,7 @@ test("both settings destinations share the title overflow group with clear names
     assert.equal(command?.title, title);
     assert.equal(command?.icon, "$(gear)");
   }
-  const sidebar = readFileSync(path.resolve("src/sidebar.ts"), "utf8");
+  const sidebar = readFileSync(path.resolve("src/vscode/views/sidebar.ts"), "utf8");
   const more = sidebar.slice(
     sidebar.indexOf("private async showMoreActions("),
     sidebar.indexOf("private assertSettingsIdle("),
@@ -89,7 +89,8 @@ test("both settings destinations share the title overflow group with clear names
 
 test("Settings uses the native route while Pi Configuration stays bounded, singleton, and process-free", async () => {
   const vscode = installVscodeMock();
-  const { registerSettingsPanel } = require("../settingsPanel") as typeof import("../settingsPanel");
+  const { registerSettingsPanel } =
+    require("../vscode/settings/settingsPanel") as typeof import("../vscode/settings/settingsPanel");
   const commands: unknown[][] = [];
   vscode.commands.executeCommand = async (...args: unknown[]) => commands.push(args);
   vscode.workspace.getConfiguration = () => {
@@ -217,8 +218,8 @@ test("Settings uses the native route while Pi Configuration stays bounded, singl
 test("restart command preserves Sidebar guards and cleanup while returning cancellation or completion", async () => {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  delete require.cache[require.resolve("../sidebar")];
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  delete require.cache[require.resolve("../vscode/views/sidebar")];
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const subscription = () => ({ dispose() {} });
   const calls: string[] = [];
   let outcome: boolean | Error = false;
@@ -241,7 +242,7 @@ test("restart command preserves Sidebar guards and cleanup while returning cance
   };
   const provider = registerPiSidebar(
     context as unknown as import("vscode").ExtensionContext,
-    runtime as unknown as import("../piRuntime").PiRuntimeManager,
+    runtime as unknown as import("../runtimeHost").VscodeRuntime,
   ) as unknown as {
     isForegroundRequestActive(): boolean;
     proposals: { clear(): void };

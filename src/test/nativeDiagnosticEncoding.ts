@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { realpath, writeFile } from "node:fs/promises";
 import * as vscode from "vscode";
-import { diagnosticDiskText } from "../diagnosticEncoding";
+import { diagnosticDiskText } from "../workflows/diagnostics";
 import { readWorkspaceFile } from "../workspaceFiles";
 import { diagnosticEncodingFixtures, unsupportedDiagnosticEncodings } from "./diagnosticEncodingFixtures";
 

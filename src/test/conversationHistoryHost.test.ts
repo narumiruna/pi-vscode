@@ -4,7 +4,7 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 function setup(count = 205) {
   const mock = installVscodeMock();
   mock.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   let stateChanged = () => {};
   const source = Array.from({ length: count }, (_, index) => ({
     role: "user",

@@ -5,13 +5,13 @@ import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { imageAssetId } from "../imageAssets";
-import { buildAgentPrompt } from "../prompts";
-import { assertSessionWorkspace } from "../sessionIdentity";
 import {
   vscodeBridgeExtensionEnvironmentKey,
   vscodeBridgePortEnvironmentKey,
   vscodeBridgeTokenEnvironmentKey,
-} from "../vscodeBridgeProtocol";
+} from "../pi/bridge";
+import { assertSessionWorkspace } from "../pi/sessions";
+import { buildAgentPrompt } from "../prompts";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -84,7 +84,7 @@ test("foreground queue ownership, settlement grouping, clear-before-abort and un
   vscode.workspace.workspaceFolders = [activeFolder, otherFolder];
   vscode.workspace.getWorkspaceFolder = (resource: MockUri) =>
     resource.fsPath.startsWith(otherRoot) ? otherFolder : activeFolder;
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
   vscode.workspace.getConfiguration = () => ({
     get: (key: string, fallback: unknown) => (key === "executablePath" ? "pi" : fallback),
   });
@@ -97,7 +97,7 @@ test("foreground queue ownership, settlement grouping, clear-before-abort and un
     },
     extensionUri: MockUri.file("/extension path"),
   };
-  const runtime = new PiRuntimeManager(context);
+  const runtime = createVscodeRuntime(context);
   const internal = runtime as any;
   const deliveredInstructions: Record<string, unknown>[] = [];
   runtime.onEvent((event) => {
@@ -529,18 +529,20 @@ for (const operation of ["clearInstructions", "abort"] as const) {
     if (outcome === "abort-failure" && operation !== "abort") continue;
     test(`${operation} preserves queue recovery ownership after clear: ${outcome}`, async () => {
       const vscode = installVscodeMock();
-      const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-      const runtime = new PiRuntimeManager({
+      const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+      const runtime = createVscodeRuntime({
         extensionUri: MockUri.file(process.cwd()),
         environmentVariableCollection: { clear() {} },
-      } as unknown as ConstructorParameters<typeof PiRuntimeManager>[0]);
+      } as unknown as Parameters<typeof createVscodeRuntime>[0]);
       const internal = runtime as unknown as {
         client: unknown;
         handleEvent(event: Record<string, unknown>): void;
         updateState(state: Record<string, unknown>): void;
-        readonly queueStopping: boolean;
-        readonly queueGate: { readonly isPending: boolean };
-        readonly awaitingQueueStarts: readonly unknown[];
+        readonly queue: {
+          readonly queueStopping: boolean;
+          readonly queueGate: { readonly isPending: boolean };
+          readonly awaitingQueueStarts: readonly unknown[];
+        };
       };
       const calls: string[] = [];
       const restored = { steering: 0, followUp: 0 };
@@ -614,15 +616,15 @@ for (const operation of ["clearInstructions", "abort"] as const) {
         if (outcome === "missing-start") {
           queued = { steering: [], followUp: ["followUp"] };
           internal.handleEvent({ type: "queue_update", ...queued });
-          assert.equal(internal.awaitingQueueStarts.length, 1);
+          assert.equal(internal.queue.awaitingQueueStarts.length, 1);
         }
         const clearing = runtime[operation]();
         const completion =
           outcome === "success"
             ? clearing
             : assert.rejects(clearing, outcome === "missing-start" ? /without a delivery event/ : /Abort failed/);
-        assert.equal(internal.queueStopping, true);
-        assert.equal(internal.queueGate.isPending, true);
+        assert.equal(internal.queue.queueStopping, true);
+        assert.equal(internal.queue.queueGate.isPending, true);
         const draftsBeforeAcknowledgement = runtime.currentState.recoveredDrafts;
         assert.equal(draftsBeforeAcknowledgement, undefined, "do not recover before clear acknowledgement");
         await assert.rejects(runtime.queueInstruction("steer", "must not enter clearing queue"), /ordinary composer/);
@@ -638,8 +640,8 @@ for (const operation of ["clearInstructions", "abort"] as const) {
         );
         assert.deepEqual(runtime.currentState.queue, { steering: [], followUp: [] });
         assert.deepEqual(runtime.currentState.pendingQueue, { steering: [], followUp: [] });
-        assert.equal(internal.queueStopping, false);
-        assert.equal(internal.queueGate.isPending, false);
+        assert.equal(internal.queue.queueStopping, false);
+        assert.equal(internal.queue.queueGate.isPending, false);
         assert.equal(runtime.currentState.connected, outcome === "success");
         assert.deepEqual(restored, { steering: 0, followUp: 0 }, "recovery never restores attachments automatically");
         for (const draft of runtime.currentState.recoveredDrafts ?? []) {
@@ -667,8 +669,8 @@ for (const operation of ["clearInstructions", "abort"] as const) {
 
 test("runtime correlates duplicate queue delivery starts in FIFO order and recovers missing starts", () => {
   const vscode = installVscodeMock();
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as any);
@@ -691,7 +693,7 @@ test("runtime correlates duplicate queue delivery starts in FIFO order and recov
     hasAttachments: false,
     recoveryBytes: 0,
   });
-  internal.trackedQueue.steering.push(record("first"), record("second"));
+  internal.queue.trackedQueue.steering.push(record("first"), record("second"));
   internal.updateState({
     connected: true,
     busy: true,
@@ -724,7 +726,7 @@ test("runtime correlates duplicate queue delivery starts in FIFO order and recov
     });
     assert.deepEqual(delivered, ["first", "second"]);
 
-    internal.trackedQueue.followUp.push({
+    internal.queue.trackedQueue.followUp.push({
       id: "missing",
       kind: "followUp",
       message: "later",
@@ -746,13 +748,13 @@ test("runtime correlates duplicate queue delivery starts in FIFO order and recov
 
 test("awaiting queue delivery snapshots count toward the recovery byte cap", async () => {
   const vscode = installVscodeMock();
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as any);
   const internal = runtime as any;
-  internal.awaitingQueueStarts.push({
+  internal.queue.awaitingQueueStarts.push({
     id: "awaiting",
     kind: "steering",
     message: "first",
@@ -768,7 +770,7 @@ test("awaiting queue delivery snapshots count toward the recovery byte cap", asy
       /30 MiB/,
     );
     assert.equal(
-      internal.trackedQueue.followUp.length,
+      internal.queue.trackedQueue.followUp.length,
       0,
       "the over-budget instruction is rejected before queue mutation",
     );
@@ -780,8 +782,8 @@ test("awaiting queue delivery snapshots count toward the recovery byte cap", asy
 
 test("process exit recovers only the undelivered queue suffix with its attachment owner", () => {
   const vscode = installVscodeMock();
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as any);
@@ -789,7 +791,7 @@ test("process exit recovers only the undelivered queue suffix with its attachmen
   internal.client = { isRunning: true, onEvent: () => ({ dispose() {} }), stop: async () => {} };
   let deliveredRestores = 0;
   let remainingRestores = 0;
-  internal.trackedQueue.steering.push(
+  internal.queue.trackedQueue.steering.push(
     {
       id: "delivered",
       kind: "steering",
@@ -838,16 +840,16 @@ test("extension UI is foreground-generation scoped, fire-and-forget and restored
   vscode.workspace.getWorkspaceFolder = () => folder;
   vscode.workspace.isTrusted = true;
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const { PiRpcClient } = require("../piRpcClient") as typeof import("../piRpcClient");
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const context: any = {
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: { clear() {} },
     extensionUri: MockUri.file("/extension"),
     subscriptions: [],
   };
-  const runtime = new PiRuntimeManager(context);
+  const runtime = createVscodeRuntime(context);
   const host = runtime as any;
   host.bridgeEnvironment = async () => ({});
   host.buildClientOptions = () => ({ executablePath: process.execPath, cwd: process.cwd() });
@@ -942,7 +944,7 @@ test("extension UI is foreground-generation scoped, fire-and-forget and restored
     start.mockRestore();
     stop.mockRestore();
     response.mockRestore();
-    delete require.cache[require.resolve("../sidebar")];
+    delete require.cache[require.resolve("../vscode/views/sidebar")];
     vscode.restore();
   }
 });
@@ -954,7 +956,7 @@ test("Open Sessions focuses the sidebar and restores its list layer", async () =
   vscode.commands.executeCommand = async (command: string) => {
     executed.push(command);
   };
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const subscription = () => ({ dispose() {} });
   const runtime: any = {
     currentState: { model: undefined },
@@ -987,7 +989,7 @@ test("Open Sessions focuses the sidebar and restores its list layer", async () =
     );
   } finally {
     for (const disposable of context.subscriptions) disposable.dispose();
-    delete require.cache[require.resolve("../sidebar")];
+    delete require.cache[require.resolve("../vscode/views/sidebar")];
     vscode.restore();
   }
 });
@@ -996,7 +998,7 @@ test("editor navigation survives first-open and loading webviews without delayin
   for (const phase of ["unresolved", "resolving", "loading", "ready"] as const) {
     const vscode = installVscodeMock();
     vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-    const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+    const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
     const subscription = () => ({ dispose() {} });
     const runtime: any = {
       currentState: {},
@@ -1075,7 +1077,7 @@ test("editor navigation survives first-open and loading webviews without delayin
       assert.deepEqual(navigation(), [], "a disposed view must not leak its pending navigation into a new view");
     } finally {
       for (const disposable of context.subscriptions) disposable.dispose();
-      delete require.cache[require.resolve("../sidebar")];
+      delete require.cache[require.resolve("../vscode/views/sidebar")];
       vscode.restore();
     }
   }
@@ -1085,7 +1087,7 @@ test("failed review history refresh neither publishes findings nor replays a com
   const vscode = installVscodeMock();
   const subscription = () => ({ dispose() {} });
   vscode.window.registerWebviewViewProvider = subscription;
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const prompt = vi.fn(async () => '{"findings":[],"incomplete":false}');
   const getMessages = vi.fn(async () => []).mockRejectedValueOnce(new Error("history unavailable"));
   const runtime = {
@@ -1122,7 +1124,7 @@ test("failed review history refresh neither publishes findings nor replays a com
     assert.equal(onResponse.mock.calls.length, 0);
   } finally {
     for (const disposable of context.subscriptions) disposable.dispose();
-    delete require.cache[require.resolve("../sidebar")];
+    delete require.cache[require.resolve("../vscode/views/sidebar")];
     vscode.restore();
   }
 });
@@ -1131,7 +1133,7 @@ test("Sessions-layer submission snapshots attachments and holds the request gate
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
   vscode.commands.executeCommand = async () => {};
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const subscription = () => ({ dispose() {} });
   let completeSessionSwitch: (() => void) | undefined;
   const sessionSwitch = new Promise<void>((resolve) => {
@@ -1372,10 +1374,10 @@ for (const command of ["/handled-command", "/compact"]) {
   test(`${command} stays accepted when runtime state refresh fails`, async () => {
     const vscode = installVscodeMock();
     vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-    const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-    const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+    const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+    const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
     let failure = "getState";
-    const runtime = new PiRuntimeManager({
+    const runtime = createVscodeRuntime({
       extensionUri: MockUri.file(process.cwd()),
       workspaceState: {
         get: () => undefined,
@@ -1478,7 +1480,7 @@ for (const command of ["/handled-command", "/compact"]) {
 test("compact commands are accepted before history refresh and history failure does not reject them", async () => {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const subscription = () => ({ dispose() {} });
   const posted: Record<string, unknown>[] = [];
   let compactions = 0;
@@ -1570,7 +1572,7 @@ test("compact commands are accepted before history refresh and history failure d
 test("sidebar rejects an empty queued snapshot and forwards an attachment resource", async () => {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const subscription = () => ({ dispose() {} });
   let runtimeListener: ((event: Record<string, unknown>) => void) | undefined;
   const posted: Record<string, unknown>[] = [];
@@ -1714,8 +1716,8 @@ test("sidebar rejects an empty queued snapshot and forwards an attachment resour
 
 test("ordinary queue reconciliation validates both kinds before retiring delivered attachment records", () => {
   const vscode = installVscodeMock();
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as any);
@@ -1746,22 +1748,22 @@ test("ordinary queue reconciliation validates both kinds before retiring deliver
     recoveryBytes: 20,
     restoreAttachments() {},
   };
-  internal.trackedQueue.steering.push(delivered, remaining);
-  internal.trackedQueue.followUp.push(followUp);
+  internal.queue.trackedQueue.steering.push(delivered, remaining);
+  internal.queue.trackedQueue.followUp.push(followUp);
   try {
     assert.throws(
-      () => internal.reconcileTrackedQueue({ steering: ["remaining"], followUp: ["unexpected"] }),
+      () => internal.queue.reconcileTrackedQueue({ steering: ["remaining"], followUp: ["unexpected"] }),
       /inconsistent follow-up queue/,
     );
     assert.deepEqual(
-      internal.trackedQueue.steering,
+      internal.queue.trackedQueue.steering,
       [delivered, remaining],
       "a later mismatch cannot retire the delivered steering attachment owner",
     );
-    assert.deepEqual(internal.trackedQueue.followUp, [followUp]);
-    internal.reconcileTrackedQueue({ steering: ["remaining"], followUp: ["follow"] });
-    assert.deepEqual(internal.trackedQueue.steering, [remaining]);
-    assert.deepEqual(internal.trackedQueue.followUp, [followUp]);
+    assert.deepEqual(internal.queue.trackedQueue.followUp, [followUp]);
+    internal.queue.reconcileTrackedQueue({ steering: ["remaining"], followUp: ["follow"] });
+    assert.deepEqual(internal.queue.trackedQueue.steering, [remaining]);
+    assert.deepEqual(internal.queue.trackedQueue.followUp, [followUp]);
   } finally {
     runtime.dispose();
     vscode.restore();
@@ -1770,8 +1772,8 @@ test("ordinary queue reconciliation validates both kinds before retiring deliver
 
 test("cleared queue validation preserves both attachment ledgers until every queue kind matches", () => {
   const vscode = installVscodeMock();
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as any);
@@ -1794,30 +1796,34 @@ test("cleared queue validation preserves both attachment ledgers until every que
     recoveryBytes: 20,
     restoreAttachments() {},
   };
-  internal.trackedQueue.steering.push(steering);
-  internal.trackedQueue.followUp.push(followUp);
+  internal.queue.trackedQueue.steering.push(steering);
+  internal.queue.trackedQueue.followUp.push(followUp);
   try {
     assert.throws(
-      () => internal.takeClearedInstructions({ steering: ["unexpected"], followUp: ["follow"] }),
+      () => internal.queue.takeClearedInstructions({ steering: ["unexpected"], followUp: ["follow"] }),
       /unexpected steering queue/,
     );
-    assert.deepEqual(internal.trackedQueue.steering, [steering]);
-    assert.deepEqual(internal.trackedQueue.followUp, [followUp], "a steering mismatch preserves follow-up ownership");
+    assert.deepEqual(internal.queue.trackedQueue.steering, [steering]);
+    assert.deepEqual(
+      internal.queue.trackedQueue.followUp,
+      [followUp],
+      "a steering mismatch preserves follow-up ownership",
+    );
     assert.throws(
-      () => internal.takeClearedInstructions({ steering: ["steer"], followUp: ["unexpected"] }),
+      () => internal.queue.takeClearedInstructions({ steering: ["steer"], followUp: ["unexpected"] }),
       /unexpected follow-up queue/,
     );
     assert.deepEqual(
-      internal.trackedQueue.steering,
+      internal.queue.trackedQueue.steering,
       [steering],
       "a later mismatch cannot discard validated steering attachment ownership",
     );
-    assert.deepEqual(internal.trackedQueue.followUp, [followUp]);
-    assert.deepEqual(internal.takeClearedInstructions({ steering: ["steer"], followUp: ["follow"] }), [
+    assert.deepEqual(internal.queue.trackedQueue.followUp, [followUp]);
+    assert.deepEqual(internal.queue.takeClearedInstructions({ steering: ["steer"], followUp: ["follow"] }), [
       steering,
       followUp,
     ]);
-    assert.deepEqual(internal.trackedQueue, { steering: [], followUp: [] });
+    assert.deepEqual(internal.queue.trackedQueue, { steering: [], followUp: [] });
   } finally {
     runtime.dispose();
     vscode.restore();

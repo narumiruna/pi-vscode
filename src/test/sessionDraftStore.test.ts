@@ -5,7 +5,7 @@ import {
   SessionDraftStore,
   sessionDraftOwner,
   sessionDraftStorageKey,
-} from "../sessionDraftStore";
+} from "../vscode/views/sessionDraftStore";
 
 function fixture(initial?: unknown) {
   const writes: unknown[] = [];

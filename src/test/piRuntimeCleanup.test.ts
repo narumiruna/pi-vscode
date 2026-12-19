@@ -3,8 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type * as vscode from "vscode";
-import type { PiRpcClient, PiRpcClientOptions, PiRpcEvent } from "../piRpcClient";
-import type { PiRuntimeManager, PiRuntimeState } from "../piRuntime";
+import type { PiRpcClient, PiRpcClientOptions, PiRpcEvent } from "../pi/rpc";
+import type { PiRuntimeState } from "../pi/runtime";
+import type { VscodeRuntime } from "../runtimeHost";
 import { installVscodeMock } from "./vscodeMock";
 
 interface RuntimeInternals {
@@ -59,9 +60,9 @@ class CleanupClient {
   }
 }
 
-function createRuntime(): PiRuntimeManager {
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  return new PiRuntimeManager({
+function createRuntime(): VscodeRuntime {
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  return createVscodeRuntime({
     extensionUri: mock.Uri.file(process.cwd()),
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: { clear() {} },
@@ -121,7 +122,7 @@ for (const mode of ["trash", "permanent", "stop-failure"] as const) {
 
 for (const phase of ["refresh", "start-exit"]) {
   test(`foreground ${phase} failure reports cleanup and releases its subscription`, async () => {
-    const { PiRpcClient } = require("../piRpcClient") as typeof import("../piRpcClient");
+    const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
     const startupExit: PiRpcEvent = { type: "process_exit", code: 1, signal: null, expected: true };
     const reset: PiRpcEvent = { type: "extension_ui_reset" };
     const expectedEvents =

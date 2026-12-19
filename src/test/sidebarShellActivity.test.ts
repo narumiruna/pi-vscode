@@ -5,9 +5,12 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 mock.window.registerWebviewViewProvider = () => ({ dispose() {} });
-const { PiChatViewProvider, registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
-const { SidebarSessions } = require("../sidebarSessions") as typeof import("../sidebarSessions");
-const { WorkspaceChangeTracker } = require("../changeTracker") as typeof import("../changeTracker");
+const { PiChatViewProvider, registerPiSidebar } =
+  require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
+const { SidebarSessions } =
+  require("../vscode/views/sidebarSessions") as typeof import("../vscode/views/sidebarSessions");
+const { WorkspaceChangeTracker } =
+  require("../vscode/views/changeTracker") as typeof import("../vscode/views/changeTracker");
 const { nullLogger } = require("../logging") as typeof import("../logging");
 afterAll(() => mock.restore());
 

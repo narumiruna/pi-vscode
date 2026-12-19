@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
+import { ImageAssetCache } from "../imageAssets";
 import {
   ConversationHistoryPages,
   type ConversationHistoryWindow,
   emptyConversationHistory,
   historyRequestIsCurrent,
-} from "../conversationHistory";
-import { ImageAssetCache } from "../imageAssets";
+} from "../vscode/views/conversationHistory";
 import { installVscodeMock } from "./vscodeMock";
 
 function cache(): ImageAssetCache {
@@ -73,7 +73,8 @@ test("browsing pages are bounded and reject an evicted image or a different orig
 test("bounded history replaces windows with source offsets and no duplicate-label ambiguity", () => {
   const mock = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const values = messages(205);
     let metadata: ConversationHistoryWindow = emptyConversationHistory();
     const options = {
@@ -115,7 +116,8 @@ test("bounded history replaces windows with source offsets and no duplicate-labe
 test("indexed text history preserves source cursors, display counts, duplicate IDs and truncation", () => {
   const mock = installVscodeMock();
   try {
-    const { convertPiMessages, indexTextHistory } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages, indexTextHistory } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const assistant = (content: unknown) => ({ role: "assistant", timestamp: 0, content });
     const user = (content: unknown) => ({ role: "user", content });
     const text = (value: string) => ({ type: "text", text: value });
@@ -175,7 +177,8 @@ test("indexed text history preserves source cursors, display counts, duplicate I
 test("the text history index keeps the conservative priming bounds", () => {
   const mock = installVscodeMock();
   try {
-    const { indexTextHistory } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { indexTextHistory } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const text = (value: string) => ({ type: "text", text: value });
     const user = (content: unknown) => ({ role: "user", content });
     assert.ok(indexTextHistory(Array.from({ length: 2_000 }, () => user(""))));
@@ -200,7 +203,8 @@ test("the text history index keeps the conservative priming bounds", () => {
 test("character-bound windows expose omitted long-message text and permit earlier message navigation", () => {
   const mock = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const values = [...messages(110), { role: "assistant", content: [{ type: "text", text: "x".repeat(300_000) }] }];
     let metadata = emptyConversationHistory();
     const options = {
@@ -229,7 +233,8 @@ test("character-bound windows expose omitted long-message text and permit earlie
 test("history defers a whole assistant and tool source at message and character boundaries", () => {
   const mock = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     for (const bounds of [
       { maxMessages: 100, maxCharacters: 250_000, laterCount: 99 },
       { maxMessages: 100, maxCharacters: 42, laterCount: 1 },
@@ -283,7 +288,8 @@ test("history defers a whole assistant and tool source at message and character 
 test("Earlier reaches every assistant source without gaps when each source expands into tools", () => {
   const mock = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const values = Array.from({ length: 8 }, (_, index) => ({
       role: "assistant",
       timestamp: 42,
@@ -331,7 +337,8 @@ test("Earlier reaches every assistant source without gaps when each source expan
 test("an oversized assistant source retains its answer within strict row, tool and character limits", () => {
   const mock = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const values = [
       {
         role: "assistant",
@@ -389,7 +396,8 @@ test("an oversized assistant source retains its answer within strict row, tool a
 test("history counts only displayable entries and shares bounds with thinking and shell", () => {
   const mock = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     let metadata = emptyConversationHistory();
     const converted = convertPiMessages(
       [
@@ -432,7 +440,8 @@ test("history counts only displayable entries and shares bounds with thinking an
 test("history action validation rejects invalid generations and directions", () => {
   const mock = installVscodeMock();
   try {
-    const { isWebviewMessage } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { isWebviewMessage } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     assert.equal(isWebviewMessage({ type: "historyWindow", direction: "earlier", generation: 4 }, 100), true);
     for (const generation of [-1, NaN, Infinity, "4", 0.5]) {
       assert.equal(isWebviewMessage({ type: "historyWindow", direction: "earlier", generation }, 100), false);

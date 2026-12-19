@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { acquireOperation, hasOperation } from "../operationLocks";
+import { SessionWriters } from "../pi/sessions";
+import { acquireOperation, hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
 afterAll(() => mock.restore());
 
 async function fixture(action: (f: any) => Promise<void>): Promise<void> {
@@ -22,7 +23,7 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
   mock.workspace.isTrusted = true;
   mock.workspace.getConfiguration = () => ({ get: (_key: string, fallback: unknown) => fallback });
   const writes: unknown[] = [];
-  const runtime = new PiRuntimeManager({
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     workspaceState: {
       get: () => undefined,
@@ -164,8 +165,8 @@ for (const conflict of ["busy", "steering", "followUp", "pending", "awaiting", "
       if (conflict === "steering" || conflict === "followUp")
         f.internal.state.queue = { steering: [], followUp: [], [conflict]: ["queued instruction"] };
       if (conflict === "pending") f.internal.state.pendingQueue = { steering: [{ id: "pending" }], followUp: [] };
-      if (conflict === "awaiting") f.internal.awaitingQueueStarts.push({ id: "awaiting" });
-      if (conflict === "queue-operation") release = f.internal.queueGate.acquire();
+      if (conflict === "awaiting") f.internal.queue.awaitingQueueStarts.push({ id: "awaiting" });
+      if (conflict === "queue-operation") release = f.internal.queue.queueGate.acquire();
       if (conflict === "dialog") Object.defineProperty(f.runtime, "hasPendingExtensionDialogs", { get: () => true });
       const before = { ...f.internal.state };
       try {
@@ -280,6 +281,26 @@ for (const change of ["deleted", "replaced", "foreign-workspace", "invalid-heade
     });
   });
 }
+
+test("a destination replaced during writer admission never reaches switch RPC", async () => {
+  await fixture(async (f) => {
+    const writers = new SessionWriters();
+    await writers.commit(f.client, f.source);
+    f.internal.options.sessionWriters = writers;
+    const reserve = writers.reserve.bind(writers);
+    vi.spyOn(writers, "reserve").mockImplementationOnce(async (owner, file) => {
+      const key = await reserve(owner, file);
+      await writeFile(file, f.header("replacement-id"));
+      return key;
+    });
+    await assert.rejects(f.runtime.switchSession(f.target, "target-id"), /verification failed before submission/);
+    assert.equal(f.switches(), 0);
+    assert.equal(f.stops(), 1);
+    assert.equal(f.runtime.currentState.connected, false);
+    assert.deepEqual(f.writes, []);
+    for (const file of [f.source, f.target]) assert.equal(await writers.reserve({}, file), file);
+  });
+});
 
 test("selected session ID rejects a same-workspace replacement before runtime admission", async () => {
   await fixture(async (f) => {

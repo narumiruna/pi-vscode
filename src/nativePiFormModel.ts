@@ -1,9 +1,9 @@
-import { nativeObject } from "./nativePiJson";
 import type { NativeScope } from "./nativePiModel";
 import {
   effectiveMcpMetadata,
   type McpMetadata,
   mcpExposures,
+  nativeObject,
   nativeSettingControls,
   nativeSettingValue,
   validateNativeSetting,

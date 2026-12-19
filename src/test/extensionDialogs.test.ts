@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
 import type * as vscode from "vscode";
-import {
-  ExtensionDialogRequests,
-  type ExtensionDialogResponse,
-  maxDialogTextCharacters,
-} from "../extensionDialogRequests";
-import type { PiRpcClient, PiRpcEvent } from "../piRpcClient";
-import type { PiRuntimeManager } from "../piRuntime";
+import type { PiRpcClient, PiRpcEvent } from "../pi/rpc";
+import { ExtensionDialogRequests, type ExtensionDialogResponse, maxDialogTextCharacters } from "../pi/sessions";
+import type { VscodeRuntime } from "../runtimeHost";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
@@ -50,7 +46,7 @@ class FixtureRuntime {
 
 function setup(registerCommands = false) {
   const { ExtensionUiDialogs, registerExtensionUiDialogs } =
-    require("../extensionUiDialogs") as typeof import("../extensionUiDialogs");
+    require("../vscode/views/extensionUiDialogs") as typeof import("../vscode/views/extensionUiDialogs");
   mock.workspace.isTrusted = true;
   mock.window.activeTextEditor = undefined;
   mock.window.tabGroups.all = [{ tabs: [] }];
@@ -97,8 +93,8 @@ function setup(registerCommands = false) {
   const runtime = new FixtureRuntime();
   const subscriptions: vscode.Disposable[] = [];
   const dialogs = registerCommands
-    ? registerExtensionUiDialogs({ subscriptions } as vscode.ExtensionContext, runtime as unknown as PiRuntimeManager)
-    : new ExtensionUiDialogs(runtime as unknown as PiRuntimeManager);
+    ? registerExtensionUiDialogs({ subscriptions } as vscode.ExtensionContext, runtime as unknown as VscodeRuntime)
+    : new ExtensionUiDialogs(runtime as unknown as VscodeRuntime);
   return { runtime, dialogs, documents, closes, providers, subscriptions };
 }
 
@@ -108,7 +104,7 @@ test("one registered controller shares commands, provider and status items acros
   const { runtime, dialogs, documents, providers, subscriptions } = setup(true);
   const providerRegistration = vi.spyOn(mock.workspace, "registerTextDocumentContentProvider");
   const second = new FixtureRuntime();
-  const registration = dialogs.addRuntime(second as unknown as PiRuntimeManager);
+  const registration = dialogs.addRuntime(second as unknown as VscodeRuntime);
   try {
     assert.equal(subscriptions[0], dialogs);
     assert.equal(subscriptions.length, 5);
@@ -139,7 +135,7 @@ test("one registered controller shares commands, provider and status items acros
 test("overlapping input and select requests with equal IDs reply only to their originating runtime", async () => {
   const { runtime, dialogs } = setup();
   const second = new FixtureRuntime();
-  dialogs.addRuntime(second as unknown as PiRuntimeManager);
+  dialogs.addRuntime(second as unknown as VscodeRuntime);
   const firstClaim = vi.spyOn(runtime, "claimExtensionUiRequest");
   const secondClaim = vi.spyOn(second, "claimExtensionUiRequest");
   const replies = new Map<string, (value: string) => void>();
@@ -178,7 +174,7 @@ test("overlapping input and select requests with equal IDs reply only to their o
 test("unregister cancels only that runtime's requests and ignores late replies after re-registration", async () => {
   const { runtime, dialogs } = setup();
   const second = new FixtureRuntime();
-  const registration = dialogs.addRuntime(second as unknown as PiRuntimeManager);
+  const registration = dialogs.addRuntime(second as unknown as VscodeRuntime);
   const inputs = new Map<string, { reply: (value: string) => void; token: vscode.CancellationToken }>();
   mock.window.showInputBox = (options: { title: string }, token: vscode.CancellationToken) =>
     new Promise<string>((reply) => inputs.set(options.title, { reply, token }));
@@ -209,7 +205,7 @@ test("unregister cancels only that runtime's requests and ignores late replies a
     second.emit(event("detached", "input", { title: "not displayed" }));
     assert.equal(inputs.has("not displayed"), false);
     second.registry.invalidate();
-    dialogs.addRuntime(second as unknown as PiRuntimeManager);
+    dialogs.addRuntime(second as unknown as VscodeRuntime);
     mock.window.showInputBox = async () => "new generation";
     second.emit(event("same", "input"));
     await tick();
@@ -236,7 +232,7 @@ test("unregister expires only its confirmation review and preserves the other ru
   vi.useFakeTimers();
   const { runtime, dialogs, documents, closes, providers } = setup();
   const second = new FixtureRuntime();
-  const registration = dialogs.addRuntime(second as unknown as PiRuntimeManager);
+  const registration = dialogs.addRuntime(second as unknown as VscodeRuntime);
   const contexts = new Map<string, unknown>();
   const contextCommands = vi.spyOn(mock.commands, "executeCommand").mockImplementation(async (...args: unknown[]) => {
     if (args[0] === "setContext") contexts.set(String(args[1]), args[2]);
@@ -279,7 +275,7 @@ test("unregister expires only its confirmation review and preserves the other ru
 test("unregister closes its editor and releases the shared editor slot without sending late text", async () => {
   const { runtime, dialogs, documents, closes } = setup();
   const second = new FixtureRuntime();
-  const registration = dialogs.addRuntime(second as unknown as PiRuntimeManager);
+  const registration = dialogs.addRuntime(second as unknown as VscodeRuntime);
   try {
     second.emit(event("edit", "editor", { prefill: "second runtime text" }));
     await tick();
@@ -302,7 +298,7 @@ test("unregister closes its editor and releases the shared editor slot without s
 test("controller disposal cancels pending dialogs and removes listeners from every runtime", async () => {
   const { runtime, dialogs } = setup();
   const second = new FixtureRuntime();
-  const registration = dialogs.addRuntime(second as unknown as PiRuntimeManager);
+  const registration = dialogs.addRuntime(second as unknown as VscodeRuntime);
   const replies: ((value: string) => void)[] = [];
   mock.window.showInputBox = () => new Promise<string>((resolve) => replies.push(resolve));
   try {
@@ -315,7 +311,7 @@ test("controller disposal cancels pending dialogs and removes listeners from eve
     assert.equal(second.listeners.size, 0);
     assert.equal(runtime.registry.hasPending, false);
     assert.equal(second.registry.hasPending, false);
-    dialogs.addRuntime(second as unknown as PiRuntimeManager).dispose();
+    dialogs.addRuntime(second as unknown as VscodeRuntime).dispose();
     assert.equal(second.listeners.size, 0);
     for (const reply of replies) reply("late text");
     await tick();
@@ -670,7 +666,7 @@ test("timed confirm reviews full Unicode/multiline text in an owned read-only do
 test("editor runtime dialogs use a host-owned label without changing the full permission message", async () => {
   const { dialogs } = setup();
   const editor = new FixtureRuntime();
-  dialogs.addRuntime(editor as unknown as PiRuntimeManager, "Pi Session 2");
+  dialogs.addRuntime(editor as unknown as VscodeRuntime, "Pi Session 2");
   mock.window.showInputBox = async (options: any) => {
     assert.equal(options.title, "Pi Session 2: Input");
     return "editor value";
@@ -740,8 +736,8 @@ test("deadline guards reject results even before a delayed timer callback runs",
 });
 
 test("real runtime binds claims to exact originating event and rejects replacement/disconnect/disposal", async () => {
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     environmentVariableCollection: { clear() {} },
   } as unknown as vscode.ExtensionContext);

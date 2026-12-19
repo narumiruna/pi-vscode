@@ -3,10 +3,14 @@ import { consumedUnpinnedIds, contextMetadata, contextWarnings, inspectContext }
 import { ImageAssetCache } from "../imageAssets";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
-function freshSidebarAttachments(): typeof import("../sidebarAttachments") {
-  for (const modulePath of ["../sidebarAttachments", "../sidebarHelpers", "../workflowUi"])
+function freshSidebarAttachments(): typeof import("../vscode/views/sidebarAttachments") {
+  for (const modulePath of [
+    "../vscode/views/sidebarAttachments",
+    "../vscode/views/sidebarHelpers",
+    "../vscode/views/workflowUi",
+  ])
     delete require.cache[require.resolve(modulePath)];
-  return require("../sidebarAttachments") as typeof import("../sidebarAttachments");
+  return require("../vscode/views/sidebarAttachments") as typeof import("../vscode/views/sidebarAttachments");
 }
 
 test("context estimates disclose multilingual bytes, image unknowns, malformed metadata and truncation", () => {

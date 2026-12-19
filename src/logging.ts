@@ -1,5 +1,5 @@
-import type * as vscode from "vscode";
-import { RpcFrameTooLargeError } from "./rpcFrame";
+/** Match local failures by identity, not by reading potentially private error strings or wire fields. */
+export abstract class FrameTooLargeError extends Error {}
 
 export type LogLevel = "info" | "warn" | "error" | "debug" | "trace";
 export type OperationId = `op-${number}`;
@@ -154,7 +154,7 @@ export function safeErrorCode(error: unknown): string | undefined {
 }
 export function safeErrorCategory(error: unknown): ErrorCategory {
   try {
-    if (error instanceof RpcFrameTooLargeError) return "frame-too-large";
+    if (error instanceof FrameTooLargeError) return "frame-too-large";
   } catch {
     return "unknown";
   }
@@ -164,14 +164,19 @@ export function safeErrorCategory(error: unknown): ErrorCategory {
   return code ? "io" : "unknown";
 }
 
-/** VS Code owns storage. The only retained records here are bounded warning counters. */
-export class PiLogger implements Logger, vscode.Disposable {
+interface LogOutput extends Record<LogLevel, (message: string) => void> {
+  show(preserveFocus: boolean): void;
+  dispose(): void;
+}
+
+/** The host owns storage. The only retained records here are bounded warning counters. */
+export class PiLogger implements Logger {
   private nextId = 0;
   private disposed = false;
   private readonly warnings = new Map<number, Map<string, { at: number; suppressed: number }>>();
 
   public constructor(
-    private readonly channel: vscode.LogOutputChannel | undefined,
+    private readonly channel: LogOutput | undefined,
     private readonly now: () => number = Date.now,
   ) {}
 

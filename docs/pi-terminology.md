@@ -8,7 +8,7 @@ The naming changes neither add an SDK dependency to the Extension Host nor chang
 
 | Core concept | Extension name | Boundary |
 | --- | --- | --- |
-| `AgentSession.executeBash()`; `RpcClient.bash()` | `PiRuntimeManager.executeBash()`; `PiRpcClient.bash()` | The host checks trust, read-only policy, ownership, and stale state for [direct shell](#direct-shell). |
+| `AgentSession.executeBash()`; `RpcClient.bash()` | `RuntimeRequests.executeBash()`; `PiRpcClient.bash()` | The host checks trust, read-only policy, ownership, and stale state for [direct shell](#direct-shell). |
 | `BashResult`; `BashExecutionMessage` | `BashResultView`, `parseBashResultView()`, `formatBashExecutionText()` | The extension bounds and sanitizes the [displayed result](#presentation-and-metadata). |
 | `AuthType` | `IsolatedPiAuthType` | The helper uses the same `api_key` and `oauth` values. |
 | `AuthPrompt`; `AuthInteraction` | `IsolatedPiAuthPrompt`; `IsolatedPiAuthInteraction` | The helper exposes a subset of the protocol with different fields and callbacks, not the SDK interfaces. |
@@ -33,7 +33,7 @@ See [Direct shell](security.md#direct-shell) for the full contract.
 
 ## Names that remain distinct
 
-- **Runtime:** `PiRuntimeManager` and `PiRuntimeControl` are not the SDK classes `ModelRuntime` and `AgentSessionRuntime`.
+- **Runtime:** The extension’s [Runtime](../src/pi/runtime/index.ts) groups lifecycle, request, control and window operations separately from the SDK classes `ModelRuntime` and `AgentSessionRuntime`.
 - **Transport:** `PiRpcClient` is the extension's bounded transport.
   Its launch, permission, and cleanup rules differ from those of the SDK's `RpcClient`.
 - **Shared labels:** Keep **Direct shell**, **Sign In/Sign Out**, and **Global Pi/Project Pi**.

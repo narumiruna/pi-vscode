@@ -4,7 +4,8 @@ import { installVscodeMock } from "./vscodeMock";
 test("tool summaries use original verified arguments and neutral bounded fallbacks", () => {
   const vscode = installVscodeMock();
   try {
-    const { toolOperationSummary, boundToolText } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { toolOperationSummary, boundToolText } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     for (const name of ["read", "edit", "write"]) {
       assert.equal(toolOperationSummary(name, { path: "src/file.ts", content: "ignored" }), "src/file.ts");
     }
@@ -25,7 +26,8 @@ test("tool summaries use original verified arguments and neutral bounded fallbac
 test("ordinary tool output preserves JSON that matches serialized result shapes", () => {
   const vscode = installVscodeMock();
   try {
-    const { extractToolText } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { extractToolText } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     for (const value of [
       { content: [{ type: "text", text: "file contents" }] },
       { output: "command output", exit_code: 0, wall_time_seconds: 1, truncated: false },
@@ -43,7 +45,8 @@ test("ordinary tool output preserves JSON that matches serialized result shapes"
 test("long cumulative tool output retains new text and the final failure within the limit", () => {
   const vscode = installVscodeMock();
   try {
-    const { extractToolText, boundToolText } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { extractToolText, boundToolText } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const prefix = "old output\n".repeat(1000);
     const content = (text: string) => ({ content: [{ type: "text", text }] });
     const partial = extractToolText(content(prefix + "latest partial line"), 8000);
@@ -67,7 +70,8 @@ test("long cumulative tool output retains new text and the final failure within 
 test("tool text supports Pi content blocks and one serialized envelope, not recursive parsing", () => {
   const vscode = installVscodeMock();
   try {
-    const { extractToolText, safeJson } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { extractToolText, safeJson } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const content = (text: string) => ({ content: [{ type: "text", text }] });
     for (const text of [
       "read\nlines",

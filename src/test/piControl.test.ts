@@ -4,15 +4,15 @@ import { realpath } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import type * as vscode from "vscode";
-import { hasOperation } from "../operationLocks";
-import { controlResultPrefix, packagedCommands, parseSessionTree, verifyPackagedCommands } from "../piControl";
-import type { PiRpcClient, PiRpcEvent } from "../piRpcClient";
-import type { PiRuntimeState } from "../piRuntime";
-import type { PiRuntimeControl, RuntimeControlHost } from "../piRuntimeControl";
+import type { PiRpcClient, PiRpcEvent } from "../pi/rpc";
+import { controlResultPrefix, packagedCommands, parseSessionTree, verifyPackagedCommands } from "../pi/rpc";
+import type { PiRuntimeState } from "../pi/runtime";
+import type { PiRuntimeControl, RuntimeControlHost } from "../pi/runtime/control";
+import { hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
-const vscodePi = require("../vscodePi") as typeof import("../vscodePi");
+const vscodePi = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
 const piSpawn = require("../piSpawn") as typeof import("../piSpawn");
 afterAll(() => mock.restore());
 const root = path.resolve(__dirname, "../..");
@@ -63,7 +63,8 @@ function rawTree() {
 }
 
 async function fixture(storage = new Map<string, unknown>()) {
-  const { PiRuntimeControl } = require("../piRuntimeControl") as typeof import("../piRuntimeControl");
+  const { createRuntimeHost } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const { PiRuntimeControl } = require("../pi/runtime/control") as typeof import("../pi/runtime/control");
   mock.workspace.isTrusted = true;
   mock.workspace.workspaceFolders = [{ uri: MockUri.file(root) }];
   mock.workspace.getWorkspaceFolder = () => mock.workspace.workspaceFolders[0];
@@ -139,7 +140,7 @@ async function fixture(storage = new Map<string, unknown>()) {
   };
   let owned = false;
   const host: RuntimeControlHost = {
-    context: {
+    context: createRuntimeHost({
       extensionUri: MockUri.file(root),
       workspaceState: {
         get: (key: string) => storage.get(key),
@@ -148,7 +149,7 @@ async function fixture(storage = new Map<string, unknown>()) {
           else storage.set(key, value);
         },
       },
-    } as unknown as vscode.ExtensionContext,
+    } as unknown as vscode.ExtensionContext),
     get cwd() {
       return root;
     },
@@ -241,8 +242,8 @@ async function fixture(storage = new Map<string, unknown>()) {
 }
 
 test("ordinary runtime prompts cannot invoke the reserved control namespace", async () => {
-  const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-  const runtime = new PiRuntimeManager({
+  const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+  const runtime = createVscodeRuntime({
     extensionUri: MockUri.file(process.cwd()),
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: { clear() {} },

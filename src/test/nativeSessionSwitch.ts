@@ -3,9 +3,9 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
-import { PiRpcClient } from "../piRpcClient";
-import { PiRuntimeManager } from "../piRuntime";
-import { listRecentPiSessions } from "../sessionHistory";
+import { PiRpcClient } from "../pi/rpc/client";
+import { listRecentPiSessions } from "../pi/sessions/sessionHistory";
+import { createVscodeRuntime } from "../runtimeHost";
 
 /** Native host registration/trust and realistic saved JSONL through fixture RPC only. */
 export async function verifyNativeSessionSwitch(root: vscode.Uri): Promise<string> {
@@ -15,7 +15,7 @@ export async function verifyNativeSessionSwitch(root: vscode.Uri): Promise<strin
     assert.ok(commands.includes(command), `Missing native session command ${command}`);
   }
   if (!vscode.workspace.isTrusted) {
-    const runtime = new PiRuntimeManager({
+    const runtime = createVscodeRuntime({
       extensionUri: vscode.Uri.file(path.resolve(__dirname, "../..")),
       workspaceState: { get: () => undefined, update: async () => {} },
       environmentVariableCollection: { clear() {} },

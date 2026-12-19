@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { PiLogger, safeErrorCategory, safeErrorCode } from "../logging";
-import { RpcFrameTooLargeError } from "../rpcFrame";
+import { RpcFrameTooLargeError } from "../pi/rpc";
 import { installVscodeMock } from "./vscodeMock";
 
 const vscode = installVscodeMock();

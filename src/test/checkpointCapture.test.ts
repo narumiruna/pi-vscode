@@ -3,8 +3,12 @@ import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
-import { type CaptureRecord, maxCheckpointFile, scanCheckpoint } from "../checkpointCapture";
-import { CheckpointCaptureWorker, captureCheckpoint, checkpointCaptureWorker } from "../checkpointCaptureHost";
+import { type CaptureRecord, maxCheckpointFile, scanCheckpoint } from "../workspace/checkpoints/checkpointCapture";
+import {
+  CheckpointCaptureWorker,
+  captureCheckpoint,
+  checkpointCaptureWorker,
+} from "../workspace/checkpoints/checkpointCaptureHost";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 async function workspace(test: (root: string) => Promise<void>): Promise<void> {
@@ -97,7 +101,8 @@ test("a cancelled worker capture discards later batches and admits the next job"
 
 test("editor changes between capture and commit exclude that file without losing unrelated coverage", async () => {
   const mock = installVscodeMock();
-  const { WorkspaceChangeTracker } = require("../changeTracker") as typeof import("../changeTracker");
+  const { WorkspaceChangeTracker } =
+    require("../vscode/views/changeTracker") as typeof import("../vscode/views/changeTracker");
   try {
     await workspace(async (root) => {
       const tracker = new WorkspaceChangeTracker();

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { PiRpcClient, StrictJsonLineDecoder } from "../piRpcClient";
+import { StrictJsonLineDecoder } from "../pi/rpc";
+import { PiRpcClient } from "../pi/rpc/client";
 
 test("public get_messages transports a complete >100-message response without pagination", async () => {
   const source = `

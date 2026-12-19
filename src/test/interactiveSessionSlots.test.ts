@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { InteractiveSessionSlots } from "../interactiveSessionSlots";
+import { InteractiveSessionSlots } from "../pi/sessions";
 
 function deferred() {
   let resolve!: () => void;

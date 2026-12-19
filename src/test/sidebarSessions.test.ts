@@ -9,15 +9,20 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 mock.QuickPickItemKind = { Separator: -1 };
-const { SidebarSessions } = require("../sidebarSessions") as typeof import("../sidebarSessions");
-const { ConcurrentSessions } = require("../concurrentSessions") as typeof import("../concurrentSessions");
-const { InteractiveSessionSlots } =
-  require("../interactiveSessionSlots") as typeof import("../interactiveSessionSlots");
-const { PiRuntimeManager } = require("../piRuntime") as typeof import("../piRuntime");
-const { PiChatViewProvider, registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
-const { WorkspaceChangeTracker } = require("../changeTracker") as typeof import("../changeTracker");
-const { registerExtensionUiDialogs } = require("../extensionUiDialogs") as typeof import("../extensionUiDialogs");
-const { SessionWriters } = require("../sessionWriters") as typeof import("../sessionWriters");
+const { SidebarSessions } =
+  require("../vscode/views/sidebarSessions") as typeof import("../vscode/views/sidebarSessions");
+const { ConcurrentSessions } =
+  require("../vscode/views/concurrentSessions") as typeof import("../vscode/views/concurrentSessions");
+const { InteractiveSessionSlots } = require("../pi/sessions") as typeof import("../pi/sessions");
+const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
+const { Runtime } = require("../pi/runtime/manager") as typeof import("../pi/runtime/manager");
+const { PiChatViewProvider, registerPiSidebar } =
+  require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
+const { WorkspaceChangeTracker } =
+  require("../vscode/views/changeTracker") as typeof import("../vscode/views/changeTracker");
+const { registerExtensionUiDialogs } =
+  require("../vscode/views/extensionUiDialogs") as typeof import("../vscode/views/extensionUiDialogs");
+const { SessionWriters } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { nullLogger } = require("../logging") as typeof import("../logging");
 
 // Only process creation is replaced. Prompts, events, history, dialogs, writer claims, and shutdown use the real hosts.
@@ -79,7 +84,7 @@ async function fixture(
   const starts: any[] = [];
   const acceptances = new Map<any, ReturnType<typeof deferred<string>>>();
   let sequence = 0;
-  const start = vi.spyOn(PiRuntimeManager.prototype, "ensureStarted").mockImplementation(async function (
+  const start = vi.spyOn(Runtime.prototype, "ensureStarted").mockImplementation(async function (
     this: any,
     resource?: import("vscode").Uri,
   ) {
@@ -165,7 +170,7 @@ async function fixture(
       this.fixtureStarting = undefined;
     }
   });
-  const runtime = new PiRuntimeManager(context, nullLogger, { sessionWriters: writers });
+  const runtime = createVscodeRuntime(context, nullLogger, { sessionWriters: writers });
   const primary = registerPiSidebar(context, runtime, nullLogger);
   const dialogs = registerExtensionUiDialogs(context, runtime);
   const editors = new ConcurrentSessions(context, runtime, primary, dialogs, writers, nullLogger, slots);
@@ -399,7 +404,7 @@ test.each(["stop", "client replacement", "worker failure", "disposal"])(
   "%s before dispatch releases capture and the foreground lease without writing a prompt",
   async (mode) => {
     await fixture(async (f) => {
-      const { hasOperation } = require("../operationLocks") as typeof import("../operationLocks");
+      const { hasOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
       const stopOld = vi.spyOn(f.runtime, "abort");
       const entered = deferred<AbortSignal>();
       const failed = deferred<void>();
@@ -494,7 +499,7 @@ test("a workspace exchanged at the same path cannot dispatch a prepared capture"
 
 test("a sibling admitted during capture invalidates the new checkpoint before dispatch", async () => {
   await fixture(async (f) => {
-    const { acquireAgentOperation } = require("../operationLocks") as typeof import("../operationLocks");
+    const { acquireAgentOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
     const entered = deferred<void>();
     const resume = deferred<void>();
     const commit = vi.fn();
@@ -524,7 +529,7 @@ test("a sibling admitted during capture invalidates the new checkpoint before di
 
 test("request ownership and Ready wait for one asynchronous checkpoint settlement", async () => {
   await fixture(async (f) => {
-    const { hasOperation } = require("../operationLocks") as typeof import("../operationLocks");
+    const { hasOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
     const held = deferred<Awaited<ReturnType<InstanceType<typeof WorkspaceChangeTracker>["finishRequest"]>>>();
     const tracker = f.primary.changeTracker as InstanceType<typeof WorkspaceChangeTracker>;
     const settle = vi.spyOn(tracker, "finishRequest").mockReturnValue(held.promise);
@@ -555,8 +560,8 @@ test("request ownership and Ready wait for one asynchronous checkpoint settlemen
 
 test("saved-session refresh runs once after a reply and does not delay Ready or hold its lease", async () => {
   await fixture(async (f) => {
-    const sessionHistory = require("../sessionHistory") as typeof import("../sessionHistory");
-    const { hasOperation } = require("../operationLocks") as typeof import("../operationLocks");
+    const sessionHistory = require("../pi/sessions/sessionHistory") as typeof import("../pi/sessions/sessionHistory");
+    const { hasOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
     const scan = deferred<Awaited<ReturnType<typeof sessionHistory.listRecentPiSessions>>>();
     const list = vi.spyOn(sessionHistory, "listRecentPiSessions").mockReturnValue(scan.promise);
     try {
@@ -581,7 +586,7 @@ test("saved-session refresh runs once after a reply and does not delay Ready or 
 
 test("a delayed automatic scan cannot replace a newer explicit Sessions refresh", async () => {
   await fixture(async (f) => {
-    const sessionHistory = require("../sessionHistory") as typeof import("../sessionHistory");
+    const sessionHistory = require("../pi/sessions/sessionHistory") as typeof import("../pi/sessions/sessionHistory");
     const delayed = deferred<Awaited<ReturnType<typeof sessionHistory.listRecentPiSessions>>>();
     const list = vi
       .spyOn(sessionHistory, "listRecentPiSessions")
@@ -608,7 +613,7 @@ test("a delayed automatic scan cannot replace a newer explicit Sessions refresh"
 
 test("automatic saved-session scans coalesce concurrent completions and retain the latest result", async () => {
   await fixture(async (f) => {
-    const sessionHistory = require("../sessionHistory") as typeof import("../sessionHistory");
+    const sessionHistory = require("../pi/sessions/sessionHistory") as typeof import("../pi/sessions/sessionHistory");
     const first = deferred<Awaited<ReturnType<typeof sessionHistory.listRecentPiSessions>>>();
     const second = deferred<Awaited<ReturnType<typeof sessionHistory.listRecentPiSessions>>>();
     const list = vi
@@ -1322,7 +1327,7 @@ test("failed post-entry setup keeps slot, writer, and root quarantine for late c
       assert.equal((services.dialogs as any).runtimeSubscriptions.size, initialDialogs);
       assert.equal(f.displayed(), f.a);
       await assert.rejects(f.writers.reserve({}, partial.runtime.currentState.sessionFile), /not stopped safely/);
-      const { acquireOperation } = require("../operationLocks") as typeof import("../operationLocks");
+      const { acquireOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
       assert.throws(() => acquireOperation(f.root, "test exclusive operation"), /cleanup is unverified/);
       assert.ok(!f.rows().some((row: any) => row.id === partial.id));
     } finally {
@@ -1562,10 +1567,10 @@ test.each(["same-owner", "cross-owner"] as const)(
       const [olderIndex, newerIndex] = ["older-index", "newer-index"].map((id) => [
         { key: id, path: path.join(f.root, `${id}.jsonl`), sessionId: id, title: id, updatedAt: 0 },
       ]);
-      const olderScan = deferred<import("../sessionHistory").PiSessionSummary[]>();
-      const newerScan = deferred<import("../sessionHistory").PiSessionSummary[]>();
+      const olderScan = deferred<import("../pi/sessions/sessionHistory").PiSessionSummary[]>();
+      const newerScan = deferred<import("../pi/sessions/sessionHistory").PiSessionSummary[]>();
       const scans = vi
-        .spyOn(require("../sessionHistory"), "listRecentPiSessions")
+        .spyOn(require("../pi/sessions/sessionHistory"), "listRecentPiSessions")
         .mockImplementationOnce(() => olderScan.promise)
         .mockImplementationOnce(() => newerScan.promise);
       const pending: Promise<void>[] = [];
@@ -1605,9 +1610,9 @@ test("selection changes without a newer scan preserve the saved index on stale r
     const [retainedIndex, staleIndex] = ["retained-index", "stale-index"].map((id) => [
       { key: id, path: path.join(f.root, `${id}.jsonl`), sessionId: id, title: id, updatedAt: 0 },
     ]);
-    const staleScan = deferred<import("../sessionHistory").PiSessionSummary[]>();
+    const staleScan = deferred<import("../pi/sessions/sessionHistory").PiSessionSummary[]>();
     const scans = vi
-      .spyOn(require("../sessionHistory"), "listRecentPiSessions")
+      .spyOn(require("../pi/sessions/sessionHistory"), "listRecentPiSessions")
       .mockResolvedValueOnce(retainedIndex)
       .mockImplementationOnce(() => staleScan.promise);
     const pending: Promise<void>[] = [];
@@ -1812,7 +1817,7 @@ test.each(["repeated Previous", "direction reversal"])(
         f.rows().map((row: any) => row.sessionId),
         [f.runtime.currentState.sessionId, "cycle-A", "cycle-B", "cycle-C"],
       );
-      const switchSession = vi.spyOn(PiRuntimeManager.prototype, "switchSession");
+      const switchSession = vi.spyOn(Runtime.prototype, "switchSession");
       try {
         await mock.registrations.get("pi.previousSession")();
         const c = f.displayed();
@@ -1995,7 +2000,7 @@ test.each(["captured launcher send", "admitted auxiliary"])(
     await fixture(async (f) => {
       const safety = vi.spyOn(WorkspaceChangeTracker.prototype, "enableConcurrentSafety");
       const invalidate = vi.spyOn(f.primary.changeTracker, "invalidateCheckpoints");
-      const prompt = vi.spyOn(PiRuntimeManager.prototype, "prompt");
+      const prompt = vi.spyOn(Runtime.prototype, "prompt");
       try {
         await f.manager.showSessions();
         const launcher = f.displayed();
@@ -2238,7 +2243,7 @@ test.each(["pi.switchSession", "pi.previousSession", "pi.nextSession"])(
         mock.workspace.isTrusted = false;
         const picker = vi.fn();
         mock.window.showQuickPick = picker;
-        const scan = vi.spyOn(require("../sessionHistory"), "listRecentPiSessions");
+        const scan = vi.spyOn(require("../pi/sessions/sessionHistory"), "listRecentPiSessions");
         try {
           await assert.rejects(mock.registrations.get(command)(), /trust/i);
           assert.equal(f.starts.length, 0);
@@ -2264,7 +2269,7 @@ test.each(["terminal ownership", "writer admission"])(
         const startup = vi.spyOn(f.runtime, "ensureStarted").mockRejectedValueOnce(new Error(reason));
         const picker = vi.fn();
         mock.window.showQuickPick = picker;
-        const scan = vi.spyOn(require("../sessionHistory"), "listRecentPiSessions");
+        const scan = vi.spyOn(require("../pi/sessions/sessionHistory"), "listRecentPiSessions");
         try {
           await assert.rejects(mock.registrations.get("pi.switchSession")(), new RegExp(reason));
           assert.equal(startup.mock.calls.length, 1);
