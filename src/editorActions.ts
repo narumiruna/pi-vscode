@@ -1,17 +1,17 @@
 import * as vscode from "vscode";
 import type { PiConversationController, PiEditorConversationController } from "./conversationController";
 import {
-  buildDiagnosticFixInstruction,
-  filterFixableDiagnostics,
-  selectDiagnosticAtPosition,
-} from "./diagnosticQuickFix";
-import {
   addDocumentEditProposal,
   type EditPreviewProvider,
   isDocumentWritable,
   registerEditPreviewProvider,
 } from "./editProposalController";
 import { buildSelectionReference, extractReplacement, type SelectionContext } from "./prompts";
+import {
+  buildDiagnosticFixInstruction,
+  filterFixableDiagnostics,
+  selectDiagnosticAtPosition,
+} from "./workflows/diagnostics";
 
 const maxWholeDocumentEditCharacters = 200_000;
 const editInstructions = [

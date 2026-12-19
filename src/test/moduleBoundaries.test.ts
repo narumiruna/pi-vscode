@@ -6,7 +6,7 @@ import path from "node:path";
 type Node = import("typescript/ast", { with: { "resolution-mode": "import" }}).Node;
 type ResolvedModule = import("typescript/sync", { with: { "resolution-mode": "import" }}).ResolvedModule;
 
-const workflows = ["workflows/gitReview", "workflows/editProposals"];
+const workflows = ["workflows/gitReview", "workflows/editProposals", "workflows/testRepair", "workflows/diagnostics"];
 const modules = [
   ...workflows,
   "pi/sessions",

@@ -9,7 +9,7 @@ import {
   RepairAttempts,
   redactRecognizableSecrets,
   validateTestCommand,
-} from "../testRepair";
+} from "../workflows/testRepair";
 
 test("test command validation, log redaction, no-test matches and finite repair attempts", () => {
   assert.deepEqual(validateTestCommand({ executable: "node", args: ["--test", "test with space.js"] }), {

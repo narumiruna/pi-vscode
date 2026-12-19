@@ -4,7 +4,7 @@ import {
   diagnosticIdentity,
   parseDiagnosticReplacements,
   serializeDiagnosticRepair,
-} from "../workspaceDiagnostics";
+} from "../workflows/diagnostics";
 
 const diagnostic = {
   severity: 0,

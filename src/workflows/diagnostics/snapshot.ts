@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { DiagnosticLike } from "./diagnosticQuickFix";
+import type { DiagnosticLike } from "./quickFix";
 
 export const maxRepairDiagnostics = 100;
 export const maxRepairFiles = 20;

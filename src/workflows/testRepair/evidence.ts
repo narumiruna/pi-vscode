@@ -1,6 +1,6 @@
 import path from "node:path";
-import type { ProcessResult } from "./boundedProcess";
-import { digest } from "./gitSnapshots";
+import type { ProcessResult } from "../../boundedProcess";
+import { digest } from "../../gitSnapshots";
 
 export interface TestCommand {
   readonly executable: string;
@@ -32,7 +32,7 @@ export function validateTestCommand(value: unknown): TestCommand {
     JSON.stringify(command.args).length > 20_000
   )
     throw new Error("Use an explicit executable and bounded string arguments, not a shell expression.");
-  return { executable: command.executable, args: [...command.args] };
+  return Object.freeze({ executable: command.executable, args: Object.freeze([...command.args]) });
 }
 export function boundedFailure(output: string, maxCharacters = 100_000): { output: string; truncated: boolean } {
   return { output: output.slice(0, maxCharacters), truncated: output.length > maxCharacters };

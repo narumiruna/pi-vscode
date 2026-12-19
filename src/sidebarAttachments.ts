@@ -16,7 +16,6 @@ import {
   contextWarnings,
   inspectContext,
 } from "./contextInspector";
-import { diagnosticDiskText } from "./diagnosticEncoding";
 import type { ImageAssetCache } from "./imageAssets";
 import type { PiRpcImage } from "./pi/rpc";
 import { buildAgentPrompt, type ChatReferenceContext, limitReferenceContent } from "./prompts";
@@ -29,6 +28,7 @@ import {
   type TranscriptAttachment,
   type TranscriptImageAttachment,
 } from "./sidebarState";
+import { diagnosticDiskText } from "./workflows/diagnostics";
 import { WorkflowDocuments } from "./workflowUi";
 import { readWorkspaceFile } from "./workspaceFiles";
 
