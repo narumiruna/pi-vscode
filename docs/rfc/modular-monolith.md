@@ -1,12 +1,11 @@
 # RFC: Pi + Workflows — a Pi-first modular monolith for VS Code
 
-**Status:** Draft with a [Git Review pilot](../architecture.md#git-review) in place.
-The remaining module moves are proposals, not part of this pilot.
+**Status:** Draft with [Git Review](../architecture.md#git-review) and [Edit Proposals](../architecture.md#focused-edit) in place.
+The remaining module moves are proposals.
 
-**Decision requested:** Adopt the **Pi + Workflows** layout and test it with Git Review.
+**Decision requested:** Decide whether to extend **Pi + Workflows** to Sessions.
 Pi defines session behavior, workflows decide how to use Pi for a task, and VS Code supplies the controls and editor access.
 Keep one VSIX and the current process boundaries.
-Decide whether to migrate more features only after evaluating the pilot.
 
 ## Problem
 
@@ -16,7 +15,7 @@ Inside the Extension Host, a feature can still depend on the view that displays 
 Before the pilot, one Git Review controller received both `PiRuntimeManager` and `PiConversationController`.
 It checked session state, sent a read-only request, and could offer a fix for a finding.
 The [conversation interface](../../src/conversationController.ts) combines `sendRequest` and `addEditProposal`.
-[PiChatViewProvider](../../src/sidebar.ts) implements both, owns the proposal store, and coordinates request completion with history refresh.
+[PiChatViewProvider](../../src/sidebar.ts) implements both, creates one Edit Proposals workflow per conversation, and coordinates request completion with history refresh.
 
 A maintainer changing review behavior must therefore understand which checks belong to Git, which belong to a Pi session, and which run in the Sidebar.
 Moving these files into separate directories would leave that dependency intact.
@@ -131,7 +130,7 @@ Do not create a module for every Pi noun: selecting a model belongs to Sessions 
    Modules under `src/pi/`, `src/workflows/`, and `src/workspace/` must not import `src/vscode/` or the `vscode` API.
    Inject the required VS Code operations in `src/extension.ts`.
 3. Keep a functional core: write rules that depend only on their inputs as pure functions.
-   For example, [parseGitReview](../../src/workflows/gitReview/findings.ts) evaluates a response against a snapshot, and [selectedReplacement](../../src/editHunks.ts) computes text from selected hunks.
+   For example, [parseGitReview](../../src/workflows/gitReview/findings.ts) evaluates a response against a snapshot, and [selectedReplacement](../../src/workflows/editProposals/hunks.ts) computes text from selected hunks.
    Keep Git commands, RPC, dialogs, and document edits outside these functions.
 4. Check the migrated boundaries in `src/test/` using TypeScript module resolution.
    Reject imports of another module's private files, cycles between migrated modules, and imports that violate the rules above.
@@ -175,7 +174,7 @@ These are internal contracts, not Pi SDK methods or new commands.
 
 The VS Code integration handles snapshot inspection, confirmation, finding presentation, and access to open documents.
 It gives Git Review the captured text, a version, and operations bound to the document, not a mutable editor document.
-The three operations delegate to the existing controller and proposal store.
+The host delegates requests to the conversation controller and registers fixes with the originating conversation’s Edit Proposals workflow.
 Only the integration code needs access to those implementations.
 
 ```mermaid
@@ -218,11 +217,15 @@ Keep one active implementation of each operation so a rollback never requires re
 2. **Move Git Review behind its public API.**
    Keep [finding validation](../../src/workflows/gitReview/findings.ts) and review decisions in `src/workflows/gitReview/`.
    Keep [command registration](../../src/vscode/commands/index.ts) in `src/vscode/commands/` and [finding presentation](../../src/vscode/views/index.ts) in `src/vscode/views/`.
-   Wire the workflow to Primary and the existing proposal store in `src/extension.ts`.
+   Wire the workflow to Primary in `src/extension.ts`.
    Run the boundary check without requiring the rest of the proposed directories to exist.
-3. **Evaluate before expanding.**
-   If the pilot meets the checks below, move Edit Proposals to `src/workflows/editProposals/`, then Sessions to `src/pi/sessions/`.
-   Otherwise revert the pilot wiring and module changes together.
+3. **Isolate Edit Proposals.**
+   The [workflow](../../src/workflows/editProposals/index.ts) owns proposal state, hunk selection, and preview validity.
+   The [host adapter](../../src/editProposalController.ts) opens diffs, validates targets, and submits workspace edits.
+   Test [partial previews](../../src/test/editPlan.test.ts) without VS Code and [cleared proposals](../../src/test/editProposalLifecycle.test.ts) during asynchronous validation.
+4. **Evaluate before moving Sessions.**
+   Review the evidence below before moving session ownership to `src/pi/sessions/`.
+   If a migration fails its checks, revert the affected workflow and its wiring together.
    Leave unrelated features in place and update the [architecture overview](../architecture.md) only as changes land.
 
 | Acceptance check | Required evidence |
@@ -255,6 +258,6 @@ Its value depends on removing concrete dependencies, not on the number of new di
 
 ## Questions for reviewers
 
-1. Does the Git Review pilot provide enough evidence to migrate Edit Proposals next?
+1. Do the Git Review and Edit Proposals tests cover the ownership rules needed to move Sessions next?
 2. Should Git Review supply a validation callback to Edit Proposals, or should the host keep it behind an opaque review ID with explicit expiry?
 3. Which import checks should apply to the next module before it can replace its current controller?

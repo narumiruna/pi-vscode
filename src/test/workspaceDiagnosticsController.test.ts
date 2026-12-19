@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { EditProposalInput } from "../conversationController";
 import { hasOperation } from "../operationLocks";
+import type { EditProposalInput } from "../workflows/editProposals";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();

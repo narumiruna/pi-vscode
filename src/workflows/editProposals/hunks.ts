@@ -63,10 +63,20 @@ export function computeEditHunks(original: string, replacement: string, maxCells
   }
   return { hunks, fallback: false };
 }
-export function selectedReplacement(original: string, hunks: readonly EditHunk[], ids: readonly string[]): string {
+
+export function checkedHunkIds(
+  hunks: readonly { id: string }[],
+  ids: readonly string[],
+  message = "Invalid hunk selection.",
+): Set<string> {
+  const available = new Set(hunks.map(({ id }) => id));
   const selected = new Set(ids);
-  if (selected.size !== ids.length || ids.some((id) => !hunks.some((hunk) => hunk.id === id)))
-    throw new Error("Invalid hunk selection.");
+  if (selected.size !== ids.length || ids.some((id) => !available.has(id))) throw new Error(message);
+  return selected;
+}
+
+export function selectedReplacement(original: string, hunks: readonly EditHunk[], ids: readonly string[]): string {
+  const selected = checkedHunkIds(hunks, ids);
   let result = "";
   let offset = 0;
   for (const hunk of hunks) {

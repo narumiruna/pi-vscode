@@ -23,7 +23,8 @@ Choose **Attach** and inspect the captured context before sending your question.
 ![Pi sidebar with a sample edit proposal, Preview available, and Apply disabled until preview](resources/screenshots/review-proposal.png)
 
 Select code, run **Pi: Modify Selection (Preview)**, describe the change in the Sidebar, and choose **Send**.
-Use **Choose Hunks** if needed, then **Preview** to review the diff before you choose **Apply**.
+Use **Choose Hunks** if needed, then **Preview** to review the selected changes.
+Choose **Apply** only after all selected diffs open.
 
 The screenshots use offline sample data.
 They do not show a live provider response or the native diff editor.

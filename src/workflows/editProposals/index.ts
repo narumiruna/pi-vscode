@@ -1,8 +1,22 @@
 import { randomUUID } from "node:crypto";
-import type { EditProposalInput } from "./conversationController";
-import { acquireOperation } from "./operationLocks";
+import { acquireOperation } from "../../operationLocks";
+import { checkedHunkIds } from "./hunks";
 
-export type EditProposalStatus =
+export { computeEditHunks, selectedReplacement } from "./hunks";
+export { EditPlan } from "./plan";
+
+export interface EditProposalInput {
+  readonly label: string;
+  /** The adapter locks its captured workspace during Apply instead of the Sidebar's current directory. */
+  readonly managesApplyLock?: boolean;
+  readonly hunks?: readonly { readonly id: string; readonly label: string }[];
+  readonly onPreview: (selected?: readonly string[]) => Promise<void>;
+  readonly onApply: (selected?: readonly string[]) => Promise<void>;
+  readonly onReject?: () => Promise<void> | void;
+  readonly onDispose?: () => Promise<void> | void;
+}
+
+type EditProposalStatus =
   | "ready"
   | "previewing"
   | "previewed"
@@ -13,7 +27,7 @@ export type EditProposalStatus =
   | "stale"
   | "failed";
 
-export interface EditProposalState {
+interface EditProposalState {
   readonly id: string;
   readonly label: string;
   readonly status: EditProposalStatus;
@@ -31,8 +45,9 @@ interface EditProposalEntry {
 }
 
 const maxTerminalProposals = 20;
+const busyStatuses: readonly EditProposalStatus[] = ["previewing", "applying", "rejecting"];
 
-export class EditProposalStore {
+export class EditProposalWorkflow {
   private readonly proposals = new Map<string, EditProposalEntry>();
   private applyInProgress = false;
 
@@ -40,6 +55,10 @@ export class EditProposalStore {
     private readonly onChange: () => void,
     private readonly onNotice: (message: string, level: "info" | "warning" | "error") => void,
   ) {}
+
+  public get isBusy(): boolean {
+    return this.states.some(({ status }) => busyStatuses.includes(status));
+  }
 
   public get states(): EditProposalState[] {
     return [...this.proposals.values()].map((proposal) => proposal.state);
@@ -74,10 +93,10 @@ export class EditProposalStore {
 
   public select(id: string, ids: readonly string[]): void {
     const proposal = this.proposals.get(id);
-    if (!proposal?.input?.hunks || !["ready", "previewed", "failed"].includes(proposal.state.status))
+    const hunks = proposal?.input?.hunks;
+    if (!proposal || !hunks || !["ready", "previewed", "failed"].includes(proposal.state.status))
       throw new Error("This proposal cannot change selection now.");
-    if (new Set(ids).size !== ids.length || ids.some((id) => !proposal.input!.hunks!.some((hunk) => hunk.id === id)))
-      throw new Error("Invalid hunk identifiers.");
+    checkedHunkIds(hunks, ids, "Invalid hunk identifiers.");
     proposal.state = {
       ...proposal.state,
       selected: [...ids],
@@ -99,7 +118,7 @@ export class EditProposalStore {
     }
   }
 
-  public async handleAction(id: string, action: "preview" | "apply" | "reject"): Promise<void> {
+  private async handleAction(id: string, action: "preview" | "apply" | "reject"): Promise<void> {
     const proposal = this.proposals.get(id);
     if (!proposal) {
       throw new Error("This edit proposal is no longer available. Regenerate it from the conversation.");
@@ -107,7 +126,7 @@ export class EditProposalStore {
     if (action === "apply" && this.applyInProgress) {
       throw new Error("Wait for the current edit Apply operation to finish.");
     }
-    if (["previewing", "applying", "rejecting"].includes(proposal.state.status)) {
+    if (busyStatuses.includes(proposal.state.status)) {
       throw new Error(`Wait for the current ${proposal.state.status} operation to finish.`);
     }
     if (["applied", "rejected", "stale"].includes(proposal.state.status)) {
@@ -123,10 +142,12 @@ export class EditProposalStore {
       this.onChange();
       try {
         await input.onReject?.();
+        if (proposal.disposed) return;
         proposal.state = { ...proposal.state, status: "rejected" };
         this.release(proposal);
         this.pruneTerminalStates();
       } catch (error) {
+        if (proposal.disposed) return;
         proposal.state = { ...proposal.state, status: "failed", error: formatError(error) };
       }
       this.onChange();
@@ -189,6 +210,10 @@ export class EditProposalStore {
 
   private failProposal(proposal: EditProposalEntry, error: unknown): void {
     const message = formatError(error);
+    if (proposal.disposed) {
+      this.onNotice(message, "error");
+      return;
+    }
     const stale = isStaleError(message);
     proposal.state = { ...proposal.state, status: stale ? "stale" : "failed", error: message };
     if (stale) {

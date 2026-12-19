@@ -123,23 +123,32 @@ It prepares a request in the Primary Sidebar and waits for **Send**.
 The host checks that the document is still current and marks the prompt as read-only.
 Inside Pi, the [read-only gate](../resources/pi-read-only-gate.ts) restricts tools to an allowlist and blocks direct shell commands during generation.
 
-The [edit controller](../src/editProposalController.ts) splits the proposed replacement into changes called hunks.
-The user chooses which hunks to apply, and the Extension Host checks that the preview is still current.
+Each conversation has its own [Edit Proposals workflow](../src/workflows/editProposals/index.ts).
+The workflow splits a replacement into changes called hunks and tracks which ones the user selects.
+The [edit plan](../src/workflows/editProposals/plan.ts) keeps the selected text for Apply only after VS Code opens every requested diff.
 
 ```mermaid
 flowchart TB
-    Ready[Proposal ready] -->|Preview selected hunks| Diff[Show VS Code diff]
-    Diff -->|Change hunks| Ready
-    Diff -->|Apply| Check{Trust, version and hunks still valid?}
+    Ready[Proposal ready] -->|Preview| Diff[Open selected diffs in VS Code]
+    Diff -->|All opened| Previewed[Selection previewed]
+    Diff -->|Diff failed| Retry[Retry Preview]
+    Retry --> Diff
+    Previewed -->|Change hunks| Ready
+    Previewed -->|Apply| Check{Proposal and targets still valid?}
     Check -->|Yes| Apply[workspace.applyEdit]
     Check -->|No| Blocked[Block the edit]
     Ready -->|Reject| Rejected[Discard proposal]
-    Diff -->|Reject| Rejected
+    Previewed -->|Reject| Rejected
 ```
 
-Changing the hunk selection invalidates the preview in the [proposal store](../src/editProposals.ts).
-On **Apply**, the host rechecks trust, the document version, and the previewed hunk selection before calling `vscode.workspace.applyEdit`.
+Changing the hunk selection requires another **Preview**.
+Clearing the proposal invalidates its plan, including while the [host adapter](../src/editProposalController.ts) checks the targets.
+The adapter checks trust and the captured document version before it submits an edit.
 A changed or closed document requires a new proposal.
+
+**Apply** uses the [shared workspace lock](../src/operationLocks.ts).
+For multi-file edits, the adapter locks the captured canonical root instead of taking a second lock on the current directory.
+It rechecks every changed target, including files without selected hunks, and submits only the previewed changes in one `WorkspaceEdit`.
 
 ## Data ownership
 

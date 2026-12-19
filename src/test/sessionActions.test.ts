@@ -507,17 +507,25 @@ for (const action of routes.map(([action]) => action).filter((action) => action 
     test(`More ${action} cannot bypass the ${blocker} lock`, async () => {
       const f = fixture();
       let release: (() => void) | undefined;
+      let applying: Promise<void> | undefined;
       try {
         if (blocker === "busy") f.runtime.currentState.busy = true;
         else if (blocker === "disconnected") f.runtime.currentState.connected = false;
         else if (blocker === "request") release = f.provider.requestGate.acquire();
         else if (blocker === "background") release = f.provider.backgroundSubmissionGate.acquire();
-        else if (blocker === "proposal")
-          f.provider.proposals.proposals.set("active", {
-            state: { status: "applying" },
-            disposed: false,
+        else if (blocker === "proposal") {
+          const id = f.provider.addEditProposal({
+            label: "In progress",
+            onPreview: async () => {},
+            onApply: () =>
+              new Promise<void>((resolve) => {
+                release = resolve;
+              }),
           });
-        else if (blocker === "dialog") f.runtime.hasPendingExtensionDialogs = true;
+          await f.provider.proposals.handleLockedAction(id, "preview", process.cwd());
+          applying = f.provider.proposals.handleLockedAction(id, "apply", process.cwd());
+          assert.equal(f.provider.proposals.isBusy, true);
+        } else if (blocker === "dialog") f.runtime.hasPendingExtensionDialogs = true;
         else f.runtime.currentState.queue = { steering: ["pending"], followUp: [] };
         f.select(action);
         await assert.rejects(f.provider.showMoreActions("draft", 37), /Wait for Pi|Reconnect/);
@@ -526,6 +534,7 @@ for (const action of routes.map(([action]) => action).filter((action) => action 
         assert.deepEqual(f.posted, []);
       } finally {
         release?.();
+        await applying;
         f.dispose();
       }
     });

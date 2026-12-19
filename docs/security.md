@@ -593,8 +593,10 @@ Ordinary retention applies to tool inputs, including expected text and explanati
 Focused edits from the editor enter the persistent Pi Chat session as proposals.
 During generation, the extension controls the read-only policy and blocks tools outside its allowlist.
 
-- **Apply** stays disabled until you open **Preview** for the current hunk selection.
+- **Apply** stays disabled until VS Code opens every requested diff for the current hunk selection.
   Changing the selection invalidates Preview.
+  Clearing a proposal during validation prevents the host from opening further diffs or submitting the edit.
+  This cannot cancel an edit already submitted to VS Code.
 - **Apply** requires valid hunks from the captured text and a current document version immediately before the edit.
   Only selected hunks are applied.
 

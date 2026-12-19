@@ -1,11 +1,50 @@
 import assert from "node:assert/strict";
-import { EditProposalStore } from "../editProposals";
+import path from "node:path";
+import { EditProposalWorkflow } from "../workflows/editProposals";
+
+const root = process.cwd();
+const otherRoot = path.join(root, "other");
+
+test("conversations isolate proposals but share the same workspace lock", async () => {
+  const create = () =>
+    new EditProposalWorkflow(
+      () => {},
+      () => {},
+    );
+  const primary = create();
+  const auxiliary = create();
+  let finish!: () => void;
+  const input = { label: "edit", onPreview: async () => {}, onApply: async () => {} };
+  const first = primary.add({
+    ...input,
+    onApply: () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  });
+  const second = auxiliary.add(input);
+  await primary.handleLockedAction(first, "preview", root);
+  await auxiliary.handleLockedAction(second, "preview", root);
+  await assert.rejects(auxiliary.handleLockedAction(first, "apply", root), /no longer available/);
+  const applying = primary.handleLockedAction(first, "apply", root);
+  try {
+    assert.equal(auxiliary.isBusy, false);
+    await assert.rejects(auxiliary.handleLockedAction(second, "apply", root), /Wait for edit proposal action/);
+    assert.equal(auxiliary.states[0]?.status, "previewed");
+  } finally {
+    finish();
+    await applying;
+  }
+  primary.clear();
+  await auxiliary.handleLockedAction(second, "apply", root);
+  assert.equal(auxiliary.states[0]?.status, "applied");
+});
 
 test("edit proposals retain content until terminal state and reject concurrent actions", async () => {
   let finishApply: (() => void) | undefined;
   let disposed = 0;
   const changes: string[][] = [];
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => changes.push(store.states.map((proposal) => proposal.status)),
     () => {},
   );
@@ -21,14 +60,14 @@ test("edit proposals retain content until terminal state and reject concurrent a
     },
   });
 
-  await assert.rejects(store.handleAction(id, "apply"), /Preview the edit/);
-  await store.handleAction(id, "preview");
+  await assert.rejects(store.handleLockedAction(id, "apply", root), /Preview the edit/);
+  await store.handleLockedAction(id, "preview", root);
   assert.equal(store.states[0]?.status, "previewed");
   assert.equal(disposed, 0);
 
-  const applying = store.handleAction(id, "apply");
+  const applying = store.handleLockedAction(id, "apply", root);
   assert.equal(store.states[0]?.status, "applying");
-  await assert.rejects(store.handleAction(id, "reject"), /Wait for the current applying/);
+  await assert.rejects(store.handleLockedAction(id, "reject", otherRoot), /Wait for the current applying/);
   finishApply?.();
   await applying;
 
@@ -45,7 +84,7 @@ test("edit proposals retain content until terminal state and reject concurrent a
 
 test("applies are serialized across separate live proposals", async () => {
   let finishFirstApply: (() => void) | undefined;
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => {},
     () => {},
   );
@@ -62,16 +101,16 @@ test("applies are serialized across separate live proposals", async () => {
     onPreview: async () => {},
     onApply: async () => {},
   });
-  await store.handleAction(first, "preview");
-  await store.handleAction(second, "preview");
+  await store.handleLockedAction(first, "preview", root);
+  await store.handleLockedAction(second, "preview", otherRoot);
 
-  const applying = store.handleAction(first, "apply");
-  await assert.rejects(store.handleAction(second, "apply"), /current edit Apply operation/);
+  const applying = store.handleLockedAction(first, "apply", root);
+  await assert.rejects(store.handleLockedAction(second, "apply", otherRoot), /current edit Apply operation/);
   assert.equal(store.states.find((proposal) => proposal.id === second)?.status, "previewed");
 
   finishFirstApply?.();
   await applying;
-  await store.handleAction(second, "apply");
+  await store.handleLockedAction(second, "apply", otherRoot);
   assert.equal(store.states.find((proposal) => proposal.id === second)?.status, "applied");
 });
 
@@ -80,7 +119,7 @@ test("failed Apply releases serialization so another previewed proposal can Appl
   let finishSecondApply!: () => void;
   let disposed = 0;
   const notices: { message: string; level: string }[] = [];
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => {},
     (message, level) => notices.push({ message, level }),
   );
@@ -103,11 +142,11 @@ test("failed Apply releases serialization so another previewed proposal can Appl
         finishSecondApply = resolve;
       }),
   });
-  await store.handleAction(first, "preview");
-  await store.handleAction(second, "preview");
+  await store.handleLockedAction(first, "preview", root);
+  await store.handleLockedAction(second, "preview", otherRoot);
 
-  const firstApply = store.handleAction(first, "apply");
-  await assert.rejects(store.handleAction(second, "apply"), /current edit Apply operation/);
+  const firstApply = store.handleLockedAction(first, "apply", root);
+  await assert.rejects(store.handleLockedAction(second, "apply", otherRoot), /current edit Apply operation/);
   failFirstApply(new Error("I/O failure"));
   await firstApply;
 
@@ -115,9 +154,9 @@ test("failed Apply releases serialization so another previewed proposal can Appl
   assert.equal(store.states.find((proposal) => proposal.id === first)?.error, "I/O failure");
   assert.equal(disposed, 0);
   assert.deepEqual(notices, [{ message: "I/O failure", level: "error" }]);
-  await assert.rejects(store.handleAction(first, "apply"), /Preview the edit/);
+  await assert.rejects(store.handleLockedAction(first, "apply", root), /Preview the edit/);
 
-  const secondApply = store.handleAction(second, "apply");
+  const secondApply = store.handleLockedAction(second, "apply", otherRoot);
   assert.equal(store.states.find((proposal) => proposal.id === second)?.status, "applying");
   finishSecondApply();
   await secondApply;
@@ -131,7 +170,7 @@ test("ordinary Preview failure retains callbacks for a fresh Preview and Apply",
   let applies = 0;
   let disposed = 0;
   const notices: { message: string; level: string }[] = [];
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => {},
     (message, level) => notices.push({ message, level }),
   );
@@ -149,21 +188,21 @@ test("ordinary Preview failure retains callbacks for a fresh Preview and Apply",
     },
   });
 
-  await store.handleAction(id, "preview");
+  await store.handleLockedAction(id, "preview", root);
 
   assert.equal(store.states[0]?.status, "failed");
   assert.equal(store.states[0]?.error, "Preview unavailable.");
   assert.equal(disposed, 0);
   assert.deepEqual(notices, [{ message: "Preview unavailable.", level: "error" }]);
-  await assert.rejects(store.handleAction(id, "apply"), /Preview the edit/);
+  await assert.rejects(store.handleLockedAction(id, "apply", root), /Preview the edit/);
   assert.equal(applies, 0);
 
-  await store.handleAction(id, "preview");
+  await store.handleLockedAction(id, "preview", root);
   assert.equal(previews, 2);
   assert.equal(store.states[0]?.status, "previewed");
   assert.equal(store.states[0]?.error, undefined);
   assert.equal(disposed, 0);
-  await store.handleAction(id, "apply");
+  await store.handleLockedAction(id, "apply", root);
   assert.equal(applies, 1);
   assert.equal(store.states[0]?.status, "applied");
   assert.equal(disposed, 1);
@@ -177,7 +216,7 @@ test("stale Apply fails once and releases retained callbacks once without awaiti
   let finishDisposal!: () => void;
   const notices: { message: string; level: string }[] = [];
   const message = "The document changed; regenerate the edit.";
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => {},
     (message, level) => notices.push({ message, level }),
   );
@@ -195,8 +234,8 @@ test("stale Apply fails once and releases retained callbacks once without awaiti
       });
     },
   });
-  await store.handleAction(id, "preview");
-  await store.handleAction(id, "apply");
+  await store.handleLockedAction(id, "preview", root);
+  await store.handleLockedAction(id, "apply", root);
 
   assert.equal(store.states[0]?.status, "stale");
   assert.equal(store.states[0]?.error, message);
@@ -204,7 +243,7 @@ test("stale Apply fails once and releases retained callbacks once without awaiti
   assert.equal(disposed, 1);
   assert.deepEqual(notices, [{ message, level: "error" }]);
   for (const action of ["preview", "apply", "reject"] as const) {
-    await assert.rejects(store.handleAction(id, action), /already stale/);
+    await assert.rejects(store.handleLockedAction(id, action, root), /already stale/);
   }
   store.clear();
   finishDisposal();
@@ -215,7 +254,7 @@ test("stale Apply fails once and releases retained callbacks once without awaiti
 
 test("terminal proposals release callbacks and retain only bounded lightweight states", async () => {
   let disposed = 0;
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => {},
     () => {},
   );
@@ -229,7 +268,7 @@ test("terminal proposals release callbacks and retain only bounded lightweight s
         disposed += 1;
       },
     });
-    await store.handleAction(id, "reject");
+    await store.handleLockedAction(id, "reject", otherRoot);
   }
 
   assert.equal(disposed, 25);
@@ -243,7 +282,7 @@ test("terminal proposals release callbacks and retain only bounded lightweight s
 test("stale preview failures release retained content and become terminal", async () => {
   let disposed = 0;
   const notices: string[] = [];
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => {},
     (message) => notices.push(message),
   );
@@ -258,10 +297,10 @@ test("stale preview failures release retained content and become terminal", asyn
     },
   });
 
-  await store.handleAction(id, "preview");
+  await store.handleLockedAction(id, "preview", root);
 
   assert.equal(store.states[0]?.status, "stale");
   assert.equal(disposed, 1);
   assert.match(notices[0] ?? "", /document changed/);
-  await assert.rejects(store.handleAction(id, "preview"), /already stale/);
+  await assert.rejects(store.handleLockedAction(id, "preview", root), /already stale/);
 });

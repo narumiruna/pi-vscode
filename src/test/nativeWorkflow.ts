@@ -5,7 +5,6 @@ import net from "node:net";
 import path from "node:path";
 import * as vscode from "vscode";
 import { addMultiFileEditProposal, registerEditPreviewProvider } from "../editProposalController";
-import { EditProposalStore } from "../editProposals";
 import { captureGitReview } from "../gitSnapshots";
 import { PiRuntimeManager } from "../piRuntime";
 import type { CodeContextResult } from "../semanticContext";
@@ -13,6 +12,7 @@ import { queryCodeContext } from "../semanticContext";
 import { ReviewFindingStore } from "../vscode/views/reviewFindings";
 import { VscodeBridgeServer } from "../vscodeBridge";
 import { vscodeBridgePortEnvironmentKey, vscodeBridgeTokenEnvironmentKey } from "../vscodeBridgeProtocol";
+import { EditProposalWorkflow } from "../workflows/editProposals";
 import { verifyNativeAuthTransfer } from "./nativeAuthTransfer";
 import { verifyDiagnosticEncodings } from "./nativeDiagnosticEncoding";
 import { verifyNativeDirectShell } from "./nativeDirectShell";
@@ -137,14 +137,13 @@ export async function run(): Promise<void> {
   const previews = registerEditPreviewProvider(context);
   const other = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, "other.ts"));
   const originals = [source.getText(), other.getText()];
-  const proposals = new EditProposalStore(
+  const proposals = new EditProposalWorkflow(
     () => {},
     (message) => console.log(message),
   );
   const proposalId = addMultiFileEditProposal(
     previews,
     {
-      sendRequest: async () => "",
       addEditProposal: (input) => proposals.add(input),
     },
     {

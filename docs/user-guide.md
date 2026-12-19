@@ -596,6 +596,8 @@ Run a new review if an action is stale or the Primary Pi client has restarted, e
   Approve a command or provide an existing UTF-8 log, inspect the evidence, then preview and apply the repair.
 - **Selected edits:** On a proposal card, choose **Choose Hunks → Preview → Apply**.
   Changing the selection invalidates the preview.
+  If a diff fails to open, retry **Preview** before applying.
+  If the proposal expires, generate a new one.
   Normal editor Undo remains available after application.
 - **Worktree results:** Start an isolated agent from **More…**.
   When it becomes inactive, choose **Review Results → Apply Selected** to import reviewed text files into the originating worktree.
