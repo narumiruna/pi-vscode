@@ -760,6 +760,7 @@ During a request, ordinary Ask references enter the queue only on explicit submi
 - Prepared read-only actions cannot queue, run shell or slash commands, start background work or submit through the Sessions new-session route.
 - No editor action writes files during preparation.
   Preview actions keep read-only generation and the existing native Preview/Apply checks.
+  [Clearing a proposal during validation](../src/test/editProposalLifecycle.test.ts) blocks pending diffs and writes.
 
 **Evidence:** Offline command, host and browser regressions cover all menu entries, source changes, ID/reference/session invalidation, cancellation, retry policy, busy submission guards, asynchronous preparation/approval races and rejection of incomplete required references.
 

@@ -4,7 +4,6 @@ import * as vscode from "vscode";
 import { assertSafeFile, readRegularText } from "./backgroundResults";
 import { type ProcessResult, runBoundedProcess } from "./boundedProcess";
 import type { PiConversationController } from "./conversationController";
-import { computeEditHunks, selectedReplacement } from "./editHunks";
 import { digest } from "./gitSnapshots";
 import { acquireOperation } from "./operationLocks";
 import type { PiRuntimeManager } from "./piRuntime";
@@ -17,6 +16,7 @@ import {
   type TestCommand,
   validateTestCommand,
 } from "./testRepair";
+import { computeEditHunks, selectedReplacement } from "./workflows/editProposals";
 import {
   assertRuntimeTarget,
   cancellable,

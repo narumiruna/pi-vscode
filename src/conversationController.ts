@@ -1,6 +1,7 @@
 import type * as vscode from "vscode";
 import { piMessageContentText } from "./piMessages";
 import type { AgentRequestPolicy, ChatReferenceContext } from "./prompts";
+import type { EditProposalInput } from "./workflows/editProposals";
 
 export interface ConversationRequestOptions {
   readonly instructions?: string;
@@ -17,17 +18,6 @@ export interface PreparedEditorRequestOptions extends ConversationRequestOptions
   readonly resource: vscode.Uri;
   readonly policy: "read-only";
   readonly requiresInput?: boolean;
-}
-
-export interface EditProposalInput {
-  readonly label: string;
-  /** The adapter locks its captured workspace during Apply instead of the Sidebar's current directory. */
-  readonly managesApplyLock?: boolean;
-  readonly hunks?: readonly { readonly id: string; readonly label: string }[];
-  readonly onPreview: (selected?: readonly string[]) => Promise<void>;
-  readonly onApply: (selected?: readonly string[]) => Promise<void>;
-  readonly onReject?: () => Promise<void> | void;
-  readonly onDispose?: () => Promise<void> | void;
 }
 
 export interface PiConversationController {

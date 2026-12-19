@@ -2,12 +2,15 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { assertSafeFile } from "./backgroundResults";
-import type { PiConversationController } from "./conversationController";
-import { computeEditHunks, selectedReplacement } from "./editHunks";
 import { acquireOperation } from "./operationLocks";
+import { EditPlan, type EditProposalInput } from "./workflows/editProposals";
 import { requireTrustedFile } from "./workflowUi";
 
 const maxProposalFiles = 20;
+
+interface ProposalReceiver {
+  addEditProposal(input: EditProposalInput): string;
+}
 
 export interface DocumentEditSnapshot {
   readonly document: vscode.TextDocument;
@@ -62,7 +65,7 @@ export function registerEditPreviewProvider(context: vscode.ExtensionContext): E
 
 export function addDocumentEditProposal(
   previews: EditPreviewProvider,
-  conversation: PiConversationController,
+  conversation: ProposalReceiver,
   snapshot: DocumentEditSnapshot,
   replacement: string,
   label = `${path.basename(snapshot.document.uri.fsPath)}:${snapshot.range.start.line + 1}-${snapshot.range.end.line + 1}`,
@@ -76,14 +79,13 @@ export function addDocumentEditProposal(
   const originalText = snapshot.document.getText();
   const startOffset = snapshot.document.offsetAt(snapshot.range.start);
   const endOffset = snapshot.document.offsetAt(snapshot.range.end);
-  const originalTarget = originalText.slice(startOffset, endOffset);
-  const { hunks } = computeEditHunks(originalTarget, convertedReplacement);
-  if (!hunks.length) throw new Error("Pi proposed no changes.");
+  const plan = new EditPlan([
+    { original: originalText.slice(startOffset, endOffset), replacement: convertedReplacement },
+  ]);
   let previewUri: vscode.Uri | undefined;
-  let previewSelection: string | undefined;
   return conversation.addEditProposal({
     label,
-    hunks,
+    hunks: plan.hunks,
     onPreview: async (selected) => {
       requireTrustedFile(snapshot.document.isUntitled ? undefined : snapshot.document.uri);
       await validate?.();
@@ -91,20 +93,20 @@ export function addDocumentEditProposal(
         snapshot,
         "The document changed after Pi generated the proposal. Regenerate the edit before previewing it.",
       );
-      const target = selectedReplacement(originalTarget, hunks, selected ?? hunks.map((hunk) => hunk.id));
-      if (previewUri) previews.delete(previewUri);
-      previewUri = previews.create(
-        snapshot.document.uri,
-        originalText.slice(0, startOffset) + target + originalText.slice(endOffset),
-      );
-      previewSelection = JSON.stringify(selected);
-      await vscode.commands.executeCommand(
-        "vscode.diff",
-        snapshot.document.uri,
-        previewUri,
-        `Pi Edit Preview: ${path.basename(snapshot.document.uri.fsPath)}`,
-        { preview: true },
-      );
+      await plan.preview(selected, async (_, target) => {
+        if (previewUri) previews.delete(previewUri);
+        previewUri = previews.create(
+          snapshot.document.uri,
+          originalText.slice(0, startOffset) + target + originalText.slice(endOffset),
+        );
+        await vscode.commands.executeCommand(
+          "vscode.diff",
+          snapshot.document.uri,
+          previewUri,
+          `Pi Edit Preview: ${path.basename(snapshot.document.uri.fsPath)}`,
+          { preview: true },
+        );
+      });
     },
     onApply: async (selected) => {
       requireTrustedFile(snapshot.document.isUntitled ? undefined : snapshot.document.uri);
@@ -113,17 +115,12 @@ export function addDocumentEditProposal(
         snapshot,
         "The document changed after Pi generated the proposal. Regenerate the edit before applying it.",
       );
-      if (!previewUri || previewSelection !== JSON.stringify(selected))
-        throw new Error("Preview the current hunk selection before applying.");
       const edit = new vscode.WorkspaceEdit();
-      edit.replace(
-        snapshot.document.uri,
-        snapshot.range,
-        selectedReplacement(originalTarget, hunks, selected ?? hunks.map((hunk) => hunk.id)),
-      );
+      for (const { text } of plan.previewed(selected)) edit.replace(snapshot.document.uri, snapshot.range, text);
       if (!(await vscode.workspace.applyEdit(edit))) throw new Error("VS Code could not apply the Pi edit.");
     },
     onDispose: () => {
+      plan.dispose();
       if (previewUri) previews.delete(previewUri);
     },
   });
@@ -131,7 +128,7 @@ export function addDocumentEditProposal(
 
 export function addMultiFileEditProposal(
   previews: EditPreviewProvider,
-  conversation: PiConversationController,
+  conversation: ProposalReceiver,
   snapshot: MultiFileEditSnapshot,
   options?: {
     readonly label?: string;
@@ -147,27 +144,19 @@ export function addMultiFileEditProposal(
   )
     throw new Error("Invalid multi-file proposal targets.");
   const workspacePath = snapshot.workspacePath ?? snapshot.root;
-  const files = snapshot.files
-    .map((file, index) => {
+  const plan = new EditPlan(
+    snapshot.files.map((file) => {
       assertWorkspaceFile(workspacePath, file.document.uri);
       assertFileCurrent(file);
-      const replacement = convertLineEndings(file.replacement, file.document.eol);
-      const { hunks } = computeEditHunks(file.original, replacement);
-      return {
-        ...file,
-        replacement,
-        hunks: hunks.map((hunk) => ({ ...hunk, id: `${index}:${hunk.id}`, label: `${file.path}: ${hunk.label}` })),
-      };
-    })
-    .filter((file) => file.hunks.length > 0);
-  if (!files.length) throw new Error("Pi proposed no changes.");
-  const choices = files.flatMap((file) => file.hunks.map(({ id, label }) => ({ id, label })));
+      return { ...file, replacement: convertLineEndings(file.replacement, file.document.eol) };
+    }),
+  );
+  const files = plan.targets;
   const previewsByPath = new Map<string, vscode.Uri>();
-  let previewSelection: string | undefined;
   return conversation.addEditProposal({
-    label: options?.label ?? `${files.length} files · ${choices.length} hunks`,
+    label: options?.label ?? `${files.length} files · ${plan.hunks.length} hunks`,
     managesApplyLock: true,
-    hunks: choices,
+    hunks: plan.hunks,
     onPreview: async (selected) => {
       requireTrustedFile(vscode.Uri.file(snapshot.root));
       await assertWorkspaceRoot(snapshot.root, workspacePath);
@@ -176,12 +165,7 @@ export function addMultiFileEditProposal(
         assertFileCurrent(file);
       }
       clearPreviews(previews, previewsByPath);
-      previewSelection = undefined;
-      const ids = checkedIds(selected, choices);
-      for (const file of files) {
-        const selectedIds = ids.filter((id) => file.hunks.some((hunk) => hunk.id === id));
-        if (!selectedIds.length) continue;
-        const target = selectedReplacement(file.original, file.hunks, selectedIds);
+      await plan.preview(selected, async (file, target) => {
         const preview = previews.create(file.document.uri, target);
         previewsByPath.set(file.path, preview);
         await vscode.commands.executeCommand(
@@ -191,13 +175,11 @@ export function addMultiFileEditProposal(
           `Pi Edit Preview: ${file.path}`,
           { preview: false },
         );
-      }
-      previewSelection = JSON.stringify(selected);
+      });
     },
     onApply: async (selected) => {
       requireTrustedFile(vscode.Uri.file(snapshot.root));
-      if (!previewsByPath.size || previewSelection !== JSON.stringify(selected))
-        throw new Error("Preview the current hunk selection before applying.");
+      const preview = plan.previewed(selected);
       const release = acquireOperation(snapshot.root, "workspace edit proposal");
       try {
         await assertWorkspaceRoot(snapshot.root, workspacePath);
@@ -213,13 +195,11 @@ export function addMultiFileEditProposal(
         // An alias must still resolve to the captured root after asynchronous checks.
         await assertWorkspaceRoot(snapshot.root, workspacePath);
         for (const file of files) assertFileCurrent(file);
-        const ids = checkedIds(selected, choices);
+        if (plan.previewed(selected) !== preview) throw new Error("Preview changed. Regenerate the edit.");
         const edit = new vscode.WorkspaceEdit();
-        for (const file of files) {
-          const selectedIds = ids.filter((id) => file.hunks.some((hunk) => hunk.id === id));
-          if (!selectedIds.length) continue;
+        for (const { target: file, text } of preview) {
           const range = new vscode.Range(file.document.positionAt(0), file.document.positionAt(file.original.length));
-          edit.replace(file.document.uri, range, selectedReplacement(file.original, file.hunks, selectedIds));
+          edit.replace(file.document.uri, range, text);
         }
         const observation = options?.onWillApply?.();
         try {
@@ -240,6 +220,7 @@ export function addMultiFileEditProposal(
       }
     },
     onDispose: () => {
+      plan.dispose();
       clearPreviews(previews, previewsByPath);
       options?.onDispose?.();
     },
@@ -281,13 +262,6 @@ function assertFileCurrent(
 ): void {
   if (file.document.isClosed || file.document.version !== file.version || file.document.getText() !== file.original)
     throw new Error(`Document changed or is stale: ${file.path}`);
-}
-
-function checkedIds(selected: readonly string[] | undefined, choices: readonly { id: string }[]): readonly string[] {
-  const ids = selected ?? choices.map((choice) => choice.id);
-  if (!ids.length || new Set(ids).size !== ids.length || ids.some((id) => !choices.some((choice) => choice.id === id)))
-    throw new Error("Invalid hunk selection.");
-  return ids;
 }
 
 function clearPreviews(previews: EditPreviewProvider, values: Map<string, vscode.Uri>): void {

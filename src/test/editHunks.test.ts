@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { computeEditHunks, selectedReplacement } from "../editHunks";
-import { EditProposalStore } from "../editProposals";
+import { computeEditHunks, EditProposalWorkflow, selectedReplacement } from "../workflows/editProposals";
 
 test("deterministic hunks round-trip insertions, deletions, repeats, Unicode and newline styles", () => {
   for (const [before, after] of [
@@ -33,7 +32,7 @@ test("deterministic hunks round-trip insertions, deletions, repeats, Unicode and
 
 test("hunk revisions invalidate Preview; empty and invented selections cannot Apply", async () => {
   const applied: unknown[] = [];
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => {},
     () => {},
   );
@@ -48,23 +47,23 @@ test("hunk revisions invalidate Preview; empty and invented selections cannot Ap
       applied.push(ids);
     },
   });
-  await store.handleAction(id, "preview");
+  await store.handleLockedAction(id, "preview", process.cwd());
   store.select(id, ["h1"]);
   assert.equal(store.states[0]?.selectionRevision, 1);
-  await assert.rejects(store.handleAction(id, "apply"), /Preview/);
+  await assert.rejects(store.handleLockedAction(id, "apply", process.cwd()), /Preview/);
   assert.throws(() => store.select(id, ["unknown"]));
   store.select(id, []);
-  await assert.rejects(store.handleAction(id, "preview"), /Select at least one hunk/);
+  await assert.rejects(store.handleLockedAction(id, "preview", process.cwd()), /Select at least one hunk/);
   assert.equal(store.states[0]?.status, "ready");
   store.select(id, ["h0"]);
-  await store.handleAction(id, "preview");
-  await store.handleAction(id, "apply");
+  await store.handleLockedAction(id, "preview", process.cwd());
+  await store.handleLockedAction(id, "apply", process.cwd());
   assert.deepEqual(applied, [["h0"]]);
   assert.equal(store.states[0]?.summary, "Applied 1/2 hunks; 1 not applied.");
 });
 
 test("fully selected hunk proposals do not report an unapplied remainder", async () => {
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => {},
     () => {},
   );
@@ -78,14 +77,14 @@ test("fully selected hunk proposals do not report an unapplied remainder", async
     onApply: async () => {},
   });
 
-  await store.handleAction(id, "preview");
-  await store.handleAction(id, "apply");
+  await store.handleLockedAction(id, "preview", process.cwd());
+  await store.handleLockedAction(id, "apply", process.cwd());
 
   assert.equal(store.states[0]?.summary, "Applied 2/2 hunks.");
 });
 
 test("failed Apply requires a fresh Preview and disposed in-flight previews cannot reactivate", async () => {
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => {},
     () => {},
   );
@@ -96,10 +95,10 @@ test("failed Apply requires a fresh Preview and disposed in-flight previews cann
       throw new Error("I/O failure");
     },
   });
-  await store.handleAction(id, "preview");
-  await store.handleAction(id, "apply");
+  await store.handleLockedAction(id, "preview", process.cwd());
+  await store.handleLockedAction(id, "apply", process.cwd());
   assert.equal(store.states[0]?.status, "failed");
-  await assert.rejects(store.handleAction(id, "apply"), /Preview/);
+  await assert.rejects(store.handleLockedAction(id, "apply", process.cwd()), /Preview/);
   let finish!: () => void;
   const pending = store.add({
     label: "pending",
@@ -109,7 +108,7 @@ test("failed Apply requires a fresh Preview and disposed in-flight previews cann
       }),
     onApply: async () => {},
   });
-  const preview = store.handleAction(pending, "preview");
+  const preview = store.handleLockedAction(pending, "preview", process.cwd());
   store.clear();
   finish();
   await preview;

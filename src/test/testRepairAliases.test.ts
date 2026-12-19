@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { EditProposalStore } from "../editProposals";
 import { hasOperation } from "../operationLocks";
+import { EditProposalWorkflow } from "../workflows/editProposals";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
@@ -41,7 +41,7 @@ test.each([
   const errors: string[] = [];
   const notices: string[] = [];
   const providers = new Map<string, any>();
-  const store = new EditProposalStore(
+  const store = new EditProposalWorkflow(
     () => {},
     (message) => notices.push(message),
   );

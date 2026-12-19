@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { EditProposalInput } from "../conversationController";
-import { EditProposalStore } from "../editProposals";
 import { acquireOperation, hasOperation } from "../operationLocks";
+import { type EditProposalInput, EditProposalWorkflow } from "../workflows/editProposals";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
@@ -78,6 +77,11 @@ test("multi-file proposal previews chosen hunks, rejects stale/readonly/foreign 
     assert.equal(proposal.hunks?.length, 3);
     await assert.rejects(proposal.onApply(["0:h0", "1:h0"]), /Preview/);
     await assert.rejects(proposal.onPreview(["unknown"]), /Invalid/);
+    await proposal.onPreview(["0:h0"]);
+    b.version++;
+    await assert.rejects(proposal.onApply(["0:h0"]), /stale/, "All changed files must still be current");
+    b.version--;
+    assert.equal(applications, 0);
     await proposal.onPreview(["0:h0", "1:h0"]);
     assert.deepEqual(previewTexts.slice(-2), ["A\nb\nc\n", "X\r\ny\r\n"]);
     a.version++;
@@ -107,9 +111,19 @@ test("multi-file proposal previews chosen hunks, rejects stale/readonly/foreign 
     applySuccess = false;
     await assert.rejects(proposal.onApply(), /could not apply/);
     assert.equal(applications, 2);
-    // Exercise the exact Sidebar/store route, not only callbacks: this used to double-lock Apply.
     applySuccess = true;
-    const store = new EditProposalStore(
+    const stat = vscode.workspace.fs.stat;
+    vscode.workspace.fs.stat = async () => {
+      vscode.workspace.fs.stat = stat;
+      await proposal?.onDispose?.();
+      return { permissions: 0 };
+    };
+    await proposal.onPreview();
+    await assert.rejects(proposal.onApply(), /proposal expired/);
+    assert.equal(applications, 2, "disposal during a writable check must cancel the whole edit");
+    assert.equal(hasOperation(root), false);
+    // Exercise the exact Sidebar/store route, not only callbacks: this used to double-lock Apply.
+    const store = new EditProposalWorkflow(
       () => {},
       (message) => {
         if (!message.includes("Use Undo")) assert.fail(message);
@@ -117,7 +131,7 @@ test("multi-file proposal previews chosen hunks, rejects stale/readonly/foreign 
     );
     const id = addMultiFileEditProposal(
       previews,
-      { sendRequest: async () => "", addEditProposal: (input) => store.add(input) },
+      { addEditProposal: (input) => store.add(input) },
       { root, files: files() },
     );
     await store.handleLockedAction(id, "preview", root);

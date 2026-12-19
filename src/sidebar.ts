@@ -14,7 +14,6 @@ import {
   type ConversationRequestOrigin,
   ConversationSideEffectTracker,
   conversationRequestBehavior,
-  type EditProposalInput,
   ExclusiveOperationGate,
   type PiEditorConversationController,
   type PreparedEditorRequestOptions,
@@ -28,7 +27,6 @@ import {
   historyRequestIsCurrent,
 } from "./conversationHistory";
 import { formatBashExecutionText, parseBashResultView, parseComposerInput } from "./directShell";
-import { EditProposalStore } from "./editProposals";
 import { ImageAssetCache, ImageAssetDeliveryTracker } from "./imageAssets";
 import { type LogEvent, type Logger, type LogMetadata, nullLogger, safeErrorCategory, safeErrorCode } from "./logging";
 import { escapeHtml, MarkdownRenderer } from "./markdown";
@@ -82,6 +80,7 @@ import {
 } from "./sidebarState";
 import { assistantTextTail, type TranscriptTailPatch } from "./sidebarTranscript";
 import { discoverSlashCommands, parseSidebarSlashCommand } from "./slashCommands";
+import { type EditProposalInput, EditProposalWorkflow } from "./workflows/editProposals";
 import { WorkflowDocuments } from "./workflowUi";
 
 const viewId = "pi.chatView";
@@ -183,7 +182,7 @@ export class PiChatViewProvider
   private tools: ToolActivity[] = [];
   private readonly extensionUi = new SidebarExtensionUi();
   private changes: TrackedFileChange[] = [];
-  private readonly proposals: EditProposalStore;
+  private readonly proposals: EditProposalWorkflow;
   private readonly imageAssets = new ImageAssetCache({
     maxImageBytes,
     maxTotalBytes: maxImageAssetCacheBytes,
@@ -258,7 +257,7 @@ export class PiChatViewProvider
     draftStore?: SessionDraftStore,
   ) {
     this.checkpointTrackers.add(changeTracker);
-    this.proposals = new EditProposalStore(
+    this.proposals = new EditProposalWorkflow(
       () => this.postState(),
       (message, level) => this.postNotice(message, level),
     );
@@ -1917,11 +1916,7 @@ export class PiChatViewProvider
   }
 
   private isForegroundRequestActive(): boolean {
-    return (
-      this.requestGate.isPending ||
-      this.runtime.currentState.busy ||
-      this.proposals.states.some((proposal) => ["previewing", "applying", "rejecting"].includes(proposal.status))
-    );
+    return this.requestGate.isPending || this.runtime.currentState.busy || this.proposals.isBusy;
   }
 
   private async runBackground(rawText: string, isolated: boolean, composerRevision: number): Promise<void> {

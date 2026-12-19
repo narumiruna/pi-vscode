@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
-import type {
-  EditProposalInput,
-  PiEditorConversationController,
-  PreparedEditorRequestOptions,
-} from "../conversationController";
+import type { PiEditorConversationController, PreparedEditorRequestOptions } from "../conversationController";
 import type { ChatReferenceContext } from "../prompts";
+import type { EditProposalInput } from "../workflows/editProposals";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 test("selection actions stage captured read-only requests; explicit Send creates proposals with Preview and Apply guards", async () => {
