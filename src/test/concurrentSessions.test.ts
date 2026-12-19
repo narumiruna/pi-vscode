@@ -8,11 +8,13 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 mock.QuickPickItemKind = { Separator: -1 };
-const { ConcurrentSessions } = require("../concurrentSessions") as typeof import("../concurrentSessions");
+const { ConcurrentSessions } =
+  require("../vscode/views/concurrentSessions") as typeof import("../vscode/views/concurrentSessions");
 const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
 const { Runtime } = require("../pi/runtime/manager") as typeof import("../pi/runtime/manager");
-const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
-const { registerExtensionUiDialogs } = require("../extensionUiDialogs") as typeof import("../extensionUiDialogs");
+const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
+const { registerExtensionUiDialogs } =
+  require("../vscode/views/extensionUiDialogs") as typeof import("../vscode/views/extensionUiDialogs");
 const { SessionWriters } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { nullLogger } = require("../logging") as typeof import("../logging");
 const { readPiInvocationSettings } = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");

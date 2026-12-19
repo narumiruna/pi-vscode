@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import path from "node:path";
 import * as vscode from "vscode";
-import { contextWarnings } from "./contextInspector";
-import type { RuntimeLifecycle } from "./pi/runtime";
+import { contextWarnings } from "../../contextInspector";
+import type { RuntimeLifecycle } from "../../pi/runtime";
+import { requireTrustedFile } from "../../workspaceAccess";
 
 /** Immutable, memory-only documents; callers release each result's resources. */
 export class WorkflowDocuments implements vscode.TextDocumentContentProvider, vscode.Disposable {
@@ -34,26 +33,6 @@ export class WorkflowDocuments implements vscode.TextDocumentContentProvider, vs
     this.contents.clear();
     this.registration.dispose();
   }
-}
-export function isDirtyFile(absolute: string): boolean {
-  const canonical = (value: string) => {
-    try {
-      value = realpathSync(value);
-    } catch {
-      value = path.resolve(value);
-    }
-    return process.platform === "win32" ? value.toLowerCase() : value;
-  };
-  return vscode.workspace.textDocuments.some(
-    (document) =>
-      document.uri.scheme === "file" && document.isDirty && canonical(document.uri.fsPath) === canonical(absolute),
-  );
-}
-
-export function requireTrustedFile(uri?: vscode.Uri): void {
-  if (!vscode.workspace.isTrusted) throw new Error("Pi workflow actions require a trusted workspace.");
-  if (uri && uri.scheme !== "file")
-    throw new Error("This Pi workflow requires file-backed resources; virtual resources are unsupported.");
 }
 export async function assertRuntimeTarget(
   runtime: Pick<RuntimeLifecycle<vscode.Uri>, "currentState" | "ensureStarted" | "currentCwd">,
@@ -128,16 +107,4 @@ export async function inspectForTransmission(
   const edited = text.split(secret).join("[REDACTED]");
   if (edited === text) throw new Error("That text was not found; nothing was sent.");
   return inspectForTransmission(documents, label, edited, maxCharacters);
-}
-
-export function workflowCommand(context: vscode.ExtensionContext, id: string, action: () => Promise<void>): void {
-  context.subscriptions.push(
-    vscode.commands.registerCommand(id, async () => {
-      try {
-        await action();
-      } catch (error) {
-        await vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
-      }
-    }),
-  );
 }

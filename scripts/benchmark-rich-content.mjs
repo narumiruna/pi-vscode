@@ -11,7 +11,7 @@ import { browserPlatformArgs } from "./test-browser-platform.mjs";
 // Run against the current build, or pass the path of a preserved baseline out/ directory.
 const out = path.resolve(process.argv[2] ?? "out");
 const require = createRequire(import.meta.url);
-const { getSidebarHtml } = require(path.join(out, "sidebarHtml.js"));
+const { getSidebarHtml } = require(path.join(out, "vscode/views/sidebarHtml.js"));
 const markdownModule = require.resolve(path.join(out, "markdown.js"));
 const { MarkdownRenderer } = require(markdownModule);
 const markdownUrl = pathToFileURL(markdownModule).href;

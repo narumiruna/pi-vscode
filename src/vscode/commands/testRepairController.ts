@@ -1,21 +1,15 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
-import { assertSafeFile, readRegularText } from "./backgroundResults";
-import { runBoundedProcess } from "./boundedProcess";
-import type { PiConversationController } from "./conversationController";
-import type { VscodeRuntime } from "./runtimeHost";
-import { runTestRepair, validateTestCommand } from "./workflows/testRepair";
-import {
-  assertRuntimeTarget,
-  cancellable,
-  inspectForTransmission,
-  pickWorkspace,
-  requireTrustedFile,
-  WorkflowDocuments,
-  workflowCommand,
-} from "./workflowUi";
-import { acquireOperation } from "./workspace/operations";
+import { assertSafeFile, readRegularText } from "../../backgroundResults";
+import { runBoundedProcess } from "../../boundedProcess";
+import type { VscodeRuntime } from "../../runtimeHost";
+import { runTestRepair, validateTestCommand } from "../../workflows/testRepair";
+import { acquireOperation } from "../../workspace/operations";
+import { requireTrustedFile } from "../../workspaceAccess";
+import type { PiConversationController } from "../views";
+import { assertRuntimeTarget, cancellable, inspectForTransmission, pickWorkspace, WorkflowDocuments } from "../views";
+import { workflowCommand } from "./workflowCommand";
 
 export function registerTestRepair(
   context: vscode.ExtensionContext,

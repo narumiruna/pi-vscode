@@ -69,7 +69,8 @@ test("rejected checkpoint candidates leave room for later fitting files", () => 
 
 test("semantic lookup preserves attributable request-start checkpoints; dirty, external and shell changes are not restorable", async () => {
   const vscode = installVscodeMock();
-  const { WorkspaceChangeTracker } = require("../changeTracker") as typeof import("../changeTracker");
+  const { WorkspaceChangeTracker } =
+    require("../vscode/views/changeTracker") as typeof import("../vscode/views/changeTracker");
   const root = mkdtempSync(path.join(tmpdir(), "pi-checkpoint-"));
   const file = path.join(root, "file");
   const tracker = new WorkspaceChangeTracker();

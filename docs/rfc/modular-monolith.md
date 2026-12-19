@@ -14,8 +14,8 @@ Inside the Extension Host, a feature can still depend on the view that displays 
 
 Before the pilot, one Git Review controller received both `PiRuntimeManager` and `PiConversationController`.
 It checked session state, sent a read-only request, and could offer a fix for a finding.
-The [conversation interface](../../src/conversationController.ts) combines `sendRequest` and `addEditProposal`.
-[PiChatViewProvider](../../src/sidebar.ts) implements both, creates one Edit Proposals workflow per conversation, and coordinates request completion with history refresh.
+The [conversation interface](../../src/vscode/views/conversationController.ts) combines `sendRequest` and `addEditProposal`.
+[PiChatViewProvider](../../src/vscode/views/sidebar.ts) implements both, creates one Edit Proposals workflow per conversation, and coordinates request completion with history refresh.
 
 A maintainer changing review behavior must therefore understand which checks belong to Git, which belong to a Pi session, and which run in the Sidebar.
 Moving these files into separate directories would leave that dependency intact.
@@ -221,7 +221,7 @@ Keep one active implementation of each operation so a rollback never requires re
    Run the boundary check without requiring the rest of the proposed directories to exist.
 3. **Isolate Edit Proposals.**
    The [workflow](../../src/workflows/editProposals/index.ts) owns proposal state, hunk selection, and preview validity.
-   The [host adapter](../../src/editProposalController.ts) opens diffs, validates targets, and submits workspace edits.
+   The [host adapter](../../src/vscode/commands/editProposalController.ts) opens diffs, validates targets, and submits workspace edits.
    Test [partial previews](../../src/test/editPlan.test.ts) without VS Code and [cleared proposals](../../src/test/editProposalLifecycle.test.ts) during asynchronous validation.
 4. **Evaluate before moving Sessions.**
    Review the evidence below before moving session ownership to `src/pi/sessions/`.

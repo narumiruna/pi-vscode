@@ -46,7 +46,7 @@ flowchart TB
     Agent <--> History[(Session JSONL)]
 ```
 
-- **View messages:** [PiChatViewProvider](../src/sidebar.ts) handles actions from the [webview](../src/sidebarHtml.ts) and sends transcript snapshots and updates.
+- **View messages:** [PiChatViewProvider](../src/vscode/views/sidebar.ts) handles actions from the [webview](../src/vscode/views/sidebarHtml.ts) and sends transcript snapshots and updates.
   The [host Markdown renderer](../src/markdown.ts) escapes raw HTML.
   The [browser renderer](../src/webview/richContent.mts) sanitizes the result before displaying it.
   The [webview security policy](security.md#webview-safety) blocks network connections.
@@ -62,14 +62,14 @@ flowchart TB
 | Entry point | Execution path |
 | --- | --- |
 | [Native `@pi` chat](../src/vscode/chat/chat.ts) and [inline completions](../src/inlineCompletion.ts) | The [one-shot client](../src/piClient.ts) runs Pi with `--print --no-session --no-tools`. |
-| [Background tasks](../src/backgroundAgents.ts) | Each task runs in the workspace or a Git worktree with its own RPC client and no editor bridge credentials. |
-| [Provider authentication](../src/providerAuth.ts) and [session transfer](../src/sessionTransferController.ts) | The [host launcher](../src/isolatedPi.ts) starts an [isolated helper](../resources/pi-isolated-helper.ts) in a temporary directory with a restricted environment for Pi SDK operations. |
+| [Background tasks](../src/vscode/views/backgroundAgents.ts) | Each task runs in the workspace or a Git worktree with its own RPC client and no editor bridge credentials. |
+| [Provider authentication](../src/vscode/commands/providerAuth.ts) and [session transfer](../src/vscode/commands/sessionTransferController.ts) | The [host launcher](../src/isolatedPi.ts) starts an [isolated helper](../resources/pi-isolated-helper.ts) in a temporary directory with a restricted environment for Pi SDK operations. |
 
 ## Key flows
 
 ### Ordinary Sidebar request
 
-[SidebarSessions](../src/sidebarSessions.ts) checks the conversation ID and view generation on **Send** so that a late message cannot target a newly selected conversation.
+[SidebarSessions](../src/vscode/views/sidebarSessions.ts) checks the conversation ID and view generation on **Send** so that a late message cannot target a newly selected conversation.
 `PiChatViewProvider.runRequest` starts or reuses that conversation's client and acquires shared access to the workspace.
 
 ```mermaid
@@ -91,11 +91,11 @@ sequenceDiagram
     Host-->>View: Refreshed transcript
 ```
 
-- **Before submission:** [WorkspaceChangeTracker](../src/changeTracker.ts) uses a [worker thread](../src/workspace/checkpoints/checkpointWorker.ts) to capture the original contents of eligible files.
+- **Before submission:** [WorkspaceChangeTracker](../src/vscode/views/changeTracker.ts) uses a [worker thread](../src/workspace/checkpoints/checkpointWorker.ts) to capture the original contents of eligible files.
   If capture fails, the host discards partial results and does not send the prompt.
   The host rechecks trust, workspace identity, client, session, and cancellation.
   It sends the [prompt and text context](../src/prompts.ts) and any images through stdin, not process arguments.
-- **During streaming:** The host tracks tool activity and sends either a full view snapshot or a [patch for the last assistant message](../src/sidebarTranscript.ts).
+- **During streaming:** The host tracks tool activity and sends either a full view snapshot or a [patch for the last assistant message](../src/vscode/views/sidebarTranscript.ts).
   `message_end` ends one message, not necessarily the entire request.
 - **After `agent_settled`:** The host compares the final file contents with the changes reported by tools and refreshes history from Pi.
   If history refresh fails, the host offers recovery without repeating the completed request.
@@ -112,13 +112,13 @@ The final synchronous checks reject a cancelled request or a replaced client, se
 After settlement and history refresh, the workflow checks the target and snapshot again before [publishing findings](../src/vscode/views/index.ts).
 
 A fix uses the same read-only request path.
-The host keeps the original document and version and passes a review-specific validation callback to the [edit controller](../src/editProposalController.ts).
+The host keeps the original document and version and passes a review-specific validation callback to the [edit controller](../src/vscode/commands/editProposalController.ts).
 Both **Preview** and **Apply** run that callback.
 The workflow cannot write the document.
 
 ### Focused edit
 
-**Pi: Modify Selection (Preview)** captures the selection and document version in [editorActions.ts](../src/editorActions.ts).
+**Pi: Modify Selection (Preview)** captures the selection and document version in [editorActions.ts](../src/vscode/commands/editorActions.ts).
 It prepares a request in the Primary Sidebar and waits for **Send**.
 The host checks that the document is still current and marks the prompt as read-only.
 Inside Pi, the [read-only gate](../resources/pi-read-only-gate.ts) restricts tools to an allowlist and blocks direct shell commands during generation.
@@ -142,7 +142,7 @@ flowchart TB
 ```
 
 Changing the hunk selection requires another **Preview**.
-Clearing the proposal invalidates its plan, including while the [host adapter](../src/editProposalController.ts) checks the targets.
+Clearing the proposal invalidates its plan, including while the [host adapter](../src/vscode/commands/editProposalController.ts) checks the targets.
 The adapter checks trust and the captured document version before it submits an edit.
 A changed or closed document requires a new proposal.
 
@@ -153,9 +153,9 @@ It rechecks every changed target, including files without selected hunks, and su
 ## Data ownership
 
 - **Conversation history:** Pi owns the live session and saves its tree in a JSONL file.
-  The Primary Sidebar keeps a restore reference and a bounded [transcript cache](../src/sidebarState.ts) in VS Code `workspaceState`.
+  The Primary Sidebar keeps a restore reference and a bounded [transcript cache](../src/vscode/views/sidebarState.ts) in VS Code `workspaceState`.
   Other interactive sessions keep these copies in memory.
-- **Composer drafts:** The [draft store](../src/sessionDraftStore.ts) saves text in `workspaceState` only after the user opts in for that workspace.
+- **Composer drafts:** The [draft store](../src/vscode/views/sessionDraftStore.ts) saves text in `workspaceState` only after the user opts in for that workspace.
   It excludes attachments and is separate from Pi history.
 - **Request checkpoints:** The extension keeps [checkpoint history](../src/workspace/checkpoints/checkpointHistory.ts) in memory.
   Restore covers only verified file changes, not shell effects, Git history, or the conversation.
@@ -166,7 +166,7 @@ It rechecks every changed target, including files without selected hunks, and su
 ### Concurrent sessions
 
 The **Primary** Sidebar session handles editor actions, review, repair, and [terminal handoff](../src/pi/runtime/control.ts) for the window.
-Selecting another Sidebar conversation or focusing an [editor session](../src/concurrentSessions.ts) does not redirect those actions.
+Selecting another Sidebar conversation or focusing an [editor session](../src/vscode/views/concurrentSessions.ts) does not redirect those actions.
 Auxiliary Sidebar and editor sessions share a [pool of eight slots](../src/pi/sessions/interactiveSessionSlots.ts), but each has its own runtime and bridge.
 They share workspace files, Pi configuration, and credentials.
 

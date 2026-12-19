@@ -117,7 +117,7 @@ test.each([false, true])("batch diagnostic repair (workspace alias: %s)", async 
     diffs++;
   };
   const { registerWorkspaceDiagnostics } =
-    require("../workspaceDiagnosticsController") as typeof import("../workspaceDiagnosticsController");
+    require("../vscode/commands/workspaceDiagnosticsController") as typeof import("../vscode/commands/workspaceDiagnosticsController");
   registerWorkspaceDiagnostics(context, runtime, {
     sendRequest: async (_request, contexts, options) => {
       requests++;

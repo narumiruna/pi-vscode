@@ -10,9 +10,10 @@ import { ImageAssetCache } from "../imageAssets";
 import { installVscodeMock } from "./vscodeMock";
 
 installVscodeMock();
-const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+const { convertPiMessages } =
+  require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
 
-import { persistableSidebarMessages, restoreSidebarMessages } from "../sidebarState";
+import { persistableSidebarMessages, restoreSidebarMessages } from "../vscode/views/sidebarState";
 
 test("only column-one explicit shell input executes; escapes, prose, slash commands and fences stay prompts", () => {
   for (const text of [
@@ -67,7 +68,8 @@ test("shell output strips terminal and bidi controls, bounds final data and reje
 });
 
 test("direct shell checkpoint coverage is explicitly non-restorable", () => {
-  const { WorkspaceChangeTracker } = require("../changeTracker") as typeof import("../changeTracker");
+  const { WorkspaceChangeTracker } =
+    require("../vscode/views/changeTracker") as typeof import("../vscode/views/changeTracker");
   const tracker = new WorkspaceChangeTracker();
   tracker.recordShellRequest("/canonical-fixture", "fixture-session", "cancelled");
   assert.deepEqual(tracker.changes, []);

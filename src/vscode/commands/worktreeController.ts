@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import * as vscode from "vscode";
-import { ExclusiveOperationGate } from "./pi/sessions";
-import { requireTrustedFile, workflowCommand } from "./workflowUi";
+import { ExclusiveOperationGate } from "../../pi/sessions";
+import { requireTrustedFile } from "../../workspaceAccess";
+import { workflowCommand } from "./workflowCommand";
 
 // Subset of the VS Code 1.146 built-in Git extension API, version 1.
 interface GitRepository {

@@ -11,8 +11,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import * as vscode from "vscode";
-import { isDirtyFile, requireTrustedFile } from "./workflowUi";
-import { type CheckpointObservation, CheckpointTracker, checkpointPathKey } from "./workspace/checkpoints";
+import { type CheckpointObservation, CheckpointTracker, checkpointPathKey } from "../../workspace/checkpoints";
+import { isDirtyFile, requireTrustedFile } from "../../workspaceAccess";
 
 export class WorkspaceChangeTracker
   extends CheckpointTracker

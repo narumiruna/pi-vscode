@@ -16,7 +16,8 @@ function deferred() {
 
 test("background launch retains runtime options and appends credential removal to runtime unsets", async () => {
   const vscode = installVscodeMock();
-  const { BackgroundAgentManager } = require("../backgroundAgents") as typeof import("../backgroundAgents");
+  const { BackgroundAgentManager } =
+    require("../vscode/views/backgroundAgents") as typeof import("../vscode/views/backgroundAgents");
   const vscodePi = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
   const { buildPiProcessEnvironment } = require("../piSpawn") as typeof import("../piSpawn");
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-background-runtime-")));
@@ -67,7 +68,8 @@ test("background launch retains runtime options and appends credential removal t
 for (const isolated of [false, true]) {
   test(`missing packaged runtime fails the background task and retains prepared worktree (${isolated})`, async () => {
     const vscode = installVscodeMock();
-    const { BackgroundAgentManager } = require("../backgroundAgents") as typeof import("../backgroundAgents");
+    const { BackgroundAgentManager } =
+      require("../vscode/views/backgroundAgents") as typeof import("../vscode/views/backgroundAgents");
     const vscodePi = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
     const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-background-missing-runtime-")));
     const manager = new BackgroundAgentManager({
@@ -96,7 +98,8 @@ for (const isolated of [false, true]) {
 
 test("background manager preserves launch order, acceptance, cancellation and failure cleanup", async () => {
   const vscode = installVscodeMock();
-  const { BackgroundAgentManager } = require("../backgroundAgents") as typeof import("../backgroundAgents");
+  const { BackgroundAgentManager } =
+    require("../vscode/views/backgroundAgents") as typeof import("../vscode/views/backgroundAgents");
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-background-launch-")));
   vscode.workspace.getConfiguration = () => ({
     get: (key: string, fallback: unknown) => (key === "executablePath" ? "pi" : fallback),

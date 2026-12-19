@@ -37,7 +37,8 @@ test("thinking extraction bounds characters and blocks with explicit truncation"
 test("live capture and history preserve the same text-block content", () => {
   const vscode = installVscodeMock();
   try {
-    const { convertPiMessages } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+    const { convertPiMessages } =
+      require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
     const imageAssets = new ImageAssetCache({ maxImageBytes: 100, maxTotalBytes: 100, maxAssets: 1 });
     const cases: { content: unknown; expected: string }[] = [
       { content: "  plain\r\ntext\n", expected: "  plain\r\ntext\n" },

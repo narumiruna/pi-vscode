@@ -4,7 +4,7 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
 vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
 afterAll(() => vscode.restore());
 
 test("the local slash catalog has unique names and parses only complete local command names", () => {

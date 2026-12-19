@@ -3,8 +3,6 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
 import { assertSafeFile } from "../../backgroundResults";
-import type { PiConversationController } from "../../conversationController";
-import { addDocumentEditProposal, isDocumentWritable, registerEditPreviewProvider } from "../../editProposalController";
 import {
   assertGitReviewCurrent,
   captureGitReview,
@@ -17,15 +15,20 @@ import {
 import { ExclusiveOperationGate } from "../../pi/sessions";
 import type { VscodeRuntime } from "../../runtimeHost";
 import { GitReviewWorkflow, type ReviewTarget } from "../../workflows/gitReview";
-import {
-  assertRuntimeTarget,
-  cancellable,
-  pickWorkspace,
-  requireTrustedFile,
-  WorkflowDocuments,
-  workflowCommand,
-} from "../../workflowUi";
-import { ReviewViews } from "../views";
+import { requireTrustedFile } from "../../workspaceAccess";
+import type { PiConversationController } from "../views";
+import { assertRuntimeTarget, cancellable, pickWorkspace, ReviewViews, WorkflowDocuments } from "../views";
+import { addDocumentEditProposal, isDocumentWritable, registerEditPreviewProvider } from "./editProposalController";
+import { workflowCommand } from "./workflowCommand";
+
+export { registerDebugContext } from "./debugContextController";
+export { registerEditorActions } from "./editorActions";
+export { registerPiCompatibility } from "./piCompatibility";
+export { registerProviderAuthentication } from "./providerAuth";
+export { registerSessionTransfer } from "./sessionTransferController";
+export { registerTestRepair } from "./testRepairController";
+export { registerWorkspaceDiagnostics } from "./workspaceDiagnosticsController";
+export { registerWorktreeCommand } from "./worktreeController";
 
 export function registerGitReview(
   context: vscode.ExtensionContext,

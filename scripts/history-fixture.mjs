@@ -171,7 +171,7 @@ async function assertSearchFeedback(page, send, latest) {
 }
 
 export async function assertHistoryBrowser(browser) {
-  const { getSidebarHtml } = require("../out/sidebarHtml.js");
+  const { getSidebarHtml } = require("../out/vscode/views/sidebarHtml.js");
   const { renderSafeMarkdown } = require("../out/markdown.js");
   const page = await browser.newPage({ viewport: { width: 280, height: 700 } });
   const errors = [];

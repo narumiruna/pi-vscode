@@ -44,6 +44,10 @@ export function installVscodeMock(): any {
     return { dispose: () => events.off(name, listener) };
   };
   const mock: any = {
+    // TypeScript captures the namespace keys when the first adapter loads. Fixtures supply these values later.
+    WorkspaceEdit: undefined,
+    DebugStackFrame: undefined,
+    debug: undefined,
     Uri: MockUri,
     ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
     ViewColumn: { Active: -1 },

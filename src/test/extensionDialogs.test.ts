@@ -46,7 +46,7 @@ class FixtureRuntime {
 
 function setup(registerCommands = false) {
   const { ExtensionUiDialogs, registerExtensionUiDialogs } =
-    require("../extensionUiDialogs") as typeof import("../extensionUiDialogs");
+    require("../vscode/views/extensionUiDialogs") as typeof import("../vscode/views/extensionUiDialogs");
   mock.workspace.isTrusted = true;
   mock.window.activeTextEditor = undefined;
   mock.window.tabGroups.all = [{ tabs: [] }];

@@ -1,18 +1,13 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
-import { readRegularText } from "./backgroundResults";
-import type { PiConversationController } from "./conversationController";
-import { captureDebug, DebugPauseTracker, supportedDebugAdapter } from "./debugContext";
-import type { VscodeRuntime } from "./runtimeHost";
-import {
-  assertRuntimeTarget,
-  inspectForTransmission,
-  isDirtyFile,
-  requireTrustedFile,
-  WorkflowDocuments,
-  workflowCommand,
-} from "./workflowUi";
+import { readRegularText } from "../../backgroundResults";
+import { captureDebug, DebugPauseTracker, supportedDebugAdapter } from "../../debugContext";
+import type { VscodeRuntime } from "../../runtimeHost";
+import { isDirtyFile, requireTrustedFile } from "../../workspaceAccess";
+import type { PiConversationController } from "../views";
+import { assertRuntimeTarget, inspectForTransmission, WorkflowDocuments } from "../views";
+import { workflowCommand } from "./workflowCommand";
 
 export function registerDebugContext(
   context: vscode.ExtensionContext,

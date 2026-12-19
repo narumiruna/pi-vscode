@@ -154,7 +154,8 @@ test.each([
   const proposalReady = new Promise<string>((resolve) => {
     resolveProposal = resolve;
   });
-  const { registerTestRepair } = require("../testRepairController") as typeof import("../testRepairController");
+  const { registerTestRepair } =
+    require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
   registerTestRepair(context, runtime, {
     sendRequest: async (_request, _contexts, options) => {
       requests++;

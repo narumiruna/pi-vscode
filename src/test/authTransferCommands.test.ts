@@ -19,9 +19,10 @@ mock.CancellationTokenSource = class {
   }
   dispose() {}
 };
-const { registerProviderAuthentication } = require("../providerAuth") as typeof import("../providerAuth");
+const { registerProviderAuthentication } =
+  require("../vscode/commands/providerAuth") as typeof import("../vscode/commands/providerAuth");
 const { registerSessionTransfer } =
-  require("../sessionTransferController") as typeof import("../sessionTransferController");
+  require("../vscode/commands/sessionTransferController") as typeof import("../vscode/commands/sessionTransferController");
 const helper = require("../isolatedPi") as typeof import("../isolatedPi");
 const { initializePiRuntime } = require("../vscode/settings/launch") as typeof import("../vscode/settings/launch");
 const share = require("../sessionShare") as typeof import("../sessionShare");

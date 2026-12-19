@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { isSessionDraftMessage, SessionDraftController } from "../sessionDraftController";
-import { SessionDraftStore, sessionDraftOwner } from "../sessionDraftStore";
+import { isSessionDraftMessage, SessionDraftController } from "../vscode/views/sessionDraftController";
+import { SessionDraftStore, sessionDraftOwner } from "../vscode/views/sessionDraftStore";
 
 function fixture(consent: () => Promise<boolean> = async () => true, sharedStore?: SessionDraftStore) {
   const posts: Record<string, unknown>[] = [];

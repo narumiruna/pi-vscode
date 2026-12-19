@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type { VscodeRuntime } from "./runtimeHost";
+import type { VscodeRuntime } from "../../runtimeHost";
 
 export function registerPiCompatibility(
   context: vscode.ExtensionContext,

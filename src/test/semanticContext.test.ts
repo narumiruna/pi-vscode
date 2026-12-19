@@ -275,7 +275,8 @@ test("semantic attachments remain inspectable snapshots, respect aggregate bound
       fn({}, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });
     vscode.commands.executeCommand = async () => [{ uri, range: range() }];
     const notices: string[] = [];
-    const { SidebarAttachmentManager } = require("../sidebarAttachments") as typeof import("../sidebarAttachments");
+    const { SidebarAttachmentManager } =
+      require("../vscode/views/sidebarAttachments") as typeof import("../vscode/views/sidebarAttachments");
     const manager = new SidebarAttachmentManager({
       maxAttachments: 8,
       maxImageAttachments: 5,

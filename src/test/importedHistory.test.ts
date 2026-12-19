@@ -6,7 +6,7 @@ afterAll(() => mock.restore());
 
 test("verified import history is applied while only the runtime operation owner is busy", async () => {
   mock.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const subscription = () => ({ dispose() {} });
   const runtime: any = {
     currentState: { connected: true, busy: true, sessionId: "imported" },

@@ -51,7 +51,8 @@ function ui(root: string) {
 
 test("snapshot inspection formats zero, one and multiple warnings without exposing content in the prompt", async () => {
   const fixture = ui(tmpdir());
-  const { inspectForTransmission, WorkflowDocuments } = require("../workflowUi") as typeof import("../workflowUi");
+  const { inspectForTransmission, WorkflowDocuments } =
+    require("../vscode/views/workflowUi") as typeof import("../vscode/views/workflowUi");
   const documents = new WorkflowDocuments();
   const disclosure =
     "Inspect this local snapshot. Pi history/instructions and later tool reads are separate. Secret warnings are best-effort. Nothing has been sent yet.";
@@ -81,7 +82,8 @@ test("snapshot inspection formats zero, one and multiple warnings without exposi
 
 test("snapshot confirmation preserves cancellation, redaction reinspection and failure limits", async () => {
   const fixture = ui(tmpdir());
-  const { inspectForTransmission, WorkflowDocuments } = require("../workflowUi") as typeof import("../workflowUi");
+  const { inspectForTransmission, WorkflowDocuments } =
+    require("../vscode/views/workflowUi") as typeof import("../vscode/views/workflowUi");
   const documents = new WorkflowDocuments();
   const text = "private-value and private-value";
   let confirmations = 0;
@@ -363,7 +365,8 @@ test.each([false, true])("failed-test repair previews and reruns (workspace alia
     let requests = 0;
     let previews = 0;
     let applications = 0;
-    const { registerTestRepair } = require("../testRepairController") as typeof import("../testRepairController");
+    const { registerTestRepair } =
+      require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
     registerTestRepair(fixture.context, fixture.runtime, {
       sendRequest: async (_request, contexts, options) => {
         requests++;
@@ -436,7 +439,8 @@ test("test repair rejects a retargeted workspace alias even when source bytes ma
     return "Supply Existing Failure Log";
   };
   vscode.window.showWarningMessage = async () => "Send Snapshot";
-  const { registerTestRepair } = require("../testRepairController") as typeof import("../testRepairController");
+  const { registerTestRepair } =
+    require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
   registerTestRepair(fixture.context, fixture.runtime, {
     sendRequest: async () => {
       requests++;
@@ -505,7 +509,8 @@ test("test repair rejects dirty sources and buffer/disk changes around observed 
     return result;
   };
   let requests = 0;
-  const { registerTestRepair } = require("../testRepairController") as typeof import("../testRepairController");
+  const { registerTestRepair } =
+    require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
   registerTestRepair(fixture.context, fixture.runtime, {
     sendRequest: async () => {
       requests++;
@@ -556,7 +561,8 @@ test("supplied failure log files preserve multiline evidence and reject missing,
   vscode.window.showInputBox = async () => JSON.stringify({ executable: "/nonexistent/must-not-run", args: [] });
   vscode.window.showQuickPick = async () => "Supply Existing Failure Log";
   vscode.window.showWarningMessage = async () => "Send Snapshot";
-  const { registerTestRepair } = require("../testRepairController") as typeof import("../testRepairController");
+  const { registerTestRepair } =
+    require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
   registerTestRepair(fixture.context, fixture.runtime, {
     sendRequest: async (_request, contexts) => {
       requests++;
@@ -630,7 +636,8 @@ test("debug capture cancellation, unsupported adapters and resume during inspect
     },
   };
   vscode.debug.activeStackItem = new vscode.DebugStackFrame(session);
-  const { registerDebugContext } = require("../debugContextController") as typeof import("../debugContextController");
+  const { registerDebugContext } =
+    require("../vscode/commands/debugContextController") as typeof import("../vscode/commands/debugContextController");
   registerDebugContext(fixture.context, fixture.runtime, {
     sendRequest: async () => {
       provider++;

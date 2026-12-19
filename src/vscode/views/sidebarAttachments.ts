@@ -7,18 +7,21 @@ import {
   isImageSizeAllowed,
   isSupportedImageMimeType,
   withoutAttachmentIds,
-} from "./attachmentUtils";
+} from "../../attachmentUtils";
 import {
   type ContextMetadata,
   consumedUnpinnedIds,
   contextMetadata,
   contextWarnings,
   inspectContext,
-} from "./contextInspector";
-import type { ImageAssetCache } from "./imageAssets";
-import type { PiRpcImage } from "./pi/rpc";
-import { buildAgentPrompt, type ChatReferenceContext, limitReferenceContent } from "./prompts";
-import { type CodeContextOperation, queryCodeContext, semanticAttachmentText } from "./semanticContext";
+} from "../../contextInspector";
+import type { ImageAssetCache } from "../../imageAssets";
+import type { PiRpcImage } from "../../pi/rpc";
+import { buildAgentPrompt, type ChatReferenceContext, limitReferenceContent } from "../../prompts";
+import { type CodeContextOperation, queryCodeContext, semanticAttachmentText } from "../../semanticContext";
+import { diagnosticDiskText } from "../../workflows/diagnostics";
+import { readWorkspaceFile } from "../../workspaceFiles";
+import { piConfiguration } from "../settings";
 import type { CompletionCandidate } from "./sidebarFileCompletion";
 import { relativeDocumentPath, type WebviewMessage } from "./sidebarHelpers";
 import {
@@ -27,10 +30,7 @@ import {
   type TranscriptAttachment,
   type TranscriptImageAttachment,
 } from "./sidebarState";
-import { piConfiguration } from "./vscode/settings";
-import { diagnosticDiskText } from "./workflows/diagnostics";
 import { WorkflowDocuments } from "./workflowUi";
-import { readWorkspaceFile } from "./workspaceFiles";
 
 export interface AttachedContext {
   readonly id: string;

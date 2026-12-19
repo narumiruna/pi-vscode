@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { WorkspaceChangeTracker } from "../changeTracker";
+import type { WorkspaceChangeTracker } from "../vscode/views/changeTracker";
 import { maxCheckpointFile, type SettlementEntry } from "../workspace/checkpoints/checkpointCapture";
 import { checkpointCaptureWorker } from "../workspace/checkpoints/checkpointCaptureHost";
 import type { CheckpointHistory } from "../workspace/checkpoints/checkpointHistory";
@@ -25,7 +25,8 @@ interface MockEditor {
 
 async function fixture(run: (root: string, tracker: WorkspaceChangeTracker, editor: MockEditor) => Promise<void>) {
   const vscode = installVscodeMock();
-  const { WorkspaceChangeTracker } = require("../changeTracker") as typeof import("../changeTracker");
+  const { WorkspaceChangeTracker } =
+    require("../vscode/views/changeTracker") as typeof import("../vscode/views/changeTracker");
   const tracker = new WorkspaceChangeTracker();
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "pi-settlement-")));
   try {

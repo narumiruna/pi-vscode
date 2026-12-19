@@ -9,14 +9,19 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 mock.QuickPickItemKind = { Separator: -1 };
-const { SidebarSessions } = require("../sidebarSessions") as typeof import("../sidebarSessions");
-const { ConcurrentSessions } = require("../concurrentSessions") as typeof import("../concurrentSessions");
+const { SidebarSessions } =
+  require("../vscode/views/sidebarSessions") as typeof import("../vscode/views/sidebarSessions");
+const { ConcurrentSessions } =
+  require("../vscode/views/concurrentSessions") as typeof import("../vscode/views/concurrentSessions");
 const { InteractiveSessionSlots } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
 const { Runtime } = require("../pi/runtime/manager") as typeof import("../pi/runtime/manager");
-const { PiChatViewProvider, registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
-const { WorkspaceChangeTracker } = require("../changeTracker") as typeof import("../changeTracker");
-const { registerExtensionUiDialogs } = require("../extensionUiDialogs") as typeof import("../extensionUiDialogs");
+const { PiChatViewProvider, registerPiSidebar } =
+  require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
+const { WorkspaceChangeTracker } =
+  require("../vscode/views/changeTracker") as typeof import("../vscode/views/changeTracker");
+const { registerExtensionUiDialogs } =
+  require("../vscode/views/extensionUiDialogs") as typeof import("../vscode/views/extensionUiDialogs");
 const { SessionWriters } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { nullLogger } = require("../logging") as typeof import("../logging");
 

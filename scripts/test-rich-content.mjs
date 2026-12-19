@@ -20,7 +20,7 @@ import { assertSidebarConcurrency } from "./sidebar-concurrency-fixture.mjs";
 import thinkingFixture from "./fixtures/thinking.cjs";
 
 const require = createRequire(import.meta.url);
-const { getSidebarHtml } = require("../out/sidebarHtml.js");
+const { getSidebarHtml } = require("../out/vscode/views/sidebarHtml.js");
 const { renderSafeMarkdown, escapeHtml } = require("../out/markdown.js");
 const { piMessageThinking } = require("../out/piMessages.js");
 

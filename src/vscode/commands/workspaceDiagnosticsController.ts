@@ -1,11 +1,9 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
-import { assertSafeFile } from "./backgroundResults";
-import type { PiConversationController } from "./conversationController";
-import { addMultiFileEditProposal, isDocumentWritable, registerEditPreviewProvider } from "./editProposalController";
-import { ExclusiveOperationGate } from "./pi/sessions";
-import type { VscodeRuntime } from "./runtimeHost";
+import { assertSafeFile } from "../../backgroundResults";
+import { ExclusiveOperationGate } from "../../pi/sessions";
+import type { VscodeRuntime } from "../../runtimeHost";
 import {
   type DiagnosticLike,
   type DiagnosticRepairSnapshot,
@@ -13,15 +11,13 @@ import {
   diagnosticDiskText,
   diagnosticResults,
   repairDiagnostics,
-} from "./workflows/diagnostics";
-import {
-  assertRuntimeTarget,
-  pickWorkspace,
-  requireTrustedFile,
-  WorkflowDocuments,
-  workflowCommand,
-} from "./workflowUi";
-import { readWorkspaceFile } from "./workspaceFiles";
+} from "../../workflows/diagnostics";
+import { requireTrustedFile } from "../../workspaceAccess";
+import { readWorkspaceFile } from "../../workspaceFiles";
+import type { PiConversationController } from "../views";
+import { assertRuntimeTarget, pickWorkspace, WorkflowDocuments } from "../views";
+import { addMultiFileEditProposal, isDocumentWritable, registerEditPreviewProvider } from "./editProposalController";
+import { workflowCommand } from "./workflowCommand";
 
 export function registerWorkspaceDiagnostics(
   context: vscode.ExtensionContext,

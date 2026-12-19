@@ -1,25 +1,31 @@
 import * as vscode from "vscode";
-import { WorkspaceChangeTracker } from "./changeTracker";
-import { ConcurrentSessions } from "./concurrentSessions";
-import { registerDebugContext } from "./debugContextController";
-import { registerEditorActions } from "./editorActions";
-import { registerExtensionUiDialogs } from "./extensionUiDialogs";
 import { registerInlineCompletions } from "./inlineCompletion";
 import { removeLegacyGlobalBridgeExtensions } from "./legacyBridge";
 import { type LogMetadata, PiLogger, safeErrorCategory, safeErrorCode } from "./logging";
 import { InteractiveSessionSlots, SessionWriters } from "./pi/sessions";
-import { registerPiCompatibility } from "./piCompatibility";
-import { registerProviderAuthentication } from "./providerAuth";
 import { createVscodeRuntime } from "./runtimeHost";
-import { PiChatViewProvider, registerPiSidebar } from "./sidebar";
-import { SidebarSessions } from "./sidebarSessions";
-import { registerTestRepair } from "./testRepairController";
 import { abortAllPiInvocations, registerPiChat } from "./vscode/chat";
-import { registerGitReview } from "./vscode/commands";
+import {
+  registerDebugContext,
+  registerEditorActions,
+  registerGitReview,
+  registerPiCompatibility,
+  registerProviderAuthentication,
+  registerSessionTransfer,
+  registerTestRepair,
+  registerWorkspaceDiagnostics,
+  registerWorktreeCommand,
+} from "./vscode/commands";
 import { initializePiRuntime, registerNativePiManagement, registerSettingsPanel } from "./vscode/settings";
+import {
+  ConcurrentSessions,
+  PiChatViewProvider,
+  registerExtensionUiDialogs,
+  registerPiSidebar,
+  SidebarSessions,
+  WorkspaceChangeTracker,
+} from "./vscode/views";
 import { closeCheckpointWorker } from "./workspace/checkpoints";
-import { registerWorkspaceDiagnostics } from "./workspaceDiagnosticsController";
-import { registerWorktreeCommand } from "./worktreeController";
 
 let shutdownSessions: (() => Promise<void>) | undefined;
 
@@ -91,6 +97,7 @@ async function activateWithLogger(
   await runtime.initializeBridge();
   stage("registration");
   const dialogs = registerExtensionUiDialogs(context, runtime);
+  registerSessionTransfer(context, runtime);
   const conversation = registerPiSidebar(context, runtime, logger);
   const slots = new InteractiveSessionSlots();
   const sessions = new ConcurrentSessions(context, runtime, conversation, dialogs, writers, logger, slots);

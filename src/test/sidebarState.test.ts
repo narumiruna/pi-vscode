@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { RpcFrameTooLargeError } from "../pi/rpc";
-import { extensionUiLimits, SidebarExtensionUi } from "../sidebarExtensionUi";
+import { extensionUiLimits, SidebarExtensionUi } from "../vscode/views/sidebarExtensionUi";
 import {
   historySyncFailureState,
   limitSidebarMessages,
@@ -10,7 +10,7 @@ import {
   type SidebarMessage,
   shortTranscriptLabel,
   sidebarMessagesForWebview,
-} from "../sidebarState";
+} from "../vscode/views/sidebarState";
 
 test("extension UI preserves keyed order, replacement, removal, empty widgets and placements", () => {
   const ui = new SidebarExtensionUi();

@@ -1,10 +1,10 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
-import { assertSafeFile } from "./backgroundResults";
-import { EditPlan, type EditProposalInput } from "./workflows/editProposals";
-import { requireTrustedFile } from "./workflowUi";
-import { acquireOperation } from "./workspace/operations";
+import { assertSafeFile } from "../../backgroundResults";
+import { EditPlan, type EditProposalInput } from "../../workflows/editProposals";
+import { acquireOperation } from "../../workspace/operations";
+import { requireTrustedFile } from "../../workspaceAccess";
 
 const maxProposalFiles = 20;
 

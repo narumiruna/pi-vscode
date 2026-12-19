@@ -83,7 +83,7 @@ async function main() {
     pools.push(prototype
       ? stageBaseline(path.join(base, "candidate"), commit, { worker: true, prototype })
       : {
-          WorkspaceChangeTracker: require(path.join(out, "changeTracker.js")).WorkspaceChangeTracker,
+          WorkspaceChangeTracker: require(path.join(out, "vscode/views/changeTracker.js")).WorkspaceChangeTracker,
           close: require(path.join(out, "workspace/checkpoints")).closeCheckpointWorker,
         });
     const types = pools.map((pool) => pool.WorkspaceChangeTracker);

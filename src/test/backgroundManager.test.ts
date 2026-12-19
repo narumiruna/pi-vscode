@@ -25,7 +25,8 @@ test("background manager restores legacy/interrupted tasks safely, previews canc
   vscode.ProgressLocation = { Notification: 1 };
   vscode.window.withProgress = async (_options: unknown, run: any) =>
     run({}, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });
-  const { BackgroundAgentManager } = require("../backgroundAgents") as typeof import("../backgroundAgents");
+  const { BackgroundAgentManager } =
+    require("../vscode/views/backgroundAgents") as typeof import("../vscode/views/backgroundAgents");
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pi-background-manager-")));
   const repository = path.join(root, "repo");
   const storage = path.join(root, "storage");

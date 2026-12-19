@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import requests from "./fixtures/extension-ui.cjs";
 
 const require = createRequire(import.meta.url);
-const { SidebarExtensionUi } = require("../out/sidebarExtensionUi.js");
+const { SidebarExtensionUi } = require("../out/vscode/views/sidebarExtensionUi.js");
 
 export async function assertExtensionUi(browser, getSidebarHtml) {
   const page = await browser.newPage({ viewport: { width: 600, height: 800 } });

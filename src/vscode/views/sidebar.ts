@@ -3,26 +3,19 @@ import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
-import { BackgroundAgentManager } from "./backgroundAgents";
-import { WorkspaceChangeTracker } from "./changeTracker";
-import type {
-  ConversationRequestOptions,
-  PiEditorConversationController,
-  PreparedEditorRequestOptions,
-} from "./conversationController";
+import { formatBashExecutionText, parseBashResultView, parseComposerInput } from "../../directShell";
+import { ImageAssetCache, ImageAssetDeliveryTracker } from "../../imageAssets";
 import {
-  type ConversationHistoryPage,
-  ConversationHistoryPages,
-  type ConversationHistoryWindow,
-  emptyConversationHistory,
-  historyRequestIsCurrent,
-} from "./conversationHistory";
-import { formatBashExecutionText, parseBashResultView, parseComposerInput } from "./directShell";
-import { ImageAssetCache, ImageAssetDeliveryTracker } from "./imageAssets";
-import { type LogEvent, type Logger, type LogMetadata, nullLogger, safeErrorCategory, safeErrorCode } from "./logging";
-import { escapeHtml, MarkdownRenderer } from "./markdown";
-import type { PiRpcEvent, PiRpcImage } from "./pi/rpc";
-import { runtimeSessionIdentityChanged } from "./pi/runtime";
+  type LogEvent,
+  type Logger,
+  type LogMetadata,
+  nullLogger,
+  safeErrorCategory,
+  safeErrorCode,
+} from "../../logging";
+import { escapeHtml, MarkdownRenderer } from "../../markdown";
+import type { PiRpcEvent, PiRpcImage } from "../../pi/rpc";
+import { runtimeSessionIdentityChanged } from "../../pi/runtime";
 import {
   ConversationRequestGate,
   ConversationRequestLifecycle,
@@ -37,12 +30,28 @@ import {
   type RequestFailure,
   SessionDispatch,
   shouldTrackConversationChanges,
-} from "./pi/sessions";
-import { type AgentRequestPolicy, buildAgentPrompt, type ChatReferenceContext } from "./prompts";
-import type { VscodeRuntime } from "./runtimeHost";
+} from "../../pi/sessions";
+import { type AgentRequestPolicy, buildAgentPrompt, type ChatReferenceContext } from "../../prompts";
+import type { VscodeRuntime } from "../../runtimeHost";
+import { discoverSlashCommands, parseSidebarSlashCommand } from "../../slashCommands";
+import { type EditProposalInput, EditProposalWorkflow } from "../../workflows/editProposals";
+import type { CheckpointStatus, TrackedFileChange } from "../../workspace/checkpoints";
+import { BackgroundAgentManager } from "./backgroundAgents";
+import { WorkspaceChangeTracker } from "./changeTracker";
+import type {
+  ConversationRequestOptions,
+  PiEditorConversationController,
+  PreparedEditorRequestOptions,
+} from "./conversationController";
+import {
+  type ConversationHistoryPage,
+  ConversationHistoryPages,
+  type ConversationHistoryWindow,
+  emptyConversationHistory,
+  historyRequestIsCurrent,
+} from "./conversationHistory";
 import { isSessionDraftMessage, SessionDraftController } from "./sessionDraftController";
 import { SessionDraftStore } from "./sessionDraftStore";
-import { registerSessionTransfer } from "./sessionTransferController";
 import { SidebarAssistantStream } from "./sidebarAssistantStream";
 import {
   resolveSidebarQueueSubmission,
@@ -84,10 +93,7 @@ import {
   type TranscriptAttachment,
 } from "./sidebarState";
 import { assistantTextTail, type TranscriptTailPatch } from "./sidebarTranscript";
-import { discoverSlashCommands, parseSidebarSlashCommand } from "./slashCommands";
-import { type EditProposalInput, EditProposalWorkflow } from "./workflows/editProposals";
 import { WorkflowDocuments } from "./workflowUi";
-import type { CheckpointStatus, TrackedFileChange } from "./workspace/checkpoints";
 
 const viewId = "pi.chatView";
 const storageKey = "pi.sidebar.messages.v1";
@@ -144,7 +150,6 @@ export function registerPiSidebar(
   const backgroundAgents = new BackgroundAgentManager(context);
   const changeTracker = new WorkspaceChangeTracker();
   const provider = new PiChatViewProvider(context, runtime, changeTracker, backgroundAgents, logger);
-  registerSessionTransfer(context, runtime);
   context.subscriptions.push(
     backgroundAgents,
     changeTracker,

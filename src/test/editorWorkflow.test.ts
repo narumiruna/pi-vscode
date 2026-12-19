@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import type { PiEditorConversationController, PreparedEditorRequestOptions } from "../conversationController";
 import type { ChatReferenceContext } from "../prompts";
+import type {
+  PiEditorConversationController,
+  PreparedEditorRequestOptions,
+} from "../vscode/views/conversationController";
 import type { EditProposalInput } from "../workflows/editProposals";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
@@ -86,7 +89,8 @@ test("selection actions stage captured read-only requests; explicit Send creates
   vscode.commands.executeCommand = async (command: string, _before: unknown, after: any) => {
     if (command === "vscode.diff") previewText = providers.get(after.scheme).provideTextDocumentContent(after);
   };
-  const { registerEditorActions } = require("../editorActions") as typeof import("../editorActions");
+  const { registerEditorActions } =
+    require("../vscode/commands/editorActions") as typeof import("../vscode/commands/editorActions");
   const context: any = { subscriptions: [] };
   let prepared:
     | { request: string; contexts: readonly ChatReferenceContext[]; options: PreparedEditorRequestOptions }

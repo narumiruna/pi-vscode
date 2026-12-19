@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { composerDraftHtml } from "./composerDraftHtml";
-import { composerFileCompletionHtml } from "./composerFileCompletionHtml";
+import { composerDraftHtml } from "../../composerDraftHtml";
+import { composerFileCompletionHtml } from "../../composerFileCompletionHtml";
 import {
   conversationHistoryControlsHtml,
   conversationHistoryScript,
   conversationHistoryStyles,
-} from "./conversationHistoryHtml";
-import { sidebarSlashCommands } from "./slashCommands";
+} from "../../conversationHistoryHtml";
+import { sidebarSlashCommands } from "../../slashCommands";
 
 // Static, theme-colored icons need no font, resource URI, or broader CSP.
 const iconPaths = {

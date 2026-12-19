@@ -5,7 +5,7 @@ const vscode = installVscodeMock();
 // The shared mock intentionally exposes only APIs needed by most tests.
 vscode.QuickPickItemKind = { Separator: -1, Default: 0 };
 vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
 afterAll(() => vscode.restore());
 
 const groups = [

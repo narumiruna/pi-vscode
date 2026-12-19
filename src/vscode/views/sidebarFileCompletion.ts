@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 import * as vscode from "vscode";
-import type { FileCompletionMessage, FileCompletionRequest } from "./composerFileToken";
+import type { FileCompletionMessage, FileCompletionRequest } from "../../composerFileToken";
+import { safeRelativePath } from "../../workspaceFiles";
 import type { SidebarAttachmentManager } from "./sidebarAttachments";
-import { safeRelativePath } from "./workspaceFiles";
 
 export const fileCompletionLimits = { discovered: 2_000, candidates: 30, path: 1_024, deadlineMs: 2_000 } as const;
 const generated = [".git", "node_modules", "out", "dist", "build", "coverage", ".next", ".cache", "vendor"].map(

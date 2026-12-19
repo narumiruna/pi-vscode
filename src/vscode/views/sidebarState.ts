@@ -1,7 +1,7 @@
-import { isSupportedImageMimeType } from "./attachmentUtils";
-import { transcriptImageAssetIdPattern } from "./imageAssets";
-import { safeErrorCategory } from "./logging";
-import type { VisibleThinkingBlock } from "./piMessages";
+import { isSupportedImageMimeType } from "../../attachmentUtils";
+import { transcriptImageAssetIdPattern } from "../../imageAssets";
+import { safeErrorCategory } from "../../logging";
+import type { VisibleThinkingBlock } from "../../piMessages";
 
 export const maxToolActivities = 30;
 export const maxToolOutputCharacters = 8_000;

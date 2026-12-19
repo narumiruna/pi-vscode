@@ -7,7 +7,7 @@ import {
   backgroundTaskIdsToEvict,
   countOccupiedBackgroundTaskSlots,
   isBackgroundTaskActive,
-} from "./backgroundAgentLifecycle";
+} from "../../backgroundAgentLifecycle";
 import {
   type BackgroundResult,
   captureBackgroundResult,
@@ -15,19 +15,20 @@ import {
   importBackgroundResult,
   type TaskOrigin,
   validTaskOrigin,
-} from "./backgroundResults";
-import { gitEnvironment, gitIdentity, gitRevision } from "./gitSnapshots";
+} from "../../backgroundResults";
+import { gitEnvironment, gitIdentity, gitRevision } from "../../gitSnapshots";
 import {
   vscodeAnnotationTokenEnvironmentKey,
   vscodeBridgeExtensionEnvironmentKey,
   vscodeBridgePortEnvironmentKey,
   vscodeBridgeTokenEnvironmentKey,
-} from "./pi/bridge";
-import { createPiRpcClient, type PiRpcClient, type PiRpcEvent, type PiRpcImage } from "./pi/rpc";
-import { buildAgentPrompt, type ChatReferenceContext } from "./prompts";
-import { piConfiguration, readPiInvocationOptions } from "./vscode/settings";
-import { cancellable, isDirtyFile, requireTrustedFile, WorkflowDocuments } from "./workflowUi";
-import { acquireOperation } from "./workspace/operations";
+} from "../../pi/bridge";
+import { createPiRpcClient, type PiRpcClient, type PiRpcEvent, type PiRpcImage } from "../../pi/rpc";
+import { buildAgentPrompt, type ChatReferenceContext } from "../../prompts";
+import { acquireOperation } from "../../workspace/operations";
+import { isDirtyFile, requireTrustedFile } from "../../workspaceAccess";
+import { piConfiguration, readPiInvocationOptions } from "../settings";
+import { cancellable, WorkflowDocuments } from "./workflowUi";
 
 const storageKey = "pi.backgroundTasks.v1";
 const maxTasks = 20;

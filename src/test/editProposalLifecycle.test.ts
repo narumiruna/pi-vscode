@@ -9,7 +9,7 @@ vscode.WorkspaceEdit = class {
   replace() {}
 };
 const { addDocumentEditProposal, EditPreviewProvider } =
-  require("../editProposalController") as typeof import("../editProposalController");
+  require("../vscode/commands/editProposalController") as typeof import("../vscode/commands/editProposalController");
 
 afterAll(() => vscode.restore());
 

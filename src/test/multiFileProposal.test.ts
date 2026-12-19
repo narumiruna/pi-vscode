@@ -67,7 +67,7 @@ test("multi-file proposal previews chosen hunks, rejects stale/readonly/foreign 
     previewTexts.push(providers.get(after.scheme).provideTextDocumentContent(after));
   };
   const { addMultiFileEditProposal, registerEditPreviewProvider } =
-    require("../editProposalController") as typeof import("../editProposalController");
+    require("../vscode/commands/editProposalController") as typeof import("../vscode/commands/editProposalController");
   const previews = registerEditPreviewProvider(context);
   await writeFile(a.uri.fsPath, a.text);
   await writeFile(b.uri.fsPath, b.text);

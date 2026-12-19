@@ -2,7 +2,7 @@ import path from "node:path";
 import * as vscode from "vscode";
 import { type Bridge, type BridgeOperations, createBridge } from "./pi/bridge";
 import { isCodeContextOperation, queryCodeContext } from "./semanticContext";
-import { requireTrustedFile } from "./workflowUi";
+import { requireTrustedFile } from "./workspaceAccess";
 
 const maxSelectionCharacters = 20_000;
 const maxDiagnostics = 100;

@@ -1,4 +1,9 @@
-import { maxVisibleThinkingBlocks, piMessageContentText, piMessageThinking, visibleThinkingText } from "./piMessages";
+import {
+  maxVisibleThinkingBlocks,
+  piMessageContentText,
+  piMessageThinking,
+  visibleThinkingText,
+} from "../../piMessages";
 import { limitSidebarMessages, type SidebarMessage } from "./sidebarState";
 
 interface StreamBlock {

@@ -1,8 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import * as vscode from "vscode";
-import type { WorkspaceChangeTracker } from "./changeTracker";
-import type { ExtensionUiDialogs } from "./extensionUiDialogs";
-import type { Logger } from "./logging";
+import type { Logger } from "../../logging";
 import {
   type InteractiveSessionSlots,
   type PiSessionSummary,
@@ -11,14 +9,15 @@ import {
   SessionNavigation,
   type SessionWriters,
   verifySessionWorkspace,
-} from "./pi/sessions";
-import { createVscodeRuntime, type VscodeRuntime } from "./runtimeHost";
-
+} from "../../pi/sessions";
+import { createVscodeRuntime, type VscodeRuntime } from "../../runtimeHost";
+import { parseSidebarSlashCommand } from "../../slashCommands";
+import { requireTrustedFile } from "../../workspaceAccess";
+import type { WorkspaceChangeTracker } from "./changeTracker";
+import type { ExtensionUiDialogs } from "./extensionUiDialogs";
 import type { PiChatViewProvider } from "./sidebar";
 import { isRecord } from "./sidebarHelpers";
 import { patchRetainedTranscript } from "./sidebarTranscript";
-import { parseSidebarSlashCommand } from "./slashCommands";
-import { requireTrustedFile } from "./workflowUi";
 
 interface ConversationView {
   readonly webview: vscode.Webview;

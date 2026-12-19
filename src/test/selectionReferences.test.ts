@@ -2,17 +2,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Disposable, ExtensionContext, Uri } from "vscode";
-import type { PiEditorConversationController, PreparedEditorRequestOptions } from "../conversationController";
 import type { VscodeRuntime } from "../runtimeHost";
-import type { SidebarAttachmentManager } from "../sidebarAttachments";
-import type { SidebarMessage } from "../sidebarState";
+import type {
+  PiEditorConversationController,
+  PreparedEditorRequestOptions,
+} from "../vscode/views/conversationController";
+import type { SidebarAttachmentManager } from "../vscode/views/sidebarAttachments";
+import type { SidebarMessage } from "../vscode/views/sidebarState";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const vscode = installVscodeMock();
 vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
 vscode.CodeActionKind.RefactorRewrite = { append: () => ({ value: "refactor.rewrite.pi" }) };
-const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
-const { registerEditorActions } = require("../editorActions") as typeof import("../editorActions");
+const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
+const { registerEditorActions } =
+  require("../vscode/commands/editorActions") as typeof import("../vscode/commands/editorActions");
 afterAll(() => vscode.restore());
 
 interface ReferenceProvider extends PiEditorConversationController {
@@ -593,7 +597,8 @@ for (const limit of ["selection", "aggregate"] as const) {
 }
 
 test("prepared editor messages validate bounded IDs and cannot carry intent through new-session submission", () => {
-  const { isWebviewMessage } = require("../sidebarHelpers") as typeof import("../sidebarHelpers");
+  const { isWebviewMessage } =
+    require("../vscode/views/sidebarHelpers") as typeof import("../vscode/views/sidebarHelpers");
   const id = "6d193123-53bc-4ab4-8b5e-69fa6451f082";
   assert.equal(isWebviewMessage({ type: "send", text: "details", revision: 1, editorRequestId: id }, 1024), true);
   assert.equal(isWebviewMessage({ type: "send", text: "details", revision: 1, editorRequestId: "bad" }, 1024), false);

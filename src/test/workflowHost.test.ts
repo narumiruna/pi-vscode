@@ -842,7 +842,7 @@ test("extension UI is foreground-generation scoped, fire-and-forget and restored
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
   const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
   const { PiRpcClient } = require("../pi/rpc/client") as typeof import("../pi/rpc/client");
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const context: any = {
     workspaceState: { get: () => undefined, update: async () => {} },
     environmentVariableCollection: { clear() {} },
@@ -944,7 +944,7 @@ test("extension UI is foreground-generation scoped, fire-and-forget and restored
     start.mockRestore();
     stop.mockRestore();
     response.mockRestore();
-    delete require.cache[require.resolve("../sidebar")];
+    delete require.cache[require.resolve("../vscode/views/sidebar")];
     vscode.restore();
   }
 });
@@ -956,7 +956,7 @@ test("Open Sessions focuses the sidebar and restores its list layer", async () =
   vscode.commands.executeCommand = async (command: string) => {
     executed.push(command);
   };
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const subscription = () => ({ dispose() {} });
   const runtime: any = {
     currentState: { model: undefined },
@@ -989,7 +989,7 @@ test("Open Sessions focuses the sidebar and restores its list layer", async () =
     );
   } finally {
     for (const disposable of context.subscriptions) disposable.dispose();
-    delete require.cache[require.resolve("../sidebar")];
+    delete require.cache[require.resolve("../vscode/views/sidebar")];
     vscode.restore();
   }
 });
@@ -998,7 +998,7 @@ test("editor navigation survives first-open and loading webviews without delayin
   for (const phase of ["unresolved", "resolving", "loading", "ready"] as const) {
     const vscode = installVscodeMock();
     vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-    const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+    const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
     const subscription = () => ({ dispose() {} });
     const runtime: any = {
       currentState: {},
@@ -1077,7 +1077,7 @@ test("editor navigation survives first-open and loading webviews without delayin
       assert.deepEqual(navigation(), [], "a disposed view must not leak its pending navigation into a new view");
     } finally {
       for (const disposable of context.subscriptions) disposable.dispose();
-      delete require.cache[require.resolve("../sidebar")];
+      delete require.cache[require.resolve("../vscode/views/sidebar")];
       vscode.restore();
     }
   }
@@ -1087,7 +1087,7 @@ test("failed review history refresh neither publishes findings nor replays a com
   const vscode = installVscodeMock();
   const subscription = () => ({ dispose() {} });
   vscode.window.registerWebviewViewProvider = subscription;
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const prompt = vi.fn(async () => '{"findings":[],"incomplete":false}');
   const getMessages = vi.fn(async () => []).mockRejectedValueOnce(new Error("history unavailable"));
   const runtime = {
@@ -1124,7 +1124,7 @@ test("failed review history refresh neither publishes findings nor replays a com
     assert.equal(onResponse.mock.calls.length, 0);
   } finally {
     for (const disposable of context.subscriptions) disposable.dispose();
-    delete require.cache[require.resolve("../sidebar")];
+    delete require.cache[require.resolve("../vscode/views/sidebar")];
     vscode.restore();
   }
 });
@@ -1133,7 +1133,7 @@ test("Sessions-layer submission snapshots attachments and holds the request gate
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
   vscode.commands.executeCommand = async () => {};
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const subscription = () => ({ dispose() {} });
   let completeSessionSwitch: (() => void) | undefined;
   const sessionSwitch = new Promise<void>((resolve) => {
@@ -1375,7 +1375,7 @@ for (const command of ["/handled-command", "/compact"]) {
     const vscode = installVscodeMock();
     vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
     const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
-    const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+    const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
     let failure = "getState";
     const runtime = createVscodeRuntime({
       extensionUri: MockUri.file(process.cwd()),
@@ -1480,7 +1480,7 @@ for (const command of ["/handled-command", "/compact"]) {
 test("compact commands are accepted before history refresh and history failure does not reject them", async () => {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const subscription = () => ({ dispose() {} });
   const posted: Record<string, unknown>[] = [];
   let compactions = 0;
@@ -1572,7 +1572,7 @@ test("compact commands are accepted before history refresh and history failure d
 test("sidebar rejects an empty queued snapshot and forwards an attachment resource", async () => {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const subscription = () => ({ dispose() {} });
   let runtimeListener: ((event: Record<string, unknown>) => void) | undefined;
   const posted: Record<string, unknown>[] = [];

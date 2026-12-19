@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { WorkspaceChangeTracker } from "../changeTracker";
+import type { WorkspaceChangeTracker } from "../vscode/views/changeTracker";
 import type { CheckpointHistory } from "../workspace/checkpoints/checkpointHistory";
 import { acquireAgentOperation, acquireOperation, hasOperation } from "../workspace/operations";
 import { installVscodeMock } from "./vscodeMock";
 
 function fixture() {
   const vscode = installVscodeMock();
-  const { WorkspaceChangeTracker } = require("../changeTracker") as typeof import("../changeTracker");
+  const { WorkspaceChangeTracker } =
+    require("../vscode/views/changeTracker") as typeof import("../vscode/views/changeTracker");
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "pi-concurrent-checkpoint-")));
   const first = new WorkspaceChangeTracker();
   const second = new WorkspaceChangeTracker();

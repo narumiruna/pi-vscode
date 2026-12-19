@@ -3,6 +3,20 @@ import { scopeLabel } from "../../gitSnapshots";
 import type { GitReviewWorkflow, ReviewRecord } from "../../workflows/gitReview";
 import { findingRange, ReviewFindingStore } from "./reviewFindings";
 
+export { WorkspaceChangeTracker } from "./changeTracker";
+export { ConcurrentSessions } from "./concurrentSessions";
+export type { PiConversationController, PiEditorConversationController } from "./conversationController";
+export { registerExtensionUiDialogs } from "./extensionUiDialogs";
+export { PiChatViewProvider, registerPiSidebar } from "./sidebar";
+export { SidebarSessions } from "./sidebarSessions";
+export {
+  assertRuntimeTarget,
+  cancellable,
+  inspectForTransmission,
+  pickWorkspace,
+  WorkflowDocuments,
+} from "./workflowUi";
+
 export class ReviewViews {
   private readonly findings = new ReviewFindingStore();
 

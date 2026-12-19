@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
-import type { PiRpcEvent } from "./pi/rpc";
-import { type ExtensionDialogRequest, maxDialogTextCharacters } from "./pi/sessions";
-import type { VscodeRuntime } from "./runtimeHost";
+import type { PiRpcEvent } from "../../pi/rpc";
+import { type ExtensionDialogRequest, maxDialogTextCharacters } from "../../pi/sessions";
+import type { VscodeRuntime } from "../../runtimeHost";
 
 export const extensionEditorSubmitCommand = "pi.extensionEditor.submit";
 export const extensionEditorCancelCommand = "pi.extensionEditor.cancel";

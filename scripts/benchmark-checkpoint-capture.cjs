@@ -11,7 +11,7 @@ assert.match(commit ?? "", /^[a-f0-9]{7,40}$/);
 const samplesPerCell = 24;
 const fromRepo = (name) => require(path.join(repository, "out", name));
 const mock = fromRepo("test/vscodeMock.js").installVscodeMock();
-const { WorkspaceChangeTracker } = fromRepo("changeTracker.js");
+const { WorkspaceChangeTracker } = fromRepo("vscode/views/changeTracker.js");
 const { createPiRpcClient } = fromRepo("pi/rpc/index.js");
 const { closeCheckpointWorker } = fromRepo("workspace/checkpoints");
 

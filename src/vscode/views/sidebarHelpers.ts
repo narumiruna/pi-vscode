@@ -1,12 +1,12 @@
 import path from "node:path";
 import * as vscode from "vscode";
-import { isSupportedImageMimeType } from "./attachmentUtils";
-import { type FileCompletionMessage, isFileCompletionMessage } from "./composerFileToken";
+import { isSupportedImageMimeType } from "../../attachmentUtils";
+import { type FileCompletionMessage, isFileCompletionMessage } from "../../composerFileToken";
+import { formatBashExecutionText, maxShellCommandCharacters, parseBashResultView } from "../../directShell";
+import { type ImageAssetCache, unavailableImageAssetId } from "../../imageAssets";
+import { piMessageContentText, piMessageThinking } from "../../piMessages";
+import { extractReplacement, parseAgentPrompt } from "../../prompts";
 import type { ConversationHistoryWindow } from "./conversationHistory";
-import { formatBashExecutionText, maxShellCommandCharacters, parseBashResultView } from "./directShell";
-import { type ImageAssetCache, unavailableImageAssetId } from "./imageAssets";
-import { piMessageContentText, piMessageThinking } from "./piMessages";
-import { extractReplacement, parseAgentPrompt } from "./prompts";
 import { isSessionDraftMessage, type SessionDraftMessage } from "./sessionDraftController";
 import {
   contextTranscriptAttachment,

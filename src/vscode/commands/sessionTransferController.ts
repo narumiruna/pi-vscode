@@ -3,10 +3,10 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as vscode from "vscode";
-import { runIsolatedPiHelper } from "./isolatedPi";
-import type { PiSessionTransferSnapshot, SessionTransferOperations } from "./pi/runtime";
-import type { VscodeRuntime } from "./runtimeHost";
-import { redactSessionPayload, uploadSessionGist } from "./sessionShare";
+import { runIsolatedPiHelper } from "../../isolatedPi";
+import type { PiSessionTransferSnapshot, SessionTransferOperations } from "../../pi/runtime";
+import type { VscodeRuntime } from "../../runtimeHost";
+import { redactSessionPayload, uploadSessionGist } from "../../sessionShare";
 import {
   assertSessionJsonlWorkspace,
   hashSessionEntries,
@@ -15,8 +15,8 @@ import {
   readTransferFile,
   validateSessionJsonl,
   writeTransferFile,
-} from "./sessionTransfer";
-import { readPiInvocationOptions } from "./vscode/settings";
+} from "../../sessionTransfer";
+import { readPiInvocationOptions } from "../settings";
 
 function sameSnapshot(a: PiSessionTransferSnapshot, b: PiSessionTransferSnapshot): boolean {
   return (

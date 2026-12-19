@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SidebarAssistantStream } from "../sidebarAssistantStream";
-import type { SidebarMessage } from "../sidebarState";
+import { SidebarAssistantStream } from "../vscode/views/sidebarAssistantStream";
+import type { SidebarMessage } from "../vscode/views/sidebarState";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const fixture = require("../../scripts/fixtures/thinking.cjs");
@@ -100,7 +100,7 @@ test("stream validation bounds malformed, oversized, control and repeated block 
 test("sidebar binds thinking to one assistant across tools, retries, abort, history and session changes", async () => {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   let stateChanged: () => void = () => {};
   const runtime: any = {
     currentState: { connected: true, sessionId: "one" },

@@ -1,7 +1,7 @@
 import type * as vscode from "vscode";
-import type { RequestChecks } from "./pi/sessions";
-import type { AgentRequestPolicy, ChatReferenceContext } from "./prompts";
-import type { EditProposalInput } from "./workflows/editProposals";
+import type { RequestChecks } from "../../pi/sessions";
+import type { AgentRequestPolicy, ChatReferenceContext } from "../../prompts";
+import type { EditProposalInput } from "../../workflows/editProposals";
 
 export interface ConversationRequestOptions extends RequestChecks {
   readonly instructions?: string;

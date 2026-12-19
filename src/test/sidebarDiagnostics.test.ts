@@ -12,8 +12,8 @@ const privateError = (code?: string) =>
 function fixture() {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });
-  delete require.cache[require.resolve("../sidebar")];
-  const { registerPiSidebar } = require("../sidebar") as typeof import("../sidebar");
+  delete require.cache[require.resolve("../vscode/views/sidebar")];
+  const { registerPiSidebar } = require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
   const records: Array<{ level: LogLevel; event: LogEvent; metadata?: LogMetadata }> = [];
   const posted: Record<string, unknown>[] = [];
   const shows: boolean[] = [];
