@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.12.3
+
+### Patch Changes
+
+- [#172](https://github.com/narumiruna/pi-vscode/pull/172) [`fafa34a`](https://github.com/narumiruna/pi-vscode/commit/fafa34ad0f5c57c20a5990fe03c88bfc8127f436) Thanks [@narumiruna](https://github.com/narumiruna)! - Stop pending previews and edits when a proposal is cleared during validation.
+  Require every selected diff to open successfully before applying the previewed changes.
+
+- [#171](https://github.com/narumiruna/pi-vscode/pull/171) [`11ab738`](https://github.com/narumiruna/pi-vscode/commit/11ab738b2c3f593ae54e06ec15237c105e4b259b) Thanks [@narumiruna](https://github.com/narumiruna)! - Recheck Git snapshots before sending review requests to Pi.
+  Reject stale requests and findings when the Primary Pi client restarts, even if the session ID stays the same.
+
+- [#165](https://github.com/narumiruna/pi-vscode/pull/165) [`fcffa94`](https://github.com/narumiruna/pi-vscode/commit/fcffa94ded07dfd2e543c9a688f60be83c77b61a) Thanks [@narumiruna](https://github.com/narumiruna)! - Update bundled Pi to 1.10.0 and use patched versions of `minimatch` and `semver`.
+  Keep VS Code 1.146.0 support and the existing Pi 1.3.0 and 1.5.2 helper and direct-shell contracts.
+  Update the Markdown and diagram renderers.
+
+- [#173](https://github.com/narumiruna/pi-vscode/pull/173) [`33ed9ad`](https://github.com/narumiruna/pi-vscode/commit/33ed9ad06727b0b2cf30775a50e1773d61c7454d) Thanks [@narumiruna](https://github.com/narumiruna)! - Return focus to the composer when Ask About Selection adds another reference to the same conversation.
+  Prevent queued instructions from reaching a replacement request.
+  Recheck the workspace and session after reserving a writer so that a stale selection cannot start or switch Pi.
+
 ## 0.12.2
 
 ### Patch Changes
@@ -60,7 +78,6 @@
 
 - 1fab7f6: Open up to eight editor sessions alongside the Sidebar with **Pi: New Concurrent Session** or **+** in the Pi view title.
   Confirm that sessions share workspace files without isolation.
-
   - **Panels:** Each has its own RPC process, transcript, draft, attachments, queue, model, thinking level, and **Stop** control.
     Hiding a panel keeps it running.
     Closing it stops only its runtime and preserves saved sessions.
@@ -79,7 +96,6 @@
     Keep separate snapshots of queued instructions and attachments during uncertain recovery, even for identical messages.
     Track draft ownership in memory so late acknowledgements cannot clear another view’s draft.
 - 859543d: Keep independent Sidebar conversations running while switching sessions or starting new work.
-
   - **Session limits:** Sidebar conversations and editor panels share eight slots in addition to Primary.
     Require confirmation that sessions share files.
     **Close Session** asks before closing an auxiliary Sidebar session without deleting it.
@@ -233,7 +249,6 @@
 - c857c44: **Permission change:** Pi and installed extensions now control tool and shell permissions.
   **Without a permission policy, tools and commands can run without confirmation.**
   Sidebar and controlled-terminal `!` and `!!` commands no longer require separate pi-vscode approval.
-
   - Remove `pi.agent.confirmToolCalls`, `PI_VSCODE_PERMISSION_MODE`, the packaged `pi-permission-gate`, and the shell approval handshake.
   - Keep Pi-requested dialogs, Workspace Trust, project-resource approvals, read-only proposal enforcement, Preview/Apply, stale-content checks, and other workflow confirmations.
   - Check direct-shell compatibility with Pi 1.3.0 through read-only sentinel version metadata without running a probe.
@@ -443,7 +458,6 @@
 ### Minor Changes
 
 - 14061fc: Add trusted language-provider context attachments and the foreground-only `vscode_code_context` bridge tool.
-
   - **Git review:** Review immutable snapshots of staged, unstaged, working-tree, and branch changes.
     Show captured findings in **Problems** with guarded **Ask** and **Fix** actions.
     Preserve staged-review commands and VS Code 1.106 compatibility.
@@ -459,7 +473,6 @@
 - 5de3da6: Add Changesets versioning and release metadata, including these pending changes:
 
   **Sessions and navigation**
-
   - Move **Pi Chat** to the Secondary Sidebar by default and add a Pi button to the editor title toolbar.
     Secondary Sidebar contributions require VS Code 1.106 or newer.
   - Add a workspace **Sessions** list with quick switching, searchable **View all**, a new-session composer, and a conversation view with **Back to Sessions**.
@@ -469,7 +482,6 @@
     If Trash is unavailable, preserve remote conversations unless the user confirms permanent deletion in a second dialog.
 
   **Conversation and attachments**
-
   - Fit Pi Chat into narrow Sidebars with a compact header, native Quick Pick actions, and attachment chips.
     Add reconnect, cancellation, and history recovery controls.
     Serialize submissions and preserve drafts across retries.
@@ -490,7 +502,6 @@
     Preserve edits and attachments added while a background or worktree agent starts.
 
   **Review, repair, and debugging**
-
   - Add confirmed read-only staged Git review with navigation to immutable findings, stale-index detection, and explicit reports of skipped files.
   - Offer **Fix with Pi** for red and yellow diagnostics through the lightbulb menu, editor toolbar, and **Ctrl/Cmd+I**.
     Show contextual diff previews.
@@ -513,7 +524,6 @@
     Do not evaluate expressions or request variables recursively.
 
   **Requests and queues**
-
   - Serialize foreground requests and session operations.
     Bind resumed sessions to their working directory, limit subprocess cleanup time, and explicitly disable unapproved project resources.
   - Capture the authoritative reply from each request’s event stream across compaction.
@@ -524,7 +534,6 @@
     Move each confirmed delivery into the transcript when Pi starts its user message, preserving duplicate order and attachment labels.
 
   **Bridge, installation, and development**
-
   - Bundle the authenticated local Pi bridge in the VSIX with bounded framing that rejects invalid input.
     Add tools to read editor context, open files, and show requested notifications.
   - Load the bridge per process in foreground chat and Pi terminal handoffs.
