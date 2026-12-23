@@ -11,16 +11,33 @@ export class MissingSessionFileError extends Error {
   }
 }
 
-/** Resolve a Pi-assigned file path without creating its not-yet-written leaf. */
+/** A dangling symlink exists even when its target does not. */
+async function isMissing(file: string): Promise<boolean> {
+  try {
+    await lstat(file);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw error;
+  }
+}
+
+/** Pi can defer creation of the entire session directory until the first save. */
 export async function canonicalAssignedSessionPath(sessionFile: string): Promise<string> {
   if (!path.isAbsolute(sessionFile) || sessionFile.length > 4_096 || sessionFile.includes("\0"))
     throw new Error("Invalid Pi session path.");
-  try {
-    return await realpath(sessionFile);
-  } catch (error) {
-    if (!error || typeof error !== "object" || !("code" in error) || error.code !== "ENOENT") throw error;
-    return path.join(await realpath(path.dirname(sessionFile)), path.basename(sessionFile));
+  let ancestor = sessionFile;
+  const missing: string[] = [];
+  while (await isMissing(ancestor)) {
+    const { dir, base } = path.parse(ancestor);
+    if (dir === ancestor || base === ".." || base === ".") throw new Error("Invalid Pi session path.");
+    missing.unshift(base);
+    ancestor = dir;
   }
+  const canonical = await realpath(ancestor);
+  if (missing.length === 0) return canonical;
+  if (!(await lstat(canonical)).isDirectory()) throw new Error("Invalid Pi session directory.");
+  return path.join(canonical, ...missing);
 }
 
 /** Only controlled recovery may reopen a captured assigned path before its first save. */
@@ -29,14 +46,7 @@ export async function assertAssignedSessionWorkspace(sessionFile: string, cwd: s
     await assertSessionWorkspace(sessionFile, cwd);
   } catch (error) {
     if (!error || typeof error !== "object" || !("code" in error) || error.code !== "ENOENT") throw error;
-    const missing = await lstat(sessionFile).then(
-      () => false,
-      (failure: NodeJS.ErrnoException) => {
-        if (failure.code === "ENOENT") return true;
-        throw failure;
-      },
-    );
-    if (!missing) throw error; // An existing header with a missing cwd is not an unsaved session.
+    if (!(await isMissing(sessionFile))) throw error; // An existing header with a missing cwd is not an unsaved session.
     await canonicalAssignedSessionPath(sessionFile);
     await realpath(cwd);
   }
@@ -46,16 +56,8 @@ export async function assertAssignedSessionWorkspace(sessionFile: string, cwd: s
 export async function assertSessionWorkspace(sessionFile: string, cwd: string): Promise<void> {
   if (!path.isAbsolute(sessionFile) || sessionFile.includes("\0")) throw new Error("Invalid Pi session path.");
   const handle = await open(sessionFile, constants.O_RDONLY | constants.O_NOFOLLOW).catch(async (error) => {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      const missing = await lstat(sessionFile).then(
-        () => false,
-        (failure: NodeJS.ErrnoException) => {
-          if (failure.code === "ENOENT") return true;
-          throw failure;
-        },
-      );
-      if (missing) throw new MissingSessionFileError(error);
-    }
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" && (await isMissing(sessionFile)))
+      throw new MissingSessionFileError(error);
     throw error;
   });
   try {

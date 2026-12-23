@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { link, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { MockInstance } from "vitest";
@@ -662,6 +662,27 @@ for (const role of ["editorSession", "sidebarSession"] as const) {
     });
   }
 }
+
+test("Primary connects before the session directory exists and saves the restore path after the first write", async () => {
+  await fixture(async (f) => {
+    const sessions = path.join(f.root, "sessions");
+    const file = path.join(sessions, "new-workspace", "first.jsonl");
+    vi.mocked(PiRpcClient.prototype.getState).mockResolvedValue({ sessionFile: file, sessionId: "first" });
+    const primary = f.create({});
+    await primary.runtime.ensureStarted();
+    assert.equal(primary.runtime.currentState.connected, true);
+    assert.equal(primary.runtime.currentState.sessionFile, file);
+    assert.equal(primary.saved.get(restoreKey), undefined);
+    await assert.rejects(lstat(sessions), { code: "ENOENT" });
+    await assert.rejects(f.writers.reserve({}, file), SessionInUseError);
+
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, `${JSON.stringify({ type: "session", id: "first", cwd: f.root })}\n`);
+    await primary.internal.refreshState(false);
+    assert.equal(primary.saved.get(restoreKey), file);
+    await assert.rejects(f.writers.reserve({}, file), SessionInUseError);
+  });
+});
 
 test("primary runtime still restores and updates its own workspace key", async () => {
   await fixture(async (f) => {

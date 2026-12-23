@@ -239,6 +239,8 @@ After the editor panel closes and writer cleanup is verified, you can resume a s
 ### Session-file writers
 
 Only one RPC writer in this window may own a canonical session-file path, even before the file exists.
+If Pi has not created the session directory, the extension resolves the nearest existing ancestor and appends the missing path components without writing to disk.
+A dangling link does not count as a missing component.
 After asynchronous checks, startup, reconnect and prompt dispatch must still match both the original workspace-folder URI and the canonical launch root.
 The first workspace folder is not a fallback.
 
