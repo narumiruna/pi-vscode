@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.4
+
+### Patch Changes
+
+- [#175](https://github.com/narumiruna/pi-vscode/pull/175) [`5761dce`](https://github.com/narumiruna/pi-vscode/commit/5761dce78fa16351919b16b03c84056561cfdbf6) Thanks [@narumiruna](https://github.com/narumiruna)! - Fix Pi startup and reconnect failures in projects where Pi has not yet created the session directory.
+
 ## 0.12.3
 
 ### Patch Changes
