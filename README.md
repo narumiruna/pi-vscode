@@ -70,6 +70,7 @@ For manual VSIX installation or the optional release script, see [installation a
 
 1. Open your project and run **Pi: Open Sessions** from the Command Palette.
    Choose a saved session or start a new one from the Sessions composer.
+   You can start a new session even if Pi has not yet created a session directory for this project.
 2. Choose **Attach** to add context.
    Use **Attach → View attachments** to inspect or redact it.
 3. Choose a model and thinking level, enter your request, and send it.

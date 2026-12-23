@@ -32,6 +32,40 @@ test("concurrent reservations admit only one writer, including before the sessio
   });
 });
 
+test("a missing session directory has the same writer key through an existing ancestor alias", async () => {
+  await fixture(async (writers, root) => {
+    const agent = path.join(root, "agent");
+    const alias = path.join(root, "alias");
+    await mkdir(agent);
+    await symlink(agent, alias, "junction");
+    const session = path.join(agent, "sessions", "workspace", "assigned.jsonl");
+    const owner = {};
+    assert.equal(await writers.reserve(owner, path.join(alias, "sessions", "workspace", "assigned.jsonl")), session);
+    await assert.rejects(writers.reserve({}, session), SessionInUseError);
+    await mkdir(path.dirname(session), { recursive: true });
+    await writeFile(session, "saved session\n");
+    await assert.rejects(writers.reserve({}, session), SessionInUseError);
+  });
+});
+
+test("an existing file cannot serve as a missing session directory", async () => {
+  await fixture(async (writers, root) => {
+    const file = path.join(root, "file");
+    await writeFile(file, "not a directory");
+    await assert.rejects(writers.reserve({}, path.join(file, "workspace", "assigned.jsonl")));
+  });
+});
+
+test("a dangling link is not a missing session file or directory", async () => {
+  if (process.platform === "win32") return;
+  await fixture(async (writers, root) => {
+    const link = path.join(root, "dangling");
+    await symlink(path.join(root, "absent"), link);
+    await assert.rejects(writers.reserve({}, link), { code: "ENOENT" });
+    await assert.rejects(writers.reserve({}, path.join(link, "workspace", "assigned.jsonl")), { code: "ENOENT" });
+  });
+});
+
 test("saved-session symlink aliases cannot acquire a second writer", async () => {
   if (process.platform === "win32") return;
   await fixture(async (writers, root) => {

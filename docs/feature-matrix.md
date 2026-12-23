@@ -166,8 +166,10 @@ Pi reuses its usual stores, credentials, sessions, resources and provider enviro
 Helpers keep their disposable directories and environment allowlist.
 Canonical resource metadata, safety, approval, isolation, trust, tool permissions, Preview/Apply and ownership rules are unchanged.
 
-**Session recovery on reload**
+**Session startup and recovery on reload**
 
+A new session can connect before Pi creates its directory.
+The extension reserves the path without creating a directory or an empty session file.
 Reload remembers only paths with a readable saved header and matching workspace.
 Unsaved state clears the previous restore reference.
 
