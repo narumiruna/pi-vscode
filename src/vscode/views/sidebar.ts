@@ -24,12 +24,15 @@ import {
   conversationRequestBehavior,
   deleteConversationWithTrashFallback,
   ExclusiveOperationGate,
+  emptySessionTitle,
   listRecentPiSessions,
+  normalizeSessionTitle,
   type PiSessionSummary,
   piSessionKey,
   type RequestFailure,
   SessionDispatch,
   shouldTrackConversationChanges,
+  userMessageTitle,
 } from "../../pi/sessions";
 import { type AgentRequestPolicy, buildAgentPrompt, type ChatReferenceContext } from "../../prompts";
 import type { VscodeRuntime } from "../../runtimeHost";
@@ -229,6 +232,7 @@ export class PiChatViewProvider
     | undefined;
   private assistantStream: SidebarAssistantStream | undefined;
   private streamSessionIdentity: string;
+  private firstMessageTitle?: string;
   private historySyncRevision = 0;
   private readonly historyPages = new ConversationHistoryPages();
   private historyWindow: ConversationHistoryWindow = emptyConversationHistory();
@@ -332,6 +336,7 @@ export class PiChatViewProvider
           this.historyAvailable = false;
           this.historyLoading = false;
           this.streamSessionIdentity = identity;
+          this.firstMessageTitle = undefined;
         }
         this.scheduleState();
       }),
@@ -349,6 +354,11 @@ export class PiChatViewProvider
 
   public refreshSidebarDraft(): void {
     this.drafts.ready();
+  }
+
+  public sessionTitle(savedTitle?: string): string {
+    const name = normalizeSessionTitle(this.runtime.currentState.sessionName);
+    return name ?? savedTitle ?? this.firstMessageTitle ?? emptySessionTitle;
   }
 
   public get hasProtectedSidebarRecovery(): boolean {
@@ -1543,7 +1553,8 @@ export class PiChatViewProvider
               knownMessages: this.messages,
               maxMessages,
               maxCharacters: maxStoredCharacters,
-              onHistoryWindow: (window) => {
+              onHistoryWindow: (window, firstUserTitle) => {
+                this.firstMessageTitle ??= firstUserTitle;
                 this.historyWindow = window;
                 this.historyAvailable = true;
               },
@@ -2239,7 +2250,7 @@ export class PiChatViewProvider
             .replace(/\$\(/g, "＄(")
             .slice(0, limit);
         const items = sessions.map((session) => ({
-          label: text(session.title, 160),
+          label: text(session.title ?? emptySessionTitle, 160),
           description: `${session.path === active ? "Current · " : ""}${text(session.sessionId, 200)}`,
           session,
         }));
@@ -2506,6 +2517,7 @@ export class PiChatViewProvider
       this.invalidateHistory();
       this.historyLoading = false;
       this.historyAvailable = false;
+      this.firstMessageTitle ??= userMessageTitle(message);
       this.assistantStream = message?.role === "assistant" ? this.createAssistantStream(message) : undefined;
     } else if (event.type === "message_update") {
       const update = isRecord(event.assistantMessageEvent) ? event.assistantMessageEvent : undefined;
@@ -2829,7 +2841,8 @@ export class PiChatViewProvider
       maxCharacters: maxStoredCharacters,
       historyBefore: before,
       textHistory,
-      onHistoryWindow: (value) => {
+      onHistoryWindow: (value, firstUserTitle) => {
+        this.firstMessageTitle ??= firstUserTitle;
         window = value;
       },
     });
@@ -2874,7 +2887,7 @@ export class PiChatViewProvider
               key: piSessionKey(activeSessionFile),
               path: activeSessionFile,
               sessionId: runtime.sessionId ?? "",
-              title: runtime.sessionName?.trim() || "New conversation",
+              title: this.sessionTitle(),
               updatedAt: Date.now(),
             },
             ...sessions,
@@ -3012,7 +3025,7 @@ export class PiChatViewProvider
       backgroundSubmissionPending: this.backgroundSubmissionGate.isPending,
       sessions: this.recentSessions.map((session) => ({
         id: session.key,
-        title: session.title,
+        title: session.title ?? emptySessionTitle,
         updatedAt: session.updatedAt,
         current: session.path === this.runtime.currentState.sessionFile,
       })),

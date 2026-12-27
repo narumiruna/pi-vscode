@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import type { Logger } from "../../logging";
 import { externalOwnershipKey } from "../../pi/runtime";
 import {
+  emptySessionTitle,
   type InteractiveSessionSlots,
   type PiSessionSummary,
   SessionActivity,
@@ -322,15 +323,19 @@ export class SidebarSessions
     };
   }
 
+  private liveTitle(entry: Entry): string {
+    const { sessionFile, sessionId } = entry.runtime.currentState;
+    const saved = this.summaries.find((summary) => summary.path === sessionFile && summary.sessionId === sessionId);
+    return entry.controller.sessionTitle(saved?.title);
+  }
+
   protected rows() {
     const live = [...this.entries.values()].filter((entry) => entry !== this.launcher && !entry.closing);
     const files = new Set(live.map((entry) => entry.runtime.currentState.sessionFile).filter(Boolean));
     return [
       ...live.map((entry) => ({
         id: entry.id,
-        title: entry.runtime.currentState.sessionName?.trim()
-          ? `${entry.runtime.currentState.sessionName.trim()} (${entry.label})`
-          : entry.label,
+        title: this.liveTitle(entry),
         updatedAt: entry.updatedAt,
         current: entry === this.selected,
         activity: entry.activity.status,
@@ -341,7 +346,7 @@ export class SidebarSessions
         .filter((summary) => !files.has(summary.path))
         .map((summary) => ({
           id: summary.key,
-          title: summary.title,
+          title: summary.title ?? emptySessionTitle,
           updatedAt: summary.updatedAt,
           current: false,
           activity: "idle",

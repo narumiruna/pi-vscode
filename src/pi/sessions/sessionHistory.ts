@@ -19,11 +19,13 @@ interface ReadBudget {
   remaining: number;
 }
 
+export const emptySessionTitle = "(no messages)";
+
 export interface PiSessionSummary {
   readonly key: string;
   readonly path: string;
   readonly sessionId: string;
-  readonly title: string;
+  readonly title: string | undefined;
   readonly updatedAt: number;
 }
 
@@ -130,14 +132,13 @@ async function readSessionSummary(
       );
     }
     const head = headBuffer.subarray(0, headBytesRead).toString("utf8");
-    const parsedHeadLines = completeLines(head);
     const sessionName = await readLatestSessionName(handle, stats.size, budget);
-    const firstPrompt = firstUserPrompt(parsedHeadLines) ?? extractUserTextPrefix(head);
+    const title = normalizeSessionTitle(sessionName) ?? savedPromptTitle(head, headBytesRead < stats.size);
     return {
       key: piSessionKey(sessionPath),
       path: sessionPath,
       sessionId: header.id.slice(0, 200),
-      title: normalizeTitle(sessionName ?? titleFromPrompt(firstPrompt ?? "")),
+      title,
       updatedAt: Number.isFinite(stats.mtimeMs) ? stats.mtimeMs : fallbackUpdatedAt,
     };
   } catch {
@@ -224,13 +225,16 @@ async function readLatestSessionName(
   return undefined;
 }
 
-function completeLines(value: string): Record<string, unknown>[] {
-  const lines = value.split("\n");
-  if (!value.endsWith("\n")) lines.pop();
-  return lines.flatMap((line) => {
-    const parsed = parseRecord(line);
-    return parsed ? [parsed] : [];
-  });
+function savedPromptTitle(head: string, truncated: boolean): string | undefined {
+  const lines = head.split("\n");
+  const partial = truncated ? lines.pop() : undefined;
+  for (const line of lines) {
+    const entry = parseRecord(line);
+    if (entry?.type !== "message") continue;
+    const title = userMessageTitle(entry.message);
+    if (title) return title;
+  }
+  return partial ? titleFromPrompt(extractUserTextPrefix(partial) ?? "") : undefined;
 }
 
 function parseRecord(value: string): Record<string, unknown> | undefined {
@@ -245,23 +249,22 @@ function parseRecord(value: string): Record<string, unknown> | undefined {
   }
 }
 
-function firstUserPrompt(entries: readonly Record<string, unknown>[]): string | undefined {
-  for (const entry of entries) {
-    if (entry.type !== "message" || !isRecord(entry.message) || entry.message.role !== "user") continue;
-    const text = contentText(entry.message.content);
-    if (text) return text;
-  }
-  return undefined;
-}
-
-function contentText(content: unknown): string | undefined {
-  if (typeof content === "string") return content;
+export function userMessageTitle(message: unknown): string | undefined {
+  if (!isRecord(message) || message.role !== "user") return undefined;
+  const { content } = message;
+  if (typeof content === "string") return titleFromPrompt(content);
   if (!Array.isArray(content)) return undefined;
+
+  // Unwrap each request before joining blocks so later text cannot expose attached context.
+  let title = "";
   for (const block of content) {
-    if (isRecord(block) && block.type === "text" && typeof block.text === "string" && block.text.trim())
-      return block.text;
+    if (!isRecord(block) || block.type !== "text" || typeof block.text !== "string") continue;
+    const part = titleFromPrompt(block.text);
+    if (!part) continue;
+    title = title ? `${title} ${part}` : part;
+    if (title.length > maxTitleCharacters) return normalizeSessionTitle(title);
   }
-  return undefined;
+  return title || undefined;
 }
 
 /** Recover an early user text block even when a following base64 image makes the JSONL record too large to parse. */
@@ -271,8 +274,8 @@ function extractUserTextPrefix(value: string): string | undefined {
   for (const field of ['"text":', '"content":']) {
     const fieldIndex = value.indexOf(field, roleIndex);
     if (fieldIndex < 0) continue;
-    const quoteIndex = value.indexOf('"', fieldIndex + field.length);
-    if (quoteIndex < 0) continue;
+    const quoteIndex = fieldIndex + field.length;
+    if (value[quoteIndex] !== '"') continue;
     const encoded = scanJsonString(value, quoteIndex);
     if (!encoded) continue;
     try {
@@ -300,17 +303,17 @@ function scanJsonString(value: string, start: number): string | undefined {
   return undefined;
 }
 
-function titleFromPrompt(prompt: string): string {
+function titleFromPrompt(prompt: string): string | undefined {
   // Pi stores expanded /skill: commands as a leading block followed by optional user arguments.
   const skill = /^<skill name="([^"]+)" location="[^"]+">\n[\s\S]*?\n<\/skill>(?:\n\n([\s\S]+))?$/.exec(prompt);
-  if (!skill) return parseAgentPrompt(prompt).request;
+  if (!skill) return normalizeSessionTitle(parseAgentPrompt(prompt, 0).request);
   const [, name, args] = skill;
-  return args ? `/skill:${name} ${args}` : `/skill:${name}`;
+  return normalizeSessionTitle(args ? `/skill:${name} ${args}` : `/skill:${name}`);
 }
 
-function normalizeTitle(value: string): string {
-  const compact = value.replace(/\s+/g, " ").trim();
-  if (!compact) return "New conversation";
+export function normalizeSessionTitle(value: string | undefined): string | undefined {
+  const compact = value?.replace(/[\s\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, " ").trim();
+  if (!compact) return undefined;
   return compact.length > maxTitleCharacters ? `${compact.slice(0, maxTitleCharacters - 1).trimEnd()}…` : compact;
 }
 

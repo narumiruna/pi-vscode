@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises
 import os from "node:os";
 import path from "node:path";
 import { listRecentPiSessions, piSessionKey } from "../pi/sessions/sessionHistory";
+import { buildAgentPrompt } from "../prompts";
 
 function session(entries: readonly Record<string, unknown>[]): string {
   return entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";
@@ -69,6 +70,45 @@ test("recent Pi sessions are workspace-scoped, newest-first, and use names befor
     );
     assert.equal(result[0]?.key, piSessionKey(newer));
     assert.match(result[0]?.key ?? "", /^[a-f0-9]{24}$/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("saved titles use only text from the first user message with text, even after a name is cleared", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "pi-session-title-"));
+  try {
+    const file = path.join(root, "history.jsonl");
+    const entries = [
+      { type: "session", version: 3, id: "one", cwd: root },
+      { type: "session_info", name: "Old name" },
+      { type: "session_info", name: "" },
+      { type: "message", message: { role: "user", content: [{ type: "image", data: "not a title" }] } },
+      { type: "message", message: { role: "assistant", content: [{ type: "text", text: "not a title" }] } },
+    ];
+    await writeFile(file, session(entries));
+    const empty = await listRecentPiSessions(file, root);
+    assert.equal(empty?.length, 1);
+    assert.equal(empty[0]?.title, undefined);
+
+    const content = [
+      { type: "text", text: buildAgentPrompt("Inspect\nthis", [{ label: "code", content: "private attachment" }]) },
+      { type: "image", data: "not a title" },
+      { type: "text", text: `file\u001b${"x".repeat(200)}` },
+    ];
+    await writeFile(
+      file,
+      session([
+        ...entries,
+        { type: "message", message: { role: "user", content } },
+        { type: "message", message: { role: "user", content: "Later request" } },
+      ]),
+    );
+    const saved = await listRecentPiSessions(file, root);
+    const title = saved?.[0]?.title;
+    assert.ok(title);
+    assert.equal(title.length, 160);
+    assert.match(title, /^Inspect this file x+…$/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

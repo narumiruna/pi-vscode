@@ -317,6 +317,11 @@ Native, remote, platform, reload, and live-provider limits remain separate.
 ### Switch sessions
 
 Run **Pi: Switch Session** and search by title or session ID.
+The picker and **Sessions** show the session name or, if there is no name, the first user message with text.
+The title shows the request without attached context and uses `/skill:` commands instead of expanded skill instructions.
+If neither a name nor user text is available, the title is `(no messages)`.
+Use **More… → Rename Session** to set a name.
+
 **Current** marks the selected Sidebar conversation.
 Press Enter to select a live conversation or open a saved one; Escape leaves the conversation and composer unchanged.
 If an editor panel owns the selected session, navigation focuses that panel instead.

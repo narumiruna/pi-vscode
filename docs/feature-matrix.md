@@ -29,7 +29,7 @@ Persistent Pi session files and exact legacy global bridge cleanup paths are unc
 | [Approved Pi resource reload and restart](#approved-pi-resource-reload-and-restart) | Local `/reload`, Reload Pi Resources, and separately confirmed Restart Pi with current launch policy |
 | [Open a worktree in a new window](#open-a-worktree-in-a-new-window) | **Pi: New Worktree in New Window** creates a branch from HEAD and opens its worktree |
 | [Space-filling Sessions list](#sessions-list-and-actions) | Recent sessions use the available height above the composer, with internal scrolling and View all search |
-| Skill titles for saved sessions | Unnamed saved sessions show the `/skill:` command and its arguments instead of expanded skill instructions |
+| [Session titles](user-guide.md#switch-sessions) | Live and saved sessions show the session name or first user message, with `/skill:` commands instead of expanded instructions |
 | [Quick session switching](#concurrent-sidebar-sessions) | Select live or saved sessions during work with **Switch Session**, **View all**, **Previous** or **Next** |
 | [Concurrent Sidebar requests](#concurrent-sidebar-sessions) | Run ordinary requests in separate conversations without stopping either |
 | [New/resumed Sidebar conversation during work](#shared-capacity-and-ownership) | Use **New Session**, **Resume Session** or the Sessions composer without replacing the running conversation |

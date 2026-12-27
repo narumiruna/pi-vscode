@@ -82,6 +82,7 @@ For shortcuts, see [slash commands](docs/user-guide.md#focused-workflows), [edit
 ### Concurrent Sidebar sessions
 
 Use **Pi: Switch Session** to work in another conversation while a request runs.
+Like Pi’s `/resume`, the Sidebar shows the session name or the first user message with text.
 Editor actions, review, repair, debugging, and terminal handoff use the current conversation.
 Switching sessions does not move work already in progress.
 You can close any Sidebar conversation, including the first one.

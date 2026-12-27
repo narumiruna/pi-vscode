@@ -129,9 +129,11 @@ async function fixture(
         sendExtensionUiResponse: (requestId: string, fields: unknown) => client.replies.push({ id: requestId, fields }),
         prompt: async (text: string) => {
           client.prompts.push(text);
-          history.push({ role: "user", content: text });
+          const message = { role: "user", content: text };
+          history.push(message);
           client.active = true;
           events.emit("event", { type: "agent_start" });
+          events.emit("event", { type: "message_start", message });
           return (await acceptances.get(this)?.promise) ?? "submitted";
         },
         emit: (event: unknown) => events.emit("event", event),
@@ -671,6 +673,34 @@ test("request ownership and Ready wait for one asynchronous checkpoint settlemen
       held.resolve([]);
       settle.mockRestore();
     }
+  });
+});
+
+test("live titles follow Pi's first user message and session name, not drafts or later turns", async () => {
+  await fixture(async (f) => {
+    f.compose("unsent draft");
+    assert.equal(f.row(f.a).title, "(no messages)");
+    selectCode(f.root, "private attachment");
+    await mock.registrations.get("pi.askSelection")();
+    await f.send(f.a, "說明這段程式\n  的用途", 2);
+    const title = "說明這段程式 的用途";
+    assert.equal(f.row(f.a).title, title);
+    await f.complete(f.a, "first answer");
+    await f.send(f.a, "follow-up", 4);
+    const b = await f.open();
+    await f.complete(f.a, "second answer");
+    assert.equal(f.row(f.a).title, title);
+    assert.equal(f.row(b).title, "(no messages)");
+    const picker = vi.fn(async (_choices: { id: string; label: string }[]) => undefined);
+    mock.window.showQuickPick = picker;
+    await f.manager.quickSwitch();
+    assert.equal(picker.mock.calls[0]?.[0].find((item) => item.id === f.a.id)?.label, title);
+    f.runtime.updateState({ sessionName: "  Code review\n notes " });
+    assert.equal(f.row(f.a).title, "Code review notes");
+    f.runtime.updateState({ sessionName: undefined });
+    assert.equal(f.row(f.a).title, title);
+    f.runtime.updateState({ sessionId: "replacement" });
+    assert.equal(f.row(f.a).title, "(no messages)");
   });
 });
 
@@ -1216,6 +1246,9 @@ test("saved unloaded B gets an independent owner while A is busy and reuses it o
     const b = f.displayed();
     await vi.waitFor(() => assert.ok(f.latest().messages.some((message: any) => message.content === "saved B answer")));
     assert.equal(b.runtime.currentState.sessionFile, saved);
+    assert.equal(f.row(b).title, "Saved B");
+    b.runtime.updateState({ sessionName: "Renamed B" });
+    assert.equal(f.row(b).title, "Renamed B");
     assert.equal(f.clients.get(f.a.runtime).active, true);
     assert.equal(f.clients.get(f.a.runtime).aborts, 0);
     assert.equal(f.slots.count, 2, "the Sessions launcher itself must not consume an interactive slot");
@@ -1229,18 +1262,37 @@ test("saved unloaded B gets an independent owner while A is busy and reuses it o
   });
 });
 
+test("live titles use the first user request in mixed history when saved metadata is unavailable", async () => {
+  await fixture(async (f) => {
+    f.clients.get(f.runtime).getMessages = async () => [
+      { role: "assistant", content: "not a title" },
+      { role: "user", content: [{ type: "image" }] },
+      { role: "toolResult", content: "not a title" },
+      {
+        role: "user",
+        content: [{ type: "text", text: '<skill name="review" location="/skill">\nprivate\n</skill>\n\nmy change' }],
+      },
+      { role: "user", content: "follow-up" },
+    ];
+    await f.first.syncMessagesFromPi();
+    assert.equal(f.row(f.a).title, "/skill:review my change");
+  });
+});
+
 test("reselecting a conversation on an earlier page caches only the latest messages", async () => {
   await fixture(async (f) => {
     const b = await f.open();
     f.clients.get(b.runtime).getMessages = async () =>
       Array.from({ length: 150 }, (_, index) => ({ role: "user", content: `Line ${index}.` }));
     await b.controller.syncMessagesFromPi();
+    assert.equal(f.row(b).title, "Line 0.", "the first message is outside the latest history window");
     await b.controller.handleMessage({
       type: "historyWindow",
       direction: "earlier",
       generation: b.controller.historySyncRevision,
     });
     assert.equal(b.controller.historyWindow.mode, "earlier");
+    assert.equal(f.row(b).title, "Line 0.");
     await f.manager.select(f.a.id);
     await f.manager.select(b.id);
     assert.equal(b.controller.messages[0].content, "Line 0.");
@@ -1618,6 +1670,7 @@ test("promoted launcher retains acceptance ownership then saves later drafts und
     f.dispatch({ type: "sendNewSession", text: "launcher request", revision: 2 });
     await vi.waitFor(() => assert.equal(f.clients.get(entry.runtime)?.active, true));
     assert.deepEqual(f.warning.mock.calls, [], "sending from Sessions must not show a warning dialog");
+    assert.equal(f.row(entry).title, "launcher request");
     await vi.waitFor(() => assert.equal(entry.composer.text, ""));
     assert.equal(drafts.scope, "session");
     assert.notEqual(drafts.binding.owner, "sessions");
