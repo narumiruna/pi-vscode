@@ -339,6 +339,8 @@ The list includes live Sidebar conversations from all open folders and up to 100
 Pi looks in the selected conversation’s session directory on the workspace Extension Host.
 If the conversation has no session file yet, Pi can use another live conversation’s session directory or the last known directory for that same folder.
 If a terminal still owns Pi, you can switch between live Sidebar conversations without starting another Pi process.
+If you remove the selected folder, you can still switch to a live conversation in another open, trusted folder.
+To recover a terminal session, reopen its original folder.
 The list is not a complete search across all Pi stores.
 Use **More… → Resume Session** to select a saved file outside this discovered list.
 A session from another workspace or worktree must be opened in its matching VS Code window.

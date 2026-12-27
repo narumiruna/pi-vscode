@@ -25,7 +25,8 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
   protected abstract readonly launcher: Entry | undefined;
   protected abstract readonly generation: number;
   protected abstract readonly disposed: boolean;
-  protected abstract workspace(): Promise<Binding>;
+  protected abstract hasWorkspace(entry: Entry): boolean;
+  protected abstract workspace(entry?: Entry): Promise<Binding>;
   protected abstract startSelected(workspace: Binding): Promise<void>;
   protected abstract openSession(summary?: PiSessionSummary): Promise<Entry>;
   protected abstract connect(entry: Entry): Promise<void>;
@@ -86,8 +87,10 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
     if (!this.beginNavigation()) return false;
     let connect: Entry | undefined;
     try {
-      await this.workspace();
       let entry = this.entries.get(id);
+      // A retained conversation can be selected even if the outgoing folder was removed.
+      const live = entry && entry !== this.launcher;
+      await this.workspace(live && !this.hasWorkspace(this.selected) ? entry : this.selected);
       if (!entry || entry === this.launcher) {
         const summary = this.summaries.find((item) => item.key === id);
         if (!summary) throw new Error("The saved session is no longer in this index. Refresh Sessions.");
@@ -129,6 +132,15 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
   }
 
   private async prepareNativeNavigation(): Promise<void> {
+    if (!this.hasWorkspace(this.selected)) {
+      const peer = [...this.entries.values()].find(
+        (entry) => !entry.closing && entry !== this.launcher && this.hasWorkspace(entry),
+      );
+      // Validate an open folder for live navigation only. Do not discover history or start the old selection.
+      await this.workspace(peer);
+      this.summaries = [];
+      return;
+    }
     const workspace = await this.workspace();
     if (!this.historyOwner.runtime.currentState.sessionFile) {
       // A retained terminal blocks writer startup, not navigation between live conversations.
@@ -212,6 +224,11 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
   public async refresh(): Promise<void> {
     if (this.disposed) return;
     const sequence = ++this.refreshSequence;
+    if (!this.hasWorkspace(this.selected)) {
+      this.summaries = [];
+      this.publishList();
+      return;
+    }
     const owner = this.historyOwner;
     const cwd = owner.runtime.currentCwd;
     const assigned = owner.runtime.currentState.sessionFile;
@@ -223,6 +240,7 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
         summaries &&
         !this.disposed &&
         sequence === this.refreshSequence &&
+        this.hasWorkspace(this.selected) &&
         owner === this.historyOwner &&
         cwd === owner.runtime.currentCwd &&
         assigned === owner.runtime.currentState.sessionFile

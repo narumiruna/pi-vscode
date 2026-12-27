@@ -473,6 +473,33 @@ test("cold terminal recovery hides another folder's saved sessions but keeps its
   );
 });
 
+test.each(["Sidebar", "pi.switchSession", "pi.nextSession", "pi.previousSession"])(
+  "%s can leave a removed recovery folder for an open folder without starting Pi",
+  async (command) => {
+    await fixture(
+      async (f) => {
+        const { first, second } = await openSecondFolder(f);
+        mock.workspace.workspaceFolders = [second, first];
+        f.state.set("pi.control.externalOwnership.v1", { version: 1, root: first.uri.fsPath });
+        mock.window.showWarningMessage = async () => undefined;
+        await f.window.returnFromTerminal();
+        const recovery = f.displayed();
+        mock.workspace.workspaceFolders = [second];
+        mock.workspaceEvents.emit("folders", { added: [], removed: [first] });
+        mock.window.showQuickPick = async (items: { id: string }[]) => items.find((item) => item.id === f.a.id);
+
+        if (command === "Sidebar") await f.manager.select(f.a.id);
+        else await mock.registrations.get(command)();
+        assert.equal(f.displayed(), f.a);
+        assert.equal(f.starts.length, 1);
+        assert.equal(recovery.runtime.ownsTerminal, true);
+        assert.equal(recovery.runtime.currentCwd, first.uri.fsPath);
+      },
+      { resolveView: false },
+    );
+  },
+);
+
 test("cold Sidebar conversations stay selectable during editor handoff and after the editor closes", async () => {
   await fixture(async (f) => {
     await f.manager.create();

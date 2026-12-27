@@ -634,8 +634,14 @@ export class SidebarSessions
     this.flushPending(entry);
   }
 
-  protected async workspace() {
-    const cwd = this.selected.runtime.currentCwd;
+  protected hasWorkspace(entry: Entry): boolean {
+    const cwd = entry.runtime.currentCwd;
+    return vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd))?.uri.fsPath === cwd;
+  }
+
+  protected async workspace(entry = this.selected) {
+    const selected = this.selected;
+    const cwd = entry.runtime.currentCwd;
     const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd));
     if (folder?.uri.scheme !== "file") throw new Error("A file-backed workspace is required.");
     requireTrustedFile(folder.uri);
@@ -643,7 +649,8 @@ export class SidebarSessions
       requireTrustedFile(folder.uri);
       if (
         this.disposed ||
-        this.selected.runtime.currentCwd !== cwd ||
+        this.selected !== selected ||
+        entry.runtime.currentCwd !== cwd ||
         vscode.workspace.getWorkspaceFolder(folder.uri)?.uri.toString() !== folder.uri.toString()
       )
         throw new Error("Pi workspace changed.");
@@ -653,8 +660,7 @@ export class SidebarSessions
 
   // Only a new, context-free conversation may fall back after its predecessor's folder was removed.
   private async freshWorkspace() {
-    const cwd = this.selected.runtime.currentCwd;
-    if (vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd))?.uri.fsPath === cwd) return this.workspace();
+    if (this.hasWorkspace(this.selected)) return this.workspace();
     const uri = vscode.workspace.workspaceFolders?.find((folder) => folder.uri.scheme === "file")?.uri;
     if (!uri) throw new Error("A file-backed workspace is required.");
     requireTrustedFile(uri);

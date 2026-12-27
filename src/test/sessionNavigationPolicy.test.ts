@@ -16,6 +16,7 @@ class Navigation extends SessionNavigation<Entry, { uri: string; root: string }>
   public generation = 0;
   public disposed = false;
   public readonly entries = new Map<string, Entry>([[this.first.id, this.first]]);
+  public readonly hasWorkspace = () => true;
   public readonly workspace = vi.fn(async () => ({ uri: "original", root: __dirname }));
   public readonly startSelected = vi.fn(async () => {
     this.selected.runtime.currentState.sessionFile = __filename;
