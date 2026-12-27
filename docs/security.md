@@ -205,6 +205,7 @@ Switching to a source file does not change the target.
 
 - Capture the controller and runtime together before asynchronous work.
   Never transfer approved context, pending callbacks or proposals to a replacement.
+  Reject an editor action if the same tab replaced its session or client while waiting for input.
 - A settings restart token must match the original runtime, even if two clients report the same session ID and generation.
 - Only the current client can authorize editor annotations.
   A selection change invalidates the previous client's annotation authority.
@@ -488,6 +489,7 @@ Reload retains the launch-time executable, options and project-approval decision
 Do not reuse the old extension context after reload.
 Changing the launch decision requires separate explicit restart confirmation.
 Restart opens the captured persistent session directly, without falling back to a fresh session.
+Before the first connection, restart uses the workspace and launch policy of the approved operation, not a newly focused editor.
 Failure can leave Pi disconnected and does not restore old configuration bytes.
 
 Tree retrieval is limited to 2,000 entries and 100 levels.
@@ -501,6 +503,7 @@ Unsummarized navigation alone is not durable across restart in the checked Pi ve
 
 Handoff stops the foreground RPC writer before constructing the terminal.
 It transfers the canonical gate without an unlock/relock gap and holds it until explicit ownership return.
+Closing the originating editor tab leaves the gate with the window until recovery completes.
 
 - **Before stopping Pi or launching the terminal**, the extension saves a bounded ownership record with the canonical root and session identity, without credentials.
   The block survives reload.

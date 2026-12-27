@@ -74,6 +74,7 @@ interface RuntimeHandle {
   reads: string[];
   writes: { key: string; value: unknown }[];
   saved: Map<string, unknown>;
+  workspaceState: { update(key: string, value: unknown): Promise<void> };
   environment: Map<string, string>;
   environmentChanges: string[];
   collection: { description: string; clear: () => void; replace: (key: string, value: string) => void };
@@ -194,7 +195,18 @@ async function fixture(action: (f: RuntimeFixture) => Promise<void>): Promise<vo
     internal.bridgeEnvironment = async () => ({});
     const events: PiRpcEvent[] = [];
     runtime.onEvent((event) => events.push(event));
-    return { runtime, internal, reads, writes, saved, environment, environmentChanges, collection, events };
+    return {
+      runtime,
+      internal,
+      reads,
+      writes,
+      saved,
+      environment,
+      environmentChanges,
+      collection,
+      events,
+      workspaceState,
+    };
   };
   const launch = async (file: string, options?: PiRuntimeOptions) => {
     const handle = create(options);
@@ -912,6 +924,57 @@ for (const role of ["editorSession", "sidebarSession"] as const) {
   });
 }
 
+test("a cold Sidebar restart cannot use another active folder outside the approved lock", async () => {
+  await fixture(async (f) => {
+    approveControls();
+    const { target, other, uri } = await boundWorkspace(f);
+    mock.window.activeTextEditor = { document: { uri } };
+    const session = f.create({ sidebarSession: true, restoreOnStartup: true });
+    assert.equal(session.runtime.currentCwd, other);
+    const release = acquireOperation(target, "another folder's work");
+    try {
+      assert.equal(await session.runtime.restartSessionProcess(), true);
+      const options = clientInternals(session.internal.client).options;
+      assert.equal(options.cwd, other);
+      assert.equal(options.model, "model-b");
+    } finally {
+      release();
+      mock.window.activeTextEditor = undefined;
+    }
+  });
+});
+
+test("native MCP hands the approved runtime to the terminal through the real workspace guards", async () => {
+  await fixture(async (f) => {
+    const { registerNativePiManagement } =
+      require("../vscode/settings/nativePiController") as typeof import("../vscode/settings/nativePiController");
+    const terminal = approveControls();
+    const context = { subscriptions: [] } as unknown as vscode.ExtensionContext;
+    const previous = mock.window.showQuickPick;
+    vi.stubEnv("PI_CODING_AGENT_DIR", path.join(f.root, "agent"));
+    try {
+      const commands = await PiRpcClient.prototype.getCommands();
+      vi.mocked(PiRpcClient.prototype.getCommands).mockResolvedValue([
+        ...commands,
+        { name: "mcp", source: "extension", sourceInfo: { path: "builtin:mcp" } },
+      ]);
+      const owner = await f.launch(await f.session("mcp"), { editorSession: true });
+      registerNativePiManagement(context, () => owner.runtime);
+      mock.window.showQuickPick = async (items: { action: string }[]) =>
+        items.find((item) => item.action === "terminal");
+      await mock.registrations.get("pi.openNativeMcp")();
+      assert.equal(terminal.mock.calls.length, 1);
+      assert.equal(owner.internal.client, undefined);
+      assert.equal(owner.runtime.ownsTerminal, true);
+      assert.equal(await owner.runtime.returnFromTerminal(), true);
+    } finally {
+      mock.window.showQuickPick = previous;
+      for (const item of context.subscriptions) item.dispose();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 test("a cold restart still verifies the selected saved session and packaged commands", async () => {
   await fixture(async (f) => {
     approveControls();
@@ -948,6 +1011,22 @@ test("activation claims a stored marker only once and peers observe its return w
   });
 });
 
+test("closing an editor during a successful marker clear does not leave a detached lock", async () => {
+  await fixture(async (f) => {
+    approveControls();
+    const owner = await f.launch(await f.session("returning"), { editorSession: true });
+    await owner.runtime.openInTerminal();
+    const update = owner.workspaceState.update;
+    owner.workspaceState.update = async (key, value) => {
+      await update(key, value);
+      if (key === externalOwnershipKey && value === undefined) await owner.runtime.shutdown();
+    };
+    assert.equal(await owner.runtime.returnFromTerminal(), true);
+    assert.equal(owner.saved.get(externalOwnershipKey), undefined);
+    acquireOperation(f.root, "after the marker cleared")();
+  });
+});
+
 test("only explicit cold recovery can adopt a disposed editor's handoff", async () => {
   await fixture(async (f) => {
     approveControls();
@@ -959,6 +1038,8 @@ test("only explicit cold recovery can adopt a disposed editor's handoff", async 
     await owner.runtime.shutdown();
     assert.equal(owner.runtime.ownsTerminal, false);
     assert.ok(peer.saved.get(externalOwnershipKey));
+    assert.throws(() => acquireOperation(f.root, "apply after editor close"), /hand Pi to terminal/);
+    assert.throws(() => acquireAgentOperation(f.root, "background", () => {}), /hand Pi to terminal/);
     await peer.runtime.initializeControlOwnership();
     assert.equal(peer.runtime.ownsTerminal, false);
     await assert.rejects(peer.runtime.returnFromTerminal(), /terminal/);
@@ -969,6 +1050,7 @@ test("only explicit cold recovery can adopt a disposed editor's handoff", async 
     await assert.rejects(fresh.runtime.returnFromTerminal(), /terminal/);
     await fresh.runtime.initializeControlOwnership();
     assert.equal(fresh.runtime.ownsTerminal, true);
+    assert.throws(() => acquireOperation(f.root, "during recovery"), /hand Pi to terminal/);
     const writer = {};
     await f.writers.reserve(writer, file);
     await assert.rejects(fresh.runtime.returnFromTerminal(), /already open/);
@@ -976,6 +1058,7 @@ test("only explicit cold recovery can adopt a disposed editor's handoff", async 
     assert.ok(peer.saved.get(externalOwnershipKey));
     f.writers.release(writer);
     assert.equal(await fresh.runtime.returnFromTerminal(), true);
+    acquireOperation(f.root, "after explicit recovery")();
     assert.equal(fresh.runtime.currentState.sessionFile, file);
     assert.equal(peer.internal.client, running);
     assert.equal(f.transport(running).running, true);

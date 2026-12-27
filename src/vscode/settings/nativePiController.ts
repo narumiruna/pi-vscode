@@ -287,7 +287,8 @@ export function registerNativePiManagement(
         ) {
           await assertCurrent();
           terminalOrigin = async () => {
-            await assertCurrent();
+            // After the claim, openInTerminal rechecks the same origin with its terminal ownership marker.
+            if (!runtime.ownsTerminal) await assertCurrent();
             if (disposed || nativeMcpCommandOwner(runtime.currentState.commands) !== "native")
               throw new Error("Native MCP origin changed.");
           };

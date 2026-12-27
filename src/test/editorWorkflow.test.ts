@@ -125,7 +125,8 @@ test("selection actions stage captured read-only requests; explicit Send creates
     );
   };
   let selected = conversation;
-  registerEditorActions(context, () => ({ controller: selected }));
+  const runtime = { clientGeneration: 1, currentState: { sessionId: "original" } };
+  registerEditorActions(context, () => ({ controller: selected, runtime }));
   try {
     let inputOptions: { title?: string; prompt?: string } | undefined;
     vscode.window.showInputBox = async (options: typeof inputOptions) => {
@@ -288,6 +289,23 @@ test("selection actions stage captured read-only requests; explicit Send creates
     assert.equal(prepared, lastPrepared);
     assert.equal(applications, 1);
     assert.equal(popups, 0);
+
+    for (const replace of [
+      () => {
+        runtime.currentState = { sessionId: "replacement" };
+      },
+      () => {
+        runtime.clientGeneration++;
+      },
+    ]) {
+      vscode.window.showInputBox = async () => {
+        replace();
+        return "Do not send to the replacement";
+      };
+      await vscode.registrations.get("pi.inlineEdit")();
+      assert.equal(sends, 3, "Replacing a session or client within the same tab invalidates the command");
+    }
+    assert.equal(popups, 2);
   } finally {
     for (const disposable of context.subscriptions) disposable.dispose();
     vscode.restore();

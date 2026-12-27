@@ -280,7 +280,8 @@ export class Runtime<Resource> {
         return runtime.hasPendingQueueWork;
       },
       owned: (action) => runtime.owned(action),
-      start: () => runtime.ensureStarted(runtime.resource),
+      // Controls already resolved their workspace. A later focus change cannot select another root.
+      start: () => runtime.ensureStarted(runtime.resource, undefined, false),
       startSession: (sessionFile, allowUnsaved, root, assertOwnership) =>
         runtime.createAndStartClient(sessionFile, allowUnsaved, root, undefined, assertOwnership),
       stop: () => runtime.stopClient(),
@@ -535,7 +536,7 @@ export class Runtime<Resource> {
     );
   }
 
-  public async ensureStarted(resource?: Resource, operationId?: OperationId): Promise<void> {
+  public async ensureStarted(resource?: Resource, operationId?: OperationId, useActiveResource = true): Promise<void> {
     if (this.disposed) throw new Error("Pi runtime is closing.");
     this.assertAdmitted();
     if (!this.isManagedSession) await this.control.initializeOwnership();
@@ -556,7 +557,11 @@ export class Runtime<Resource> {
     if (this.client?.isRunning) {
       return;
     }
-    this.resource = this.editorWorkspace?.uri ?? resource ?? this.resource ?? this.context.activeResource();
+    this.resource =
+      this.editorWorkspace?.uri ??
+      resource ??
+      this.resource ??
+      (useActiveResource ? this.context.activeResource() : undefined);
     this.startPromise = this.startClient(operationId);
     try {
       await this.startPromise;

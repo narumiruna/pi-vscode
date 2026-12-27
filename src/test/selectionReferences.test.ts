@@ -56,6 +56,7 @@ function fixture(connected = true, busy = false, source = "alpha beta gamma\n", 
       ]
     : [];
   const runtime = {
+    clientGeneration: connected ? 1 : 0,
     currentCwd: process.cwd(),
     currentState: {
       connected,
@@ -118,7 +119,7 @@ function fixture(connected = true, busy = false, source = "alpha beta gamma\n", 
     extensionContext,
     runtime as unknown as VscodeRuntime,
   ) as unknown as ReferenceProvider;
-  registerEditorActions(extensionContext, () => ({ controller: provider }));
+  registerEditorActions(extensionContext, () => ({ controller: provider, runtime }));
   provider.postState = () => {};
   provider.postMessage = (message) => posted.push(message);
   provider.refreshRecentSessions = async () => {};

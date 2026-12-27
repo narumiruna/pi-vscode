@@ -82,8 +82,18 @@ export interface PiSessionTransferSnapshot {
   readonly entriesHash: string;
 }
 
-// All runtimes in one Extension Host window share its workspaceState, even across workspace folders.
-const terminalOwners = new WeakMap<object, object>();
+interface WorkspaceLease {
+  readonly root: string;
+  readonly release: () => void;
+}
+
+interface TerminalClaim {
+  owner?: object;
+  lease?: WorkspaceLease;
+}
+
+// A terminal can outlive its editor. Keep the exact workspace lease until explicit recovery.
+const terminalOwners = new WeakMap<object, TerminalClaim>();
 
 /** Foreground control, origin validation, and terminal ownership share one lifecycle. */
 export class PiRuntimeControl<Resource = unknown> {
@@ -92,7 +102,11 @@ export class PiRuntimeControl<Resource = unknown> {
   private invalidRoot = false;
   private persistedOwnership: ExternalOwnership | "invalid" | undefined;
   private disposed = false;
-  private terminal: { readonly root: string; readonly release: () => void } | undefined;
+  private operationLease?: WorkspaceLease;
+
+  private get terminal(): WorkspaceLease | undefined {
+    return terminalOwners.get(this.host.context.workspaceState)?.lease;
+  }
 
   public constructor(private readonly host: RuntimeControlHost<Resource>) {}
 
@@ -104,7 +118,7 @@ export class PiRuntimeControl<Resource = unknown> {
     this.launchPolicy = this.policyFingerprint();
   }
   public get ownsTerminal(): boolean {
-    return terminalOwners.get(this.host.context.workspaceState) === this;
+    return terminalOwners.get(this.host.context.workspaceState)?.owner === this;
   }
 
   private readOwnership(): ExternalOwnership | "invalid" | undefined {
@@ -114,20 +128,22 @@ export class PiRuntimeControl<Resource = unknown> {
 
   public async initializeOwnership(): Promise<void> {
     const storage = this.host.context.workspaceState;
-    if (this.disposed || terminalOwners.has(storage)) return;
+    const claim = terminalOwners.get(storage) ?? {};
+    if (this.disposed || claim.owner) return;
     const marker = this.readOwnership();
     if (!marker) return;
     // Claim synchronously, before resolving the root or notifying workspace-operation observers.
-    terminalOwners.set(storage, this);
+    claim.owner = this;
+    terminalOwners.set(storage, claim);
     this.persistedOwnership = marker;
     try {
       const root = marker === "invalid" ? await this.workspaceRoot() : await realpath(marker.root);
-      if (this.disposed || this.persistedOwnership !== marker || this.terminal) return;
+      if (this.disposed || this.persistedOwnership !== marker) return;
       if (marker !== "invalid" && root !== marker.root) {
         this.invalidRoot = true;
         return;
       }
-      this.terminal = { root, release: acquireOperation(root, "external Pi ownership recovery") };
+      claim.lease ??= { root, release: acquireOperation(root, "external Pi ownership recovery") };
     } catch {
       // Missing paths, trust, and conflicting operations do not authorize a new foreground writer.
     }
@@ -137,7 +153,6 @@ export class PiRuntimeControl<Resource = unknown> {
     if (this.disposed) throw new Error("Pi control is disposed.");
     const storage = this.host.context.workspaceState;
     if (
-      this.terminal ||
       this.persistedOwnership ||
       terminalOwners.has(storage) ||
       (this.host.managed && storage.get<unknown>(externalOwnershipKey) !== undefined)
@@ -157,18 +172,24 @@ export class PiRuntimeControl<Resource = unknown> {
       throw new Error("Terminal ownership changed. Recover ownership explicitly before retrying.");
   }
 
-  private releaseOwnership(): void {
-    if (this.ownsTerminal) terminalOwners.delete(this.host.context.workspaceState);
+  private releaseOwnership(cleared?: TerminalClaim): void {
+    const storage = this.host.context.workspaceState;
+    const claim = terminalOwners.get(storage);
+    if (claim && (claim.owner === this || (claim === cleared && !claim.owner))) {
+      terminalOwners.delete(storage);
+      claim.lease?.release();
+    }
     this.persistedOwnership = undefined;
     this.invalidRoot = false;
-    this.terminal?.release();
-    this.terminal = undefined;
   }
 
   private async clearOwnership(marker: ExternalOwnership | "invalid"): Promise<void> {
     this.assertTerminalOwnership(marker);
-    await this.host.context.workspaceState.update(externalOwnershipKey, undefined);
-    this.releaseOwnership();
+    // Disposal can detach the owner while the marker is being removed. Release only that claim.
+    const storage = this.host.context.workspaceState;
+    const claim = terminalOwners.get(storage);
+    await storage.update(externalOwnershipKey, undefined);
+    this.releaseOwnership(claim);
   }
 
   private async persistOwnership(
@@ -193,7 +214,9 @@ export class PiRuntimeControl<Resource = unknown> {
     if (marker === "invalid") throw new Error("Pi ownership metadata exceeds its bounds.");
     this.assertSidebarOwnership();
     const storage = this.host.context.workspaceState;
-    terminalOwners.set(storage, this);
+    const lease = this.operationLease;
+    if (!lease || lease.root !== root) throw new Error("Pi handoff requires the original workspace operation.");
+    terminalOwners.set(storage, { owner: this, lease });
     try {
       await storage.update(externalOwnershipKey, marker);
     } catch (error) {
@@ -202,8 +225,6 @@ export class PiRuntimeControl<Resource = unknown> {
     }
     if (this.disposed) throw new Error("Pi control is disposed.");
     this.persistedOwnership = marker;
-    // withOperation transfers its actual release callback when this operation settles.
-    this.terminal = { root, release: () => {} };
     await expectedOrigin?.();
     await assertCurrent(marker);
     return marker;
@@ -290,7 +311,8 @@ export class PiRuntimeControl<Resource = unknown> {
       const generation = this.generation;
       const origin = JSON.stringify([this.host.state.sessionId, this.host.state.sessionFile]);
       const policy = this.policyFingerprint();
-      const release = acquireOperation(root, label);
+      const lease = { root, release: acquireOperation(root, label) };
+      this.operationLease = lease;
       const assertOrigin = async (marker?: ExternalOwnership) => {
         const currentRoot = await this.workspaceRoot();
         if (marker) this.assertTerminalOwnership(marker);
@@ -333,9 +355,8 @@ export class PiRuntimeControl<Resource = unknown> {
         await assertCurrent();
         return await action(client, assertCurrent);
       } finally {
-        // Ownership transfer retains this exact lock, with no unlock/relock gap.
-        if (!this.disposed && this.terminal?.root === root) this.terminal = { root, release };
-        else release();
+        this.operationLease = undefined;
+        if (this.terminal !== lease) lease.release();
       }
     });
   }
@@ -792,8 +813,10 @@ export class PiRuntimeControl<Resource = unknown> {
       const invalid = marker === "invalid" || this.invalidRoot;
       if (!invalid && marker.root !== root)
         throw new Error("Open the original canonical workspace before returning Pi ownership.");
-      const ownership = this.terminal ?? { root, release: acquireOperation(root, "Pi ownership recovery") };
-      this.terminal = ownership;
+      const claim = terminalOwners.get(this.host.context.workspaceState);
+      if (claim?.owner !== this) throw new Error("Terminal ownership changed.");
+      claim.lease ??= { root, release: acquireOperation(root, "Pi ownership recovery") };
+      const ownership = claim.lease;
       const policy = this.policyFingerprint();
       const approval = await this.host.context.confirm(
         invalid
@@ -854,6 +877,11 @@ export class PiRuntimeControl<Resource = unknown> {
   }
   public dispose(): void {
     this.disposed = true;
+    const claim = terminalOwners.get(this.host.context.workspaceState);
+    if (this.host.managed && claim?.owner === this && this.persistedOwnership && claim.lease) {
+      claim.owner = undefined;
+      return;
+    }
     this.releaseOwnership();
   }
 }
