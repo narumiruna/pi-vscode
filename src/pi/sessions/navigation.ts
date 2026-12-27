@@ -7,6 +7,7 @@ interface Destination {
   readonly closing?: Promise<void>;
   readonly runtime: {
     readonly currentCwd: string;
+    readonly ownsTerminal: boolean;
     readonly currentState: { readonly sessionFile?: string };
   };
 }
@@ -130,7 +131,8 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
   private async prepareNativeNavigation(): Promise<void> {
     const workspace = await this.workspace();
     if (!this.historyOwner.runtime.currentState.sessionFile) {
-      if (this.selected === this.launcher) {
+      // A retained terminal blocks writer startup, not navigation between live conversations.
+      if (this.selected === this.launcher || [...this.entries.values()].some((entry) => entry.runtime.ownsTerminal)) {
         await this.refresh();
         return;
       }

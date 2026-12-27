@@ -338,7 +338,8 @@ The defaults do not run in terminal input or while another Quick Pick is open.
 The list includes live Sidebar conversations from all open folders and up to 100 saved sessions from the selected conversation’s workspace folder.
 Pi looks in the selected conversation’s session directory on the workspace Extension Host.
 If the conversation has no session file yet, Pi can use another live conversation’s session directory or the last known directory for that same folder.
-It is not a complete search across all Pi stores.
+If a terminal still owns Pi, you can switch between live Sidebar conversations without starting another Pi process.
+The list is not a complete search across all Pi stores.
 Use **More… → Resume Session** to select a saved file outside this discovered list.
 A session from another workspace or worktree must be opened in its matching VS Code window.
 

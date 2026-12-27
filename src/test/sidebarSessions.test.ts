@@ -458,7 +458,16 @@ test("cold terminal recovery hides another folder's saved sessions but keeps its
       await f.manager.refresh();
       assert.ok(!f.row(row), "a new scan must not borrow B's session directory");
       await assert.rejects(f.manager.select(row.id), /no longer in this index/);
-      assert.equal(f.starts.length, 1);
+
+      const recovery = f.displayed();
+      mock.window.showQuickPick = async (choices: { id: string }[]) => choices.find((item) => item.id === f.a.id);
+      for (const command of ["pi.switchSession", "pi.previousSession", "pi.nextSession"]) {
+        await mock.registrations.get(command)();
+        assert.equal(f.displayed(), f.a);
+        assert.equal(f.starts.length, 1, "navigation must not try to start the terminal-owned conversation");
+        assert.equal(recovery.runtime.ownsTerminal, true);
+        await f.manager.select(recovery.id);
+      }
     },
     { resolveView: false },
   );
