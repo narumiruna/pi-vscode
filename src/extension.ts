@@ -3,7 +3,7 @@ import { registerInlineCompletions } from "./inlineCompletion";
 import { removeLegacyGlobalBridgeExtensions } from "./legacyBridge";
 import { type LogMetadata, PiLogger, safeErrorCategory, safeErrorCode } from "./logging";
 import { InteractiveSessionSlots, SessionWriters } from "./pi/sessions";
-import { createVscodeRuntime } from "./runtimeHost";
+import { registerTerminalBridge } from "./runtimeHost";
 import { abortAllPiInvocations, registerPiChat } from "./vscode/chat";
 import {
   registerDebugContext,
@@ -22,6 +22,7 @@ import {
   PiChatViewProvider,
   registerExtensionUiDialogs,
   registerPiSidebar,
+  SessionWindow,
   SidebarSessions,
   WorkspaceChangeTracker,
 } from "./vscode/views";
@@ -85,26 +86,28 @@ async function activateWithLogger(
   } catch (error) {
     throw new Error(`Could not remove the legacy global Pi bridge extension: ${formatError(error)}`, { cause: error });
   }
-  const writers = new SessionWriters();
-  const runtime = createVscodeRuntime(context, logger, { sessionWriters: writers });
-  context.subscriptions.push(
-    runtime,
-    vscode.commands.registerCommand("pi.clearAnnotations", () => runtime.clearAnnotations()),
-  );
-  stage("ownership");
-  await runtime.initializeControlOwnership();
   stage("bridge");
-  await runtime.initializeBridge();
+  const { bridge, environment } = await registerTerminalBridge(context);
+  const writers = new SessionWriters();
+  const window = new SessionWindow(environment);
+  // If the original folder is unavailable, leave the marker unclaimed for explicit recovery.
+  const recovery = await window.terminalWorkspace(context).catch(() => false as const);
+  const runtime = window.createRuntime(context, logger, {
+    editorWorkspace: recovery || undefined,
+    sessionWriters: writers,
+    sidebarSession: true,
+    restoreOnStartup: true,
+  });
+  stage("ownership");
+  if (recovery !== false) await runtime.initializeControlOwnership();
   stage("registration");
-  const dialogs = registerExtensionUiDialogs(context, runtime);
-  registerSessionTransfer(context, runtime);
-  const conversation = registerPiSidebar(context, runtime, logger);
+  const dialogs = registerExtensionUiDialogs(context);
+  registerPiSidebar(context, runtime, logger, window);
   const slots = new InteractiveSessionSlots();
-  const sessions = new ConcurrentSessions(context, runtime, conversation, dialogs, writers, logger, slots);
+  const sessions = new ConcurrentSessions(context, window, dialogs, writers, logger, slots);
   const sidebarSessions = new SidebarSessions({
     context,
-    primaryRuntime: runtime,
-    primary: conversation,
+    window,
     dialogs,
     writers,
     slots,
@@ -117,7 +120,7 @@ async function activateWithLogger(
           context,
           independentRuntime,
           tracker,
-          conversation.backgroundAgents,
+          window.sidebar.controller.backgroundAgents,
           logger,
           {
             resource,
@@ -126,7 +129,7 @@ async function activateWithLogger(
               await vscode.commands.executeCommand("pi.chatView.focus");
             },
           },
-          conversation.draftStore,
+          window.sidebar.controller.draftStore,
         );
       } catch (error) {
         tracker.dispose();
@@ -134,25 +137,41 @@ async function activateWithLogger(
       }
     },
   });
-  context.subscriptions.push(sidebarSessions);
+  const current = () => window.forCommand();
+  const currentRuntime = () => current().runtime;
+  context.subscriptions.push(
+    sidebarSessions,
+    vscode.commands.registerCommand("pi.clearAnnotations", () => window.current.runtime.clearAnnotations()),
+  );
   shutdownSessions = async () => {
-    await Promise.allSettled([sidebarSessions.shutdown(), sessions.shutdown(), runtime.shutdown()]);
+    await Promise.allSettled([sidebarSessions.shutdown(), sessions.shutdown()]);
   };
-  registerPiCompatibility(context, runtime);
-  registerSettingsPanel(context, runtime);
-  registerNativePiManagement(context, runtime);
-  registerProviderAuthentication(context, runtime);
+  registerSessionTransfer(context, currentRuntime);
+  registerPiCompatibility(context, () => window.current.runtime);
+  registerSettingsPanel(
+    context,
+    () => window.current.runtime,
+    (expected) => {
+      const target = window.current;
+      if (expected !== target.runtime || sidebarSessions.isLauncher(target.controller))
+        throw new Error("The Pi session changed. Reopen Pi Configuration before restarting.");
+      return target.controller.restartSessionProcess();
+    },
+  );
+  registerNativePiManagement(context, () => window.current.runtime);
+  registerProviderAuthentication(context, () => window.current.runtime);
   registerPiChat(context);
-  registerEditorActions(context, conversation);
-  registerGitReview(context, runtime, conversation);
+  registerEditorActions(context, current);
+  registerGitReview(context, current);
   registerWorktreeCommand(context);
-  registerWorkspaceDiagnostics(context, runtime, conversation);
-  registerTestRepair(context, runtime, conversation);
-  registerDebugContext(context, runtime, conversation);
+  registerWorkspaceDiagnostics(context, current);
+  registerTestRepair(context, current);
+  registerDebugContext(context, current);
   registerInlineCompletions(context, logger);
   logger.record("info", "activation", { operationId, stage: "registration", result: "ready" });
   return Object.freeze({
-    broadcast: (event: string, data: unknown) => runtime.broadcastToPi(event, data),
+    broadcast: (event: string, data: unknown) =>
+      bridge.broadcast(event, data) + window.current.runtime.broadcastToPi(event, data),
   });
 }
 

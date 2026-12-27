@@ -11,8 +11,10 @@ import { workflowCommand } from "./workflowCommand";
 
 export function registerDebugContext(
   context: vscode.ExtensionContext,
-  runtime: Pick<VscodeRuntime, "currentState" | "ensureStarted" | "currentCwd">,
-  conversation: PiConversationController,
+  current: () => {
+    readonly runtime: Pick<VscodeRuntime, "ensureStarted" | "currentState" | "currentCwd">;
+    readonly controller: Pick<PiConversationController, "sendRequest">;
+  },
 ): void {
   const tracker = new DebugPauseTracker();
   const documents = new WorkflowDocuments();
@@ -44,6 +46,7 @@ export function registerDebugContext(
     const folder = session.workspaceFolder?.uri;
     if (!folder) throw new Error("Debug context requires a file-backed workspace session.");
     requireTrustedFile(folder);
+    const { runtime, controller } = current();
     await assertRuntimeTarget(runtime, folder.fsPath);
     const sessionId = runtime.currentState.sessionId;
     const generation = tracker.token(session.id);
@@ -134,7 +137,7 @@ export function registerDebugContext(
     if (!question?.trim()) return;
     check();
     await assertRuntimeTarget(runtime, folder.fsPath, sessionId);
-    await conversation.sendRequest(
+    await controller.sendRequest(
       question.slice(0, 10_000),
       [
         {

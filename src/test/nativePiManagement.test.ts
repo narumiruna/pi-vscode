@@ -305,6 +305,62 @@ test("native runtime selection retains one guard, rejects stale approval and dis
   }
 });
 
+test("native management binds MCP approval to one session and resolves Apply independently", async () => {
+  nativeManagementVscode ??= installVscodeMock();
+  const vscode = nativeManagementVscode;
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "pi-mcp-route-")));
+  const oldDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = path.join(root, "agent");
+  const context = { subscriptions: [] } as unknown as import("vscode").ExtensionContext;
+  try {
+    const { registerNativePiManagement } =
+      require("../vscode/settings/nativePiController") as typeof import("../vscode/settings/nativePiController");
+    vscode.workspace.workspaceFolders = [{ uri: MockUri.file(root) }];
+    const calls: string[] = [];
+    const runtime = (name: string) =>
+      ({
+        currentCwd: root,
+        currentState: { commands: [{ name: "mcp", source: "extension", sourceInfo: { path: "builtin:mcp" } }] },
+        withWorkspaceOperation: async (_label: string, action: (assert: () => Promise<void>) => Promise<void>) => {
+          calls.push(`${name}:manage`);
+          await action(guard);
+        },
+        openInTerminal: async (assertCurrent: () => Promise<void>) => {
+          await assertCurrent();
+          calls.push(`${name}:terminal`);
+        },
+        reloadResources: async () => {
+          calls.push(`${name}:apply`);
+          return false;
+        },
+      }) as unknown as import("../runtimeHost").VscodeRuntime;
+    const first = runtime("first");
+    const second = runtime("second");
+    let selected = first;
+    const currentRuntime = vi.fn(() => selected);
+    registerNativePiManagement(context, currentRuntime);
+    selected = second;
+    vscode.window.showQuickPick = async (items: { action: string }[]) =>
+      items.find((item) => item.action === "terminal");
+    vscode.window.showWarningMessage = async () => {
+      selected = first;
+      return "Open Pi Terminal";
+    };
+    await vscode.registrations.get("pi.openNativeMcp")();
+    await vscode.registrations.get("pi.applyNativeConfiguration")();
+    assert.deepEqual(calls, ["second:manage", "second:terminal", "first:apply"]);
+    assert.equal(currentRuntime.mock.calls.length, 2);
+  } finally {
+    for (const item of context.subscriptions) item.dispose();
+    vscode.workspace.workspaceFolders = [];
+    vscode.window.showQuickPick = async () => undefined;
+    vscode.window.showWarningMessage = async () => undefined;
+    if (oldDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = oldDir;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("native settings and MCP surfaces use passive host dialogs, explicit targets and no runtime start", async () => {
   nativeManagementVscode ??= installVscodeMock();
   const vscode = nativeManagementVscode;
@@ -329,7 +385,7 @@ test("native settings and MCP surfaces use passive host dialogs, explicit target
         starts++;
       },
     } as any;
-    registerNativePiManagement(context, runtime);
+    registerNativePiManagement(context, () => runtime);
     const picks: string[] = [];
     vscode.window.showQuickPick = async (items: any[]) => {
       const action = picks.shift();
@@ -531,7 +587,7 @@ test("Pi Configuration scopes inherit without creation and create only the file 
     } as any;
     const { registerNativePiManagement } =
       require("../vscode/settings/nativePiController") as typeof import("../vscode/settings/nativePiController");
-    registerNativePiManagement(context, runtime);
+    registerNativePiManagement(context, () => runtime);
     const picks: string[] = [];
     const menus: any[][] = [];
     vscode.window.showQuickPick = async (items: any[]) => {

@@ -23,11 +23,22 @@ interface SessionCleanup {
   warn(): void;
 }
 
-/** One lifetime, from factory setup through verified shutdown. Primary and the launcher start without a slot. */
+/** One lifetime, from factory setup through verified shutdown. Only the Sessions launcher has no slot. */
 export class SessionAdmission {
   private release?: () => void;
   private stopping?: Promise<void>;
   private uncertain = false;
+
+  public reserve(slots: InteractiveSessionSlots, activate?: () => void): void {
+    if (this.stopping || this.release) throw new Error("The session composer changed.");
+    const release = slots.acquire();
+    try {
+      activate?.();
+      this.release = release;
+    } finally {
+      if (this.release !== release) release();
+    }
+  }
 
   public get closing(): Promise<void> | undefined {
     return this.stopping;

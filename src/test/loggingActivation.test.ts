@@ -40,9 +40,6 @@ replace("../runtimeHost", "createVscodeRuntime", (_context: unknown, logger: unk
   return {
     logger,
     async initializeControlOwnership() {},
-    async initializeBridge() {
-      if (failBridge) throw new Error("PRIVATE_ACTIVATION_SENTINEL");
-    },
     clearAnnotations() {},
     broadcastToPi() {
       return 0;
@@ -50,6 +47,18 @@ replace("../runtimeHost", "createVscodeRuntime", (_context: unknown, logger: unk
     dispose() {},
   };
 });
+replace("../runtimeHost", "registerTerminalBridge", async (ctx: ReturnType<typeof context>) => {
+  if (failBridge) throw new Error("PRIVATE_ACTIVATION_SENTINEL");
+  return { bridge: { broadcast: ctx.terminalBroadcast }, environment: {} };
+});
+replace(
+  "../vscode/views/sidebar",
+  "registerPiSidebar",
+  (ctx: ReturnType<typeof context>, runtime: unknown, _logger: unknown, window: any) => {
+    ctx.window = window;
+    window.selectSidebar({ runtime, controller: {} });
+  },
+);
 for (const [module, method] of [
   ["../vscode/chat/chat", "registerPiChat"],
   ["../vscode/commands/editorActions", "registerEditorActions"],
@@ -58,7 +67,6 @@ for (const [module, method] of [
   ["../vscode/commands/piCompatibility", "registerPiCompatibility"],
   ["../vscode/commands/providerAuth", "registerProviderAuthentication"],
   ["../vscode/settings/settingsPanel", "registerSettingsPanel"],
-  ["../vscode/views/sidebar", "registerPiSidebar"],
 ])
   replace(module!, method!, () => undefined);
 const { activate } = require("../extension") as typeof import("../extension");
@@ -70,7 +78,9 @@ afterAll(() => {
 function context(): any {
   return {
     extensionUri: vscode.Uri.file(process.cwd()),
+    workspaceState: { get: () => undefined },
     subscriptions: [],
+    terminalBroadcast: vi.fn(() => 0),
     extension: { packageJSON: { version: "0.12.0" } },
   };
 }
@@ -103,6 +113,28 @@ test("activation registers each workflow command exactly once", async () => {
     }
   } finally {
     register.mockRestore();
+    for (const subscription of ctx.subscriptions) subscription.dispose();
+  }
+});
+
+test("broadcast reaches the current client and terminal bridge, never another conversation", async () => {
+  const ctx = context();
+  const api = await activate(ctx);
+  try {
+    ctx.terminalBroadcast.mockReturnValue(2);
+    const first = ctx.window.sidebar;
+    const previous = vi.spyOn(first.runtime, "broadcastToPi");
+    const selected = vi.fn(() => 1);
+    ctx.window.selectEditor({ runtime: { broadcastToPi: selected, clearAnnotations() {} }, controller: {} });
+    assert.equal(api.broadcast("update", { id: 1 }), 3);
+    assert.deepEqual(selected.mock.calls, [["update", { id: 1 }]]);
+    assert.equal(previous.mock.calls.length, 0);
+    ctx.window.selectSidebar(first);
+    assert.equal(api.broadcast("update", { id: 2 }), 2);
+    assert.deepEqual(previous.mock.calls, [["update", { id: 2 }]]);
+    assert.equal(selected.mock.calls.length, 1);
+    assert.equal(ctx.terminalBroadcast.mock.calls.length, 2);
+  } finally {
     for (const subscription of ctx.subscriptions) subscription.dispose();
   }
 });

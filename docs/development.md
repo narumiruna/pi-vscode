@@ -109,7 +109,7 @@ Append `untrusted` to `test:native` for Restricted Mode.
 #### Native UI selectors
 
 Append a selector after the VS Code version in the `test:native-ui` command.
-The `annotations` and `output-diagnostics` fixtures select the Primary conversation if **Open Sessions** displays the launcher.
+The `annotations` and `output-diagnostics` fixtures select the initial conversation if **Open Sessions** displays the launcher.
 The launcher has a separate composer and does not show the foreground client's connection state.
 Only `settings` supports both Linux and macOS.
 The other native UI modes are Linux-only.
@@ -122,7 +122,7 @@ The other native UI modes are Linux-only.
 | `transfer` | Export, import, sharing, and authentication dialogs with fake credentials and cancelled browser and upload approvals, without contacting a provider or GitHub |
 | `annotations` | The production editor-annotation workflow in isolation |
 | `annotation-prototype` | A test-only native comment thread, not production authorization or lifecycle handling |
-| `selection` | **Ask About Selection** before the Sidebar opens |
+| `selection` | **Ask About Selection** before the Sidebar opens, then **Ask Pi**, **Send** and **Explain Selection** in a second conversation |
 | `editor` | Multiline editor and timed confirmation fixtures |
 | `session-switch` | [Session switching](#sidebar-concurrency-validation) during development, not a substitute for the full UI suite |
 | `output-diagnostics` | [Show Output](#operation-diagnostics-validation) in a source development profile |
@@ -272,14 +272,15 @@ Compare the results with [Current verification](#current-verification) to identi
    Verify acknowledgement only when the visible conversation follows the latest output and renders the exact result.
    Deliver a newer result while an older acknowledgement is pending, then hide and reopen the Sidebar so its view resolves again.
    Stale acknowledgements and acknowledgements from other sessions must not clear the new marker.
-5. **Check Primary ownership and reload.**
-   Change the selection and verify that **Primary** still identifies the service owner.
-   Test ordinary controls in an auxiliary session.
-   Privileged actions must be absent or rejected, and global editor, review, repair, settings, and authentication actions must still target Primary.
-   Check terminal environment, handoff and recovery, restart, annotations, Primary restore and cache keys, and public bridge broadcasts after focus changes.
+5. **Check selection and reload.**
+   Select B, switch to a source file, and run **Ask Pi**.
+   Verify that only B receives the attachment, with no prompt or draft replacement.
+   Repeat with an editor session and check review, repair, restart, annotations, transfer and bridge broadcasts after focus changes.
+   Check that terminal recovery follows the original handoff, and that changing the selected session does not change the terminal environment.
+   Close the first and last Sidebar conversations and verify that the next command can start a new one.
    Keep session and resource mutations over RPC, direct shell, Apply, import, restore, and background operations exclusive while allowing display selection.
    Test canonical aliases, duplicate writers, changed headers, workspace, trust and policy changes, checkpoint overlap, keyboard focus, narrow themes, CSP, and unexpected network requests.
-   Reload and verify that auxiliary sessions do not restart, queues do not replay, and status and unread markers do not persist.
+   Reload and verify that only the last selected saved Sidebar conversation resumes, queues do not replay, and status and unread markers do not persist.
    Verify that no new persistent transcript keys appear and that consent and aggregate draft limits still apply.
 
 #### Current verification

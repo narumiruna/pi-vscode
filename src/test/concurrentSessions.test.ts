@@ -8,6 +8,8 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 mock.QuickPickItemKind = { Separator: -1 };
+const { SessionWindow } = require("../vscode/views/sessionWindow") as typeof import("../vscode/views/sessionWindow");
+const { InteractiveSessionSlots } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { ConcurrentSessions } =
   require("../vscode/views/concurrentSessions") as typeof import("../vscode/views/concurrentSessions");
 const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
@@ -135,9 +137,13 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
     }
   });
   const runtime = createVscodeRuntime(context, nullLogger, { sessionWriters: writers });
-  const primary = registerPiSidebar(context, runtime, nullLogger);
+  const window = new SessionWindow();
+  const sidebar = registerPiSidebar(context, runtime, nullLogger, window);
+  const slots = new InteractiveSessionSlots();
+  slots.acquire();
+  context.subscriptions.push(sidebar, sidebar.changeTracker, window.retain(window.sidebar));
   const dialogs = registerExtensionUiDialogs(context, runtime);
-  const manager = new ConcurrentSessions(context, runtime, primary, dialogs, writers, nullLogger);
+  const manager = new ConcurrentSessions(context, window, dialogs, writers, nullLogger, slots);
   const entries = () => [...(manager as any).sessions] as any[];
   const open = async () => {
     await manager.open();
@@ -148,7 +154,7 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
     return session;
   };
   try {
-    await action({ root, state, environment, runtime, primary, manager, clients, starts, entries, open });
+    await action({ root, state, environment, runtime, sidebar, manager, window, clients, starts, entries, open });
   } finally {
     await manager.shutdown();
     await runtime.shutdown();
@@ -281,13 +287,13 @@ test("sidebar reconnect keeps its active editor and no-editor fallbacks", async 
     const { otherFolder } = await aliasedWorkspace(f);
     const source = MockUri.joinPath(otherFolder.uri, "source.ts");
     mock.window.activeTextEditor = { document: { uri: source } };
-    await f.primary.reconnect();
+    await f.sidebar.reconnect();
     assert.equal(f.starts[0].resource, source);
     assert.equal(f.runtime.currentCwd, otherFolder.uri.fsPath);
     await f.runtime.stopClient();
     mock.window.activeTextEditor = undefined;
     const before = f.starts.length;
-    await f.primary.reconnect();
+    await f.sidebar.reconnect();
     assert.equal(f.starts[before].resource, undefined);
     assert.equal(f.runtime.resource, source, "no editor must preserve the runtime's existing fallback");
   });
@@ -297,8 +303,8 @@ test("editor sessions run concurrently with isolated transcripts, Stop, visibili
   await fixture(async (f) => {
     const first = await f.open();
     const second = await f.open();
-    assert.equal(first.provider.draftStore, f.primary.draftStore);
-    assert.equal(second.provider.backgroundAgents, f.primary.backgroundAgents);
+    assert.equal(first.provider.draftStore, f.sidebar.draftStore);
+    assert.equal(second.provider.backgroundAgents, f.sidebar.backgroundAgents);
     assert.deepEqual(first.provider.messages, [], "a panel must not restore the sidebar transcript cache");
     const a = first.provider.runRequest("request A", [], []);
     const b = second.provider.runRequest("request B", [], []);
@@ -506,22 +512,33 @@ test.each(["clean", "warning", "error"])(
   },
 );
 
-test("panel messages and More cannot route sidebar-only workflows to another runtime", async () => {
+test("panel actions use the selected editor, and a pending picker cannot act on a different session", async () => {
   await fixture(async (f) => {
-    const session = await f.open();
+    const first = await f.open();
+    const second = await f.open();
     const execute = vi.spyOn(mock.commands, "executeCommand");
-    await session.provider.handleMessage({ type: "exportSession" });
-    await session.provider.handleMessage({ type: "openTerminal" });
-    assert.equal(execute.mock.calls.length, 0);
-    mock.window.showQuickPick = async (items: any[]) => {
-      assert.ok(
-        !items.some((item) =>
-          ["terminal", "returnTerminal", "restart", "export", "import", "share", "review"].includes(item.action),
-        ),
-      );
-      return undefined;
-    };
-    await session.provider.showMoreActions("", 0);
-    execute.mockRestore();
+    try {
+      assert.equal(f.window.current.controller, second.provider);
+      first.panel.reveal();
+      first.panel.hide();
+      assert.equal(f.window.current.controller, first.provider, "a source editor does not change the Pi target");
+      await first.provider.handleMessage({ type: "exportSession" });
+      assert.deepEqual(execute.mock.calls, [["pi.exportSession"]]);
+      mock.window.showQuickPick = async (items: any[]) => {
+        for (const action of ["terminal", "returnTerminal", "restart", "export", "import", "share", "review"])
+          assert.ok(items.some((item) => item.action === action));
+        second.panel.reveal();
+        return items.find((item) => item.action === "review");
+      };
+      await assert.rejects(first.provider.showMoreActions("", 0), /session changed/);
+      const stale = vi.spyOn(first.runtime, "openInTerminal").mockResolvedValue(undefined);
+      await first.provider.handleMessage({ type: "openTerminal" });
+      assert.equal(stale.mock.calls.length, 0);
+      assert.equal(execute.mock.calls.length, 1);
+      second.panel.dispose();
+      assert.equal(f.window.current.controller, f.sidebar);
+    } finally {
+      execute.mockRestore();
+    }
   });
 });

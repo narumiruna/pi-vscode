@@ -4,6 +4,7 @@ import { isSupportedImageMimeType } from "../../attachmentUtils";
 import { type FileCompletionMessage, isFileCompletionMessage } from "../../composerFileToken";
 import { formatBashExecutionText, maxShellCommandCharacters, parseBashResultView } from "../../directShell";
 import { type ImageAssetCache, unavailableImageAssetId } from "../../imageAssets";
+import { userMessageTitle } from "../../pi/sessions";
 import { piMessageContentText, piMessageThinking } from "../../piMessages";
 import { extractReplacement, parseAgentPrompt } from "../../prompts";
 import type { ConversationHistoryWindow } from "./conversationHistory";
@@ -232,13 +233,14 @@ export interface ConvertPiMessagesOptions {
   readonly maxCharacters?: number;
   readonly historyBefore?: number;
   readonly textHistory?: TextHistoryIndex;
-  readonly onHistoryWindow?: (window: ConversationHistoryWindow) => void;
+  readonly onHistoryWindow?: (window: ConversationHistoryWindow, firstUserTitle: string | undefined) => void;
 }
 
 export interface TextHistoryIndex {
   readonly values: readonly unknown[];
   readonly visibleBefore: Uint16Array;
   readonly assistantOccurrences: Uint16Array;
+  readonly firstUserTitle?: string;
 }
 
 /** Index only a bounded, text-only RPC snapshot. Do not retain it with cached pages. */
@@ -247,6 +249,7 @@ export function indexTextHistory(values: readonly unknown[]): TextHistoryIndex |
   const visibleBefore = new Uint16Array(values.length + 1);
   const assistantOccurrences = new Uint16Array(values.length);
   const precedingAssistants = new Map<number, number>();
+  let firstUserTitle: string | undefined;
   let remaining = 250_000;
   for (const [index, value] of values.entries()) {
     if (!isRecord(value)) return undefined;
@@ -263,6 +266,7 @@ export function indexTextHistory(values: readonly unknown[]): TextHistoryIndex |
     } else return undefined;
     remaining -= length;
     if (remaining < 0) return undefined;
+    firstUserTitle ??= userMessageTitle(value);
     // hasMessageText requires nonempty text in at least one part, not a joined separator.
     visibleBefore[index + 1] = visibleBefore[index] + (length > 0 ? 1 : 0);
     if (length > 0 && role === "assistant") {
@@ -272,7 +276,7 @@ export function indexTextHistory(values: readonly unknown[]): TextHistoryIndex |
       precedingAssistants.set(timestamp, occurrence + 1);
     }
   }
-  return { values, visibleBefore, assistantOccurrences };
+  return { values, visibleBefore, assistantOccurrences, firstUserTitle };
 }
 
 export function convertPiMessages(values: readonly unknown[], options: ConvertPiMessagesOptions): SidebarMessage[] {
@@ -409,6 +413,8 @@ export function convertPiMessages(values: readonly unknown[], options: ConvertPi
     messages = limitHistoryMessages(messages, sourceIndices, messageLimit, options.maxCharacters ?? 250_000);
   }
   if (options.onHistoryWindow) {
+    // The first user message can be outside every retained page. Reuse the full-snapshot counting pass.
+    let firstUserTitle = textHistory?.firstUserTitle;
     const start = messages.length ? sourceIndices.get(messages[0]!.id)! : end;
     let total = textCounts?.[values.length] ?? 0;
     let omittedBefore = 0;
@@ -418,13 +424,15 @@ export function convertPiMessages(values: readonly unknown[], options: ConvertPi
       omittedAfter = total - textCounts[end];
     } else {
       for (let index = 0; index < values.length; index += 1) {
-        const count = historyMessageCount(values[index]);
+        const value = values[index];
+        firstUserTitle ??= userMessageTitle(value);
+        const count = historyMessageCount(value);
         total += count;
         if (index < start) omittedBefore += count;
         if (index >= end) omittedAfter += count;
       }
     }
-    options.onHistoryWindow({
+    const window: ConversationHistoryWindow = {
       mode: options.historyBefore === undefined ? "latest" : "earlier",
       start,
       end,
@@ -437,7 +445,8 @@ export function convertPiMessages(values: readonly unknown[], options: ConvertPi
           (textCounts
             ? retainedEntries.length
             : retainedEntries.reduce((count, { value }) => count + historyMessageCount(value), 0)),
-    });
+    };
+    options.onHistoryWindow(window, firstUserTitle);
   }
   const availableMessages = sidebarMessagesForWebview(messages, (id) => options.imageAssets.has(id));
   return mergeKnownImageLabels(availableMessages, options.knownMessages ?? []);

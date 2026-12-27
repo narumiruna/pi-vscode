@@ -124,7 +124,9 @@ test("selection actions stage captured read-only requests; explicit Send creates
       prepared.options,
     );
   };
-  registerEditorActions(context, conversation);
+  let selected = conversation;
+  const runtime = { clientGeneration: 1, currentState: { sessionId: "original" } };
+  registerEditorActions(context, () => ({ controller: selected, runtime }));
   try {
     let inputOptions: { title?: string; prompt?: string } | undefined;
     vscode.window.showInputBox = async (options: typeof inputOptions) => {
@@ -270,12 +272,40 @@ test("selection actions stage captured read-only requests; explicit Send creates
     // The separate inline-edit command retains its immediate InputBox flow.
     const lastPrepared = prepared;
     vscode.window.activeTextEditor = editor;
-    vscode.window.showInputBox = async () => "Capitalize the first line";
+    const other = {
+      ...conversation,
+      sendRequest: vi.fn(conversation.sendRequest),
+      addEditProposal: vi.fn(conversation.addEditProposal),
+    };
+    selected = other;
+    vscode.window.showInputBox = async () => {
+      selected = conversation;
+      return "Capitalize the first line";
+    };
     await vscode.registrations.get("pi.inlineEdit")();
+    assert.equal(other.sendRequest.mock.calls.length, 1, "Use the session selected before the input box opened");
+    assert.equal(other.addEditProposal.mock.calls.length, 1, "Keep the proposal with the request");
     assert.equal(sends, 3);
     assert.equal(prepared, lastPrepared);
     assert.equal(applications, 1);
     assert.equal(popups, 0);
+
+    for (const replace of [
+      () => {
+        runtime.currentState = { sessionId: "replacement" };
+      },
+      () => {
+        runtime.clientGeneration++;
+      },
+    ]) {
+      vscode.window.showInputBox = async () => {
+        replace();
+        return "Do not send to the replacement";
+      };
+      await vscode.registrations.get("pi.inlineEdit")();
+      assert.equal(sends, 3, "Replacing a session or client within the same tab invalidates the command");
+    }
+    assert.equal(popups, 2);
   } finally {
     for (const disposable of context.subscriptions) disposable.dispose();
     vscode.restore();

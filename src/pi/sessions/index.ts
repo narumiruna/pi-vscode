@@ -16,7 +16,14 @@ export { SessionNavigation } from "./navigation";
 export { createSessionQueue, emptyPendingQueue, type QueueInstructionOptions, type SessionQueueState } from "./queue";
 export { executeSessionRequest, type RequestChecks, type RequestFailure } from "./request";
 export { SessionActivity, type SessionActivityOutcome, type SessionActivityStatus } from "./sessionActivity";
-export { listRecentPiSessions, type PiSessionSummary, piSessionKey } from "./sessionHistory";
+export {
+  emptySessionTitle,
+  listRecentPiSessions,
+  normalizeSessionTitle,
+  type PiSessionSummary,
+  piSessionKey,
+  userMessageTitle,
+} from "./sessionHistory";
 export {
   assertAssignedSessionWorkspace,
   assertSessionWorkspace,

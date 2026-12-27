@@ -1,5 +1,5 @@
-export type { PiSessionTransferSnapshot } from "./control";
-export type { RuntimeHost } from "./host";
+export { type PiSessionTransferSnapshot, terminalWorkspaceRoot } from "./control";
+export { externalOwnershipKey, type RuntimeHost } from "./host";
 export {
   createRuntime,
   NativeRuntimeControlAppliedError,

@@ -11,7 +11,7 @@ function deferred() {
   });
   return { promise, resolve };
 }
-function fixture(withRuntime = true) {
+function fixture(withSession = true) {
   const vscode = installVscodeMock();
   vscode.workspace.isTrusted = true;
   vscode.workspace.workspaceFolders = [{ uri: MockUri.file("/tmp/settings-actions") }];
@@ -21,14 +21,19 @@ function fixture(withRuntime = true) {
   const runtime = {
     currentCwd: "/tmp/settings-actions",
     clientGeneration: 1,
-    currentState: { connected: true, sessionId: "session-one", sessionFile: "/private/session-one.jsonl" },
+    currentState: {
+      connected: withSession,
+      sessionId: withSession ? "session-one" : undefined,
+      sessionFile: withSession ? "/private/session-one.jsonl" : undefined,
+    },
     withWorkspaceOperation: async () => {
       throw new Error("Fixture rejects native operations before reading files");
     },
     restartSessionProcess: async () => {
-      throw new Error("The panel must use the guarded Sidebar command, not restart the runtime directly");
+      throw new Error("The panel must use the guarded conversation, not restart the runtime directly");
     },
   };
+  let selected = runtime;
   const commands: unknown[][] = [];
   let execute: (...args: unknown[]) => Promise<unknown> = async () => true;
   vscode.commands.executeCommand = async (...args: unknown[]) => {
@@ -40,7 +45,11 @@ function fixture(withRuntime = true) {
     require("../vscode/settings/settingsPanel") as typeof import("../vscode/settings/settingsPanel");
   const controller = new SettingsPanelController(
     MockUri.file(process.cwd()) as unknown as import("vscode").Uri,
-    withRuntime ? (runtime as unknown as import("../runtimeHost").VscodeRuntime) : undefined,
+    () => selected as unknown as import("../runtimeHost").VscodeRuntime,
+    async (expected) => {
+      commands.push(["restart", expected]);
+      return (await execute()) as boolean;
+    },
   );
   controller.show();
   const panel = vscode.panels.at(-1);
@@ -58,6 +67,9 @@ function fixture(withRuntime = true) {
     commands,
     snapshot,
     result,
+    select(next: typeof runtime) {
+      selected = next;
+    },
     setExecute(next: typeof execute) {
       execute = next;
     },
@@ -101,7 +113,7 @@ test("configuration actions use only fixed commands and report bounded restart o
       });
       assert.deepEqual(await f.restart(id), { type: "restartResult", id, status });
       assert.notEqual(f.snapshot().restartActionToken, before, "Each outcome renews the single-use token");
-      assert.deepEqual(f.commands.at(-1), ["pi.restartResources"]);
+      assert.deepEqual(f.commands.at(-1), ["restart", f.runtime]);
       assert.equal(f.panel.disposed, false, "Cancellation and failure do not discard the panel");
     }
     assert.doesNotMatch(JSON.stringify(f.panel.webview.messages), /PRIVATE_ERROR|credential|applied/);
@@ -114,6 +126,60 @@ test("configuration actions use only fixed commands and report bounded restart o
     await flush();
     assert.equal(f.commands.length, count);
   } finally {
+    f.dispose();
+  }
+});
+
+test("restart authority follows the owner, not identical session metadata or a later selection", async () => {
+  const f = fixture();
+  try {
+    const token = await f.ready();
+    const second = { ...f.runtime };
+    f.select(second);
+    assert.equal((await f.restart("stale-owner", token)).status, "rejected");
+    assert.equal(f.commands.length, 0);
+    const replacement = f.snapshot().restartActionToken;
+    assert.ok(replacement);
+    assert.notEqual(replacement, token);
+
+    f.setExecute(async () => {
+      f.select(f.runtime);
+      return true;
+    });
+    assert.equal((await f.restart("accepted", replacement)).status, "completed");
+    assert.equal(f.commands.length, 1);
+    assert.equal(f.commands[0]?.[0], "restart");
+    assert.equal(f.commands[0]?.[1], second);
+    assert.equal((await f.restart("reused", replacement)).status, "rejected");
+    assert.equal(f.commands.length, 1);
+  } finally {
+    f.dispose();
+  }
+});
+
+test("queued restarts require the same owner at token issue, message receipt and dispatch", async () => {
+  const f = fixture();
+  const held = deferred();
+  try {
+    const firstToken = await f.ready();
+    const second = { ...f.runtime };
+    f.setExecute(async () => held.promise);
+    f.panel.receive({ type: "openNative" });
+    f.panel.receive({ type: "restartPi", id: "stale-dispatch", actionToken: firstToken });
+    f.select(second);
+    held.resolve();
+    await flush();
+    assert.equal(f.result("stale-dispatch").status, "rejected");
+
+    const secondToken = f.snapshot().restartActionToken;
+    f.select(f.runtime);
+    f.panel.receive({ type: "restartPi", id: "stale-receipt", actionToken: secondToken });
+    f.select(second);
+    await flush();
+    assert.equal(f.result("stale-receipt").status, "rejected");
+    assert.deepEqual(f.commands, [["workbench.action.openSettings", "@ext:narumi.narumi-pi"]]);
+  } finally {
+    held.resolve();
     f.dispose();
   }
 });
@@ -158,7 +224,7 @@ test("restart outcomes replay on webview readiness without repeating the action 
     held.resolve();
     await flush();
     assert.equal(f.result("recovered-pending").status, "cancelled");
-    assert.deepEqual(f.commands, [["pi.restartResources"]]);
+    assert.deepEqual(f.commands, [["restart", f.runtime]]);
     for (const [id, outcome, status] of [
       ["hidden-failure", new Error("PRIVATE_HIDDEN_ERROR"), "failed"],
       ["hidden-completion", true, "completed"],
@@ -393,7 +459,7 @@ test("restart cancellation and failure retain the panel, and late results cannot
     f.panel.receive({ type: "restartPi", id: "late-failure", actionToken: f.snapshot().restartActionToken });
     f.panel.receive({ type: "restartPi", id: "late-duplicate", actionToken: f.snapshot().restartActionToken });
     await flush();
-    assert.deepEqual(f.commands, [["pi.restartResources"]]);
+    assert.deepEqual(f.commands, [["restart", f.runtime]]);
     f.panel.dispose();
     const posted = f.panel.webview.messages.length;
     f.controller.show();

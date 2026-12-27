@@ -1,3 +1,4 @@
+import path from "node:path";
 import * as vscode from "vscode";
 import { EditorAnnotations } from "./editorAnnotations";
 import type { Logger } from "./logging";
@@ -18,6 +19,24 @@ import { createVscodeBridge } from "./vscodeBridge";
 
 export type PiRuntimeOptions = RuntimeOptions<vscode.Uri>;
 export type VscodeRuntime = ReturnType<typeof createVscodeRuntime>;
+
+/** Integrated shells keep a window bridge even after their originating conversation closes. */
+export async function registerTerminalBridge(context: vscode.ExtensionContext) {
+  const host = createRuntimeHost(context);
+  const bridge = createVscodeBridge();
+  context.subscriptions.push({
+    dispose() {
+      bridge.dispose();
+      host.clearBridgeEnvironment();
+    },
+  });
+  const environment = {
+    ...(await bridge.start()),
+    [vscodeBridgeExtensionEnvironmentKey]: path.join(host.extensionRoot, "resources", "pi-bridge.ts"),
+  };
+  host.publishBridgeEnvironment(environment);
+  return { bridge, environment };
+}
 
 export function createVscodeRuntime(context: vscode.ExtensionContext, logger?: Logger, options?: PiRuntimeOptions) {
   initializePiRuntime(context.extensionUri.fsPath);

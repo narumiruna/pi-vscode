@@ -44,24 +44,24 @@ Mark a result as read only when it is visible in the selected conversation and t
 Selection alone is not enough.
 The transcript’s [New output](#latest-output-navigation) indicator is separate.
 
-### Primary ownership and session limits
+### Session selection and limits
 
-**Primary** owns window-wide services, regardless of selection or focus.
-These include terminal handoff and recovery, restart, annotations, editor actions, review and repair, settings and authentication, transfer and sharing, and public broadcast.
-The [primary status area](#primary-status) belongs to the composer, not necessarily the Primary runtime.
+New commands target the last selected Sidebar conversation or Pi editor tab.
+Returning to a source file leaves this selection unchanged.
+Accepted work, confirmations and terminal recovery stay with their original owner.
 
-The Sidebar and editor panels share a limit of **one Primary plus eight additional runtimes**.
+The Sidebar and editor panels share **nine session slots**.
 Retained idle and quarantined entries count toward this limit.
 Concurrent sessions share workspace files without isolation.
 
 - Hiding the Sidebar leaves work running.
-- Confirm **Close Session** to stop an auxiliary session and discard unsent memory-only state without deleting saved Pi history.
+- Confirm **Close Session** to stop a Sidebar session and discard unsent memory-only state without deleting saved Pi history.
   You cannot discard protected failed-restore data to free a slot.
 - If cleanup is unverified, the slot and session file stay reserved and conflicting workspace operations remain blocked until reload.
-- Do not rely on reload to restore auxiliary conversations, activity, unread state or queues.
+- Reload can resume the selected saved Sidebar conversation, but not other conversations, activity, unread state or queues.
   [Text recovery](#text-draft-ownership-and-storage) requires separate consent and has shared limits.
 
-**Validation:** Offline unit, browser and VS Code 1.146.0 native checks passed.
+**Validation:** Earlier native checks predate selection-based command routing.
 See [current validation and limits](feature-matrix.md#concurrent-sidebar-sessions) and [manual/native scenarios](development.md#sidebar-concurrency-validation).
 
 ## Primary status
@@ -165,9 +165,8 @@ If the session or client changes while the picker is open, reopen it.
 Choosing an action is not approval.
 
 - Use **Resume Session** to choose a JSONL file outside the recent Sessions list.
-- In **Primary**, use **Return Pi from Terminal** only after checking that Pi and its tools have stopped.
+- Use **Return Pi from Terminal** only after checking that Pi and its tools have stopped.
   A general idle check must not block this recovery.
-  See [Sidebar conversation ownership](#sidebar-conversation-ownership) for actions restricted to **Primary**.
 - Change the model or thinking level only in an idle, connected session.
 - **Commands and Skills** inserts a draft for review, not execution.
 

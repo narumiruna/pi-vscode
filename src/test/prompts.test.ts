@@ -49,6 +49,27 @@ test("buildAgentPrompt round-trips the user request and context labels", () => {
   });
 });
 
+test("request markers in attached source cannot replace the request or truncate quoted markers in it", () => {
+  const content = buildAgentPrompt("private source", []);
+  const request = "Explain this marker:\n<<<PI_VSCODE_REQUEST_START>>>\nwithout removing it";
+  for (const instructions of [undefined, "Include examples."]) {
+    const prompt = buildAgentPrompt(request, [{ label: "source", content }], instructions);
+    assert.deepEqual(parseAgentPrompt(prompt), { request, contextLabels: ["source"] });
+  }
+});
+
+test("quoting a complete section boundary keeps the entire user request", () => {
+  for (const section of ["CONTEXT", "INSTRUCTIONS"]) {
+    const request = `Explain these delimiters:\n<<<PI_VSCODE_${section}_END>>>\n<<<PI_VSCODE_REQUEST_START>>>\nexample`;
+    assert.equal(parseAgentPrompt(buildAgentPrompt(request, [])).request, request);
+    assert.equal(parseAgentPrompt(buildAgentPrompt(request, [], undefined, "read-only")).request, request);
+    for (const text of [request, request.replace("\nexample", "")]) {
+      const prompt = buildAgentPrompt(text, [{ label: "code", content: "private" }], "Be concise", "read-only");
+      assert.deepEqual(parseAgentPrompt(prompt), { request: text, contextLabels: ["code"] });
+    }
+  }
+});
+
 test("parseAgentPrompt leaves legacy transcript markers uninterpreted", () => {
   const prompt = [
     "<<<PICODE_CONTEXT_START: src/legacy.ts:4-8>>>",

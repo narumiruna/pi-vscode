@@ -47,7 +47,7 @@ The installer and extension activation remove only the legacy global bridge file
 New installations do not create files under `~/.pi/agent`.
 
 After either installation method or an update, run **Developer: Reload Window**.
-Sidebar sessions and **More… → Open in Terminal** load the bundled bridge automatically.
+Sidebar sessions, Pi editor tabs and **More… → Open in Terminal** load the bundled bridge automatically.
 For ordinary integrated terminals, see [Extension bridge](#extension-bridge).
 
 ## Upgrade from the old extension ID
@@ -231,7 +231,7 @@ Selecting a row or reading earlier history is not enough.
 
 #### Capacity, closing, and reload
 
-The Sidebar and editor tabs share a limit of **one Primary session and up to eight additional sessions**.
+The Sidebar and editor tabs share **nine session slots** per window.
 Idle sessions and sessions with unverified cleanup count toward this limit.
 At capacity, close a session before opening another.
 
@@ -239,29 +239,36 @@ New and saved Sidebar sessions open without confirmation.
 Pi does not automatically create a worktree or isolate files.
 Concurrent tools can change the same files, so review Source Control and checkpoint warnings.
 
-- **Close an auxiliary session:** If a restore failed, keep its protected recovery data before closing.
+- **Close a Sidebar session:** If a restore failed, keep its protected recovery data before closing.
   Choose **Close Session** and confirm to stop the work and discard unsent text and attachments held only in memory.
   Saved Pi history remains available.
   The slot becomes available after verified cleanup.
-  You cannot close **Primary** this way.
+  Pi selects the previous conversation, or shows **Sessions** if you close the last one.
+  If the terminal owns this session, return ownership before closing it.
 - **If cleanup is uncertain:** The slot, session file, and exclusive workspace actions stay blocked until reload.
   Inspect and stop residual processes before reloading.
   Pi does not retry requests automatically.
-- **After reload:** Only **Primary** keeps its restore information.
-  Auxiliary sessions, activity, unread markers, and queued work do not return.
+- **After reload:** Pi can resume the last selected Sidebar conversation if it has a verified saved file.
+  Other open conversations, activity, unread markers, and queued work do not return.
   Resume saved Pi history explicitly.
   Optional [text draft recovery](#text-draft-recovery) uses shared limits across sessions.
 
-#### Primary-only integrations
+#### Which session receives an action?
 
-**Primary** is the session that handles window-wide actions, even when you select another conversation or focus an editor tab.
-Select **Primary** for terminal handoff and recovery, restart, annotations, editor actions, review, repair, debugging, provider authentication, and session transfer or sharing.
-Other sessions show fewer actions in **More…**.
+Select a Sidebar conversation or focus a Pi editor tab before running a command.
+Switching to a source file does not change the Pi target.
+For example, select B, highlight code in a file, and choose **Ask Pi** to attach it to B.
+If no conversation is selected, **Ask Pi** opens a new composer.
+
+Editor actions, review, repair, debugging, restart, annotations, terminal handoff, and session transfer or sharing use the selected session.
+A request, confirmation, or proposal already in progress stays with its original session.
+**Return Pi from Terminal** recovers the handed-off session, even if you selected another one.
+Settings and credentials remain shared.
 Ordinary requests can overlap.
 Direct shell, session and resource changes, Apply, import, and checkpoint restore require exclusive workspace access.
 
 See [Security and Privacy](security.md#concurrent-sidebar-sessions) for origin and writer checks.
-Offline unit, browser, and VS Code 1.146.0 native checks passed; see [current validation and limits](feature-matrix.md#concurrent-sidebar-sessions).
+See [earlier validation and limits](feature-matrix.md#concurrent-sidebar-sessions).
 
 ### Concurrent editor sessions
 
@@ -287,14 +294,14 @@ Restore the original workspace binding or open a new panel for the intended work
 
 Editor tabs do not reopen after a window reload.
 After the panel closes and writer cleanup is verified, resume its saved session from the Sidebar with **Pi: Switch Session** or **More… → Resume Session**.
-Sidebar navigation and [Primary-only integrations](#primary-only-integrations) do not follow editor focus.
+Selecting a Pi editor tab changes the [target for new commands](#which-session-receives-an-action), not the conversation displayed in the Sidebar.
 
 #### Resolve ownership and checkpoint warnings
 
 This window permits only one writer per saved Pi session.
 That protection does not extend to other windows or external Pi processes.
 
-- If cleanup is unverified, the session file, slot, and [exclusive workspace actions](#primary-only-integrations) stay blocked until reload, even after you close the tab.
+- If cleanup is unverified, the session file, slot, and [exclusive workspace actions](#which-session-receives-an-action) stay blocked until reload, even after you close the tab.
   On Windows, a descendant-cleanup warning also blocks exclusive actions.
   Inspect and stop residual processes before reloading.
   Pi does not retry requests automatically.
@@ -310,7 +317,12 @@ Native, remote, platform, reload, and live-provider limits remain separate.
 ### Switch sessions
 
 Run **Pi: Switch Session** and search by title or session ID.
-**Current** marks the selection; **Primary** marks the session that handles window-wide actions.
+The picker and **Sessions** show the session name or, if there is no name, the first user message with text.
+The title shows the request without attached context and uses `/skill:` commands instead of expanded skill instructions.
+If neither a name nor user text is available, the title is `(no messages)`.
+Use **More… → Rename Session** to set a name.
+
+**Current** marks the selected Sidebar conversation.
 Press Enter to select a live conversation or open a saved one; Escape leaves the conversation and composer unchanged.
 If an editor panel owns the selected session, navigation focuses that panel instead.
 
@@ -323,9 +335,13 @@ If an editor panel owns the selected session, navigation focuses that panel inst
 Change these shortcuts in VS Code **Keyboard Shortcuts** if needed.
 The defaults do not run in terminal input or while another Quick Pick is open.
 
-The list includes live Sidebar conversations and up to 100 saved sessions for this workspace.
-Discovery uses the selected session's directory or Primary's directory on the workspace Extension Host.
-It is not a complete search across all Pi stores.
+The list includes live Sidebar conversations from all open folders and up to 100 saved sessions from the selected conversation’s workspace folder.
+Pi looks in the selected conversation’s session directory on the workspace Extension Host.
+If the conversation has no session file yet, Pi can use another live conversation’s session directory or the last known directory for that same folder.
+If a terminal still owns Pi, you can switch between live Sidebar conversations without starting another Pi process.
+If you remove the selected folder, you can still switch to a live conversation in another open, trusted folder.
+To recover a terminal session, reopen its original folder.
+The list is not a complete search across all Pi stores.
 Use **More… → Resume Session** to select a saved file outside this discovered list.
 A session from another workspace or worktree must be opened in its matching VS Code window.
 
@@ -344,7 +360,7 @@ Look above the composer for progress, problems, and recovery actions such as **R
 Choose **Stop** in the composer to cancel work.
 
 Search **More…** for session, display, review, repair, background, and configuration actions.
-Auxiliary Sidebar and editor sessions omit [Primary-only actions](#primary-only-integrations).
+Select a conversation to see its session actions.
 Open **More… → Conversation details** for submission help, file completion, draft recovery, session details, and extension status.
 Press Escape to return to **More…**.
 
@@ -463,7 +479,7 @@ The Pi button in the editor title opens Sessions.
 
 #### Ask about a selection
 
-**Ask About Selection** adds selected text to the **Primary** Sidebar composer without sending it or replacing your draft.
+**Ask About Selection** adds selected text to the [current composer](#which-session-receives-an-action) without sending it or replacing your draft.
 Each time you add a selection, focus returns to the composer.
 Repeat for other selections, then describe what to discuss or change for each file or range.
 Remove references individually or capture the same range again to update its snapshot.
@@ -507,7 +523,7 @@ Otherwise, the completion reads a bounded range around the cursor for the prompt
 
 ### Temporary passage annotations
 
-Only the **Primary** Sidebar agent can use `vscode_annotate` in code or text documents with an open text or diff tab.
+Only the current Pi agent can use `vscode_annotate` in code or text documents with an open text or diff tab.
 Look for whole-line highlights, hovers, and read-only comments at the end of each annotated range.
 In **VS Code Settings → Pi → Editor → Annotation initial state**, choose `collapsed` (default) or `expanded` for `pi.annotations.initialState`.
 The setting applies to new or replaced annotations, not existing comments.
@@ -541,7 +557,7 @@ The temporary editor UI is not persisted; ordinary Pi tool arguments and history
 Use a trusted, file-backed workspace for actions that start processes or make changes.
 The Pi session's working directory must match the active workspace.
 Open an isolated worktree in its own VS Code window before resuming its session.
-For window-wide actions, select [Primary](#primary-only-integrations).
+Select the [target conversation](#which-session-receives-an-action) before starting a workflow.
 
 ### Attach files and context
 
@@ -585,7 +601,8 @@ Entries in **Problems** open immutable text labelled with the review scope and t
 Open the row's Quick Fix (lightbulb) menu and choose **Ask Pi About Finding**.
 **Fix Finding with Pi (Preview)** is available only when the writable target exactly matches the captured after-image.
 These entries are not live diagnostics.
-Run a new review if an action is stale or the Primary Pi client has restarted, even if you reopened the same session.
+To ask about a finding or request a fix, select the conversation that created the review.
+Run a new review if an action is stale or its Pi client has restarted, even if you reopened the same session.
 
 ### Repair and restore
 
@@ -708,16 +725,16 @@ These actions do not restore files, Git state, or external effects.
 
 ### Hand off to a terminal
 
-Choose **Open in Terminal** to move the **Primary** session to a terminal instead of starting a second writer.
-The Sidebar writer stops.
+Choose **Open in Terminal** to move the selected session to a terminal instead of starting a second writer.
+Pi stops the writer for that conversation.
 If cleanup is unverified, inspect remaining processes and confirm again before launch.
 Ordinary attachments and typed drafts remain available during handoff.
 
-The terminal uses the same bridge, read-only policy, and project-resource approval.
-A terminal process can receive the foreground bridge token, but independent background and worktree agents do not.
+The terminal uses the window bridge and retains the read-only policy and project-resource approval.
+Terminal processes can inherit the window bridge token, but not the session's annotation credential.
 In both the Sidebar and the controlled Pi terminal, `!` and `!!` can run without confirmation unless Pi or an installed extension requires it.
 
-Terminal ownership blocks automatic Sidebar startup and survives a window or Extension Host reload.
+Terminal ownership blocks new interactive Pi requests and survives a window or Extension Host reload.
 Cancellation or a failed launch can leave the terminal in control.
 Closing it does not prove that tools or descendants stopped.
 
@@ -1044,10 +1061,10 @@ Read [Security and Privacy](security.md) for trust boundaries and safeguards.
 
 The VS Code extension and bundled Pi bridge communicate over an authenticated local connection.
 
-The bridge provides `vscode_context`, `vscode_code_context`, `vscode_open_file`, and `vscode_notify` for Sidebar sessions, concurrent editor sessions, and Sidebar **Open in Terminal** handoffs.
-Each additional session uses its own authenticated bridge.
-Only **Primary** sets the bridge environment for future integrated terminals.
-The [`vscode_annotate` tool](#temporary-passage-annotations) requires separate private authorization and works only in the **Primary** Sidebar session.
+The bridge provides `vscode_context`, `vscode_code_context`, `vscode_open_file`, and `vscode_notify` for Sidebar sessions, concurrent editor sessions, and **Open in Terminal** handoffs.
+Each interactive session uses its own authenticated bridge.
+Integrated terminals use a separate window bridge that remains available when you close a conversation.
+The [`vscode_annotate` tool](#temporary-passage-annotations) requires separate private authorization and works only in the selected Sidebar or editor session.
 
 ### Load the bridge in an ordinary terminal
 
@@ -1073,4 +1090,4 @@ It provides metadata only; read the file separately for source text.
 The tool is not loaded by independent background/worktree agents.
 
 VS Code extensions in the same Extension Host can activate `narumi.narumi-pi` and call its exported `broadcast(event, data)` API.
-Broadcast targets Primary's existing integration, not the selected auxiliary conversation.
+Broadcast reaches the current conversation and the window’s terminal bridge, not other conversations.

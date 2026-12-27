@@ -7,6 +7,8 @@ const mock = installVscodeMock();
 mock.window.registerWebviewViewProvider = () => ({ dispose() {} });
 const { PiChatViewProvider, registerPiSidebar } =
   require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
+const { SessionWindow } = require("../vscode/views/sessionWindow") as typeof import("../vscode/views/sessionWindow");
+const { InteractiveSessionSlots } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { SidebarSessions } =
   require("../vscode/views/sidebarSessions") as typeof import("../vscode/views/sidebarSessions");
 const { WorkspaceChangeTracker } =
@@ -33,6 +35,8 @@ function runtimeFixture(sessionId: string, file?: string) {
     prompt: vi.fn(),
     getMessages: async () => [],
     shutdown: async () => {},
+    clearAnnotations() {},
+    saveRestoreReference: async () => {},
   };
   return {
     runtime,
@@ -60,7 +64,8 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
     entry: undefined as any,
   };
   const b = { ...runtimeFixture("composer-B"), provider: undefined as any, entry: undefined as any };
-  a.provider = registerPiSidebar(context, a.runtime);
+  const window = new SessionWindow();
+  a.provider = registerPiSidebar(context, a.runtime, nullLogger, window);
   b.provider = new PiChatViewProvider(
     context,
     b.runtime,
@@ -73,15 +78,14 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
   // Use the retained-controller fixture pattern; no process or session admission is needed.
   const manager = new SidebarSessions({
     context,
-    primaryRuntime: a.runtime,
-    primary: a.provider,
-    dialogs: {} as any,
+    window,
+    dialogs: { addRuntime: () => ({ dispose() {} }) } as any,
     writers: {} as any,
-    slots: {} as any,
+    slots: new InteractiveSessionSlots(),
     logger: nullLogger,
     createConversation: () => assert.fail("This fixture must not create a runtime"),
   });
-  a.entry = (manager as any).primary;
+  a.entry = (manager as any).selected;
   b.entry = (manager as any).entry(b.runtime, b.provider);
   const posted: any[] = [];
   const makeView = () => {

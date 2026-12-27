@@ -76,8 +76,7 @@ export async function assertSidebarConcurrency(browser, getSidebarHtml, renderSa
         view: sessionsView ? "sessions" : "session",
         resultRevision,
         composer: { ...entries.get(id), contextBlocked: Boolean(options.contextBlocked) },
-        primary: id === a,
-        canClose: id === b,
+        canClose: !sessionsView,
         canStart: Boolean(options.canStart),
       },
       status: options.busy ? "Generating response…" : "Ready",
@@ -123,7 +122,7 @@ export async function assertSidebarConcurrency(browser, getSidebarHtml, renderSa
     assert.equal(await page.locator("#conversation").isVisible(), true);
     assert.equal(await page.locator("#input").inputValue(), "A saved draft");
     assert.equal(await page.locator("#new-session").isEnabled(), true, "busy A must not block admission");
-    assert.equal(await page.locator("#close-sidebar-session").isVisible(), false);
+    assert.equal(await page.locator("#close-sidebar-session").isVisible(), true, "the first conversation can close");
     // Repeated Ask About Selection reveals an already bound conversation, without a new state binding.
     await page.locator("#new-session").focus();
     await post(page, { type: "showSessionDetail", sidebar: { ...envelope(), bindingGeneration: generation - 1 } });
@@ -186,6 +185,7 @@ export async function assertSidebarConcurrency(browser, getSidebarHtml, renderSa
     const bOrigin = envelope();
     await page.locator("#cancel").click();
     assert.deepEqual(await posted(page, "cancel"), [{ type: "cancel", ...bOrigin }]);
+    assert.deepEqual((await posted(page, "focusSession")).at(-1), { type: "focusSession", ...bOrigin });
     await page.locator("#close-sidebar-session").click();
     assert.deepEqual(await posted(page, "closeSidebarSession"), [{ type: "closeSidebarSession", ...bOrigin }]);
     await post(page, staleAState);

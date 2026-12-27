@@ -7,6 +7,8 @@ const mock = installVscodeMock();
 mock.window.registerWebviewViewProvider = () => ({ dispose() {} });
 const { PiChatViewProvider, registerPiSidebar } =
   require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
+const { SessionWindow } = require("../vscode/views/sessionWindow") as typeof import("../vscode/views/sessionWindow");
+const { InteractiveSessionSlots } = require("../pi/sessions") as typeof import("../pi/sessions");
 const { SidebarSessions } =
   require("../vscode/views/sidebarSessions") as typeof import("../vscode/views/sidebarSessions");
 const { WorkspaceChangeTracker } =
@@ -51,6 +53,8 @@ function runtimeFixture(sessionId: string) {
     getMessages: async () => [],
     abort: vi.fn(async () => {}),
     shutdown: async () => {},
+    clearAnnotations() {},
+    saveRestoreReference: async () => {},
   };
   return {
     runtime,
@@ -75,7 +79,8 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
   };
   const a = { ...runtimeFixture("shell-A"), provider: undefined as any, entry: undefined as any };
   const b = { ...runtimeFixture("shell-B"), provider: undefined as any, entry: undefined as any };
-  a.provider = registerPiSidebar(context, a.runtime);
+  const window = new SessionWindow();
+  a.provider = registerPiSidebar(context, a.runtime, nullLogger, window);
   b.provider = new PiChatViewProvider(
     context,
     b.runtime,
@@ -88,15 +93,14 @@ async function fixture(action: (f: any) => Promise<void>): Promise<void> {
   // Register retained controllers directly; runtime admission and process execution are not under test.
   const manager = new SidebarSessions({
     context,
-    primaryRuntime: a.runtime,
-    primary: a.provider,
-    dialogs: {} as any,
+    window,
+    dialogs: { addRuntime: () => ({ dispose() {} }) } as any,
     writers: {} as any,
-    slots: {} as any,
+    slots: new InteractiveSessionSlots(),
     logger: nullLogger,
     createConversation: () => assert.fail("This fixture must not create a runtime"),
   });
-  a.entry = (manager as any).primary;
+  a.entry = (manager as any).selected;
   b.entry = (manager as any).entry(b.runtime, b.provider);
   const requestStarted = manager.requestStarted.bind(manager);
   const started = vi.spyOn(manager, "requestStarted").mockImplementation((controller, id) => {

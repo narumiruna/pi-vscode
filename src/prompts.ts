@@ -67,6 +67,16 @@ export function limitReferenceContent(content: string, remainingCharacters: numb
   return content.slice(0, Math.max(0, Math.min(remainingCharacters, maxCharacters)));
 }
 
+const requestStart = "<<<PI_VSCODE_REQUEST_START>>>";
+const requestEnd = "<<<PI_VSCODE_REQUEST_END>>>";
+
+function lastRequestBoundary(text: string): number {
+  return Math.max(
+    text.lastIndexOf(`<<<PI_VSCODE_CONTEXT_END>>>\n${requestStart}\n`),
+    text.lastIndexOf(`<<<PI_VSCODE_INSTRUCTIONS_END>>>\n${requestStart}\n`),
+  );
+}
+
 export function buildAgentPrompt(
   request: string,
   references: readonly ChatReferenceContext[],
@@ -77,6 +87,9 @@ export function buildAgentPrompt(
   if (policy) {
     sections.push(`<<<PI_VSCODE_POLICY: ${policy}>>>`);
   }
+  // Only a request quoting a complete boundary alongside metadata needs extra framing.
+  if ((references.length || instructions) && lastRequestBoundary(`${request}\n`) >= 0)
+    sections.push(`<<<PI_VSCODE_REQUEST_LENGTH: ${request.length}>>>`);
   for (const reference of references) {
     sections.push(
       `<<<PI_VSCODE_CONTEXT_START: ${reference.label.replace(/[\r\n]+/g, " ")}>>>`,
@@ -87,7 +100,7 @@ export function buildAgentPrompt(
   if (instructions) {
     sections.push("<<<PI_VSCODE_INSTRUCTIONS_START>>>", instructions, "<<<PI_VSCODE_INSTRUCTIONS_END>>>");
   }
-  sections.push("<<<PI_VSCODE_REQUEST_START>>>", request, "<<<PI_VSCODE_REQUEST_END>>>");
+  sections.push(requestStart, request, requestEnd);
   return sections.join("\n");
 }
 
@@ -95,14 +108,25 @@ export function parseAgentPrompt(
   prompt: string,
   maxContextLabels = Number.MAX_SAFE_INTEGER,
 ): { request: string; contextLabels: string[] } {
-  const requestMatch = /<<<PI_VSCODE_REQUEST_START>>>\n([\s\S]*?)\n<<<PI_VSCODE_REQUEST_END>>>\s*$/.exec(prompt);
+  // Only read length metadata before the first attachment. A quoted marker cannot set it.
+  const body = prompt.replace(/^<<<PI_VSCODE_POLICY: read-only>>>\n/, "");
+  const start = `${requestStart}\n`;
+  const end = `\n${requestEnd}`;
+  const trimmed = body.trimEnd();
+  const length = /^<<<PI_VSCODE_REQUEST_LENGTH: (\d+)>>>\n/.exec(body);
+  const framed = length ? trimmed.length - end.length - Number(length[1]) - start.length : -1;
+  // Older prompts have no length. Prefer a request-only envelope or the last boundary after metadata.
+  const offset =
+    framed >= 0 && body.startsWith(start, framed)
+      ? framed
+      : body.indexOf(start, body.startsWith(start) ? 0 : lastRequestBoundary(body));
   const contextLabels: string[] = [];
   for (const match of prompt.matchAll(/<<<PI_VSCODE_CONTEXT_START: ([^\r\n>]*)>>>/g)) {
     if (contextLabels.length >= maxContextLabels) break;
     contextLabels.push(match[1]);
   }
   return {
-    request: requestMatch?.[1] ?? prompt,
+    request: offset >= 0 && trimmed.endsWith(end) ? trimmed.slice(offset + start.length, -end.length) : prompt,
     contextLabels,
   };
 }

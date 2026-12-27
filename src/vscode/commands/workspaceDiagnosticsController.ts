@@ -21,8 +21,10 @@ import { workflowCommand } from "./workflowCommand";
 
 export function registerWorkspaceDiagnostics(
   context: vscode.ExtensionContext,
-  runtime: Pick<VscodeRuntime, "ensureStarted" | "currentState" | "currentCwd">,
-  conversation: PiConversationController,
+  current: () => {
+    readonly runtime: Pick<VscodeRuntime, "ensureStarted" | "currentState" | "currentCwd">;
+    readonly controller: PiConversationController;
+  },
 ): void {
   const previews = registerEditPreviewProvider(context);
   const documents = new WorkflowDocuments();
@@ -37,6 +39,7 @@ export function registerWorkspaceDiagnostics(
   workflowCommand(context, "pi.fixWorkspaceDiagnostics", async () => {
     const release = gate.acquire();
     try {
+      const { runtime, controller } = current();
       const folder = await pickWorkspace();
       if (!folder) return;
       await assertRuntimeTarget(runtime, folder.fsPath);
@@ -129,7 +132,7 @@ export function registerWorkspaceDiagnostics(
             );
           },
           promptReadOnly: async ({ request, context, validate, instructions, onResponse }) => {
-            await conversation.sendRequest(request, [context], {
+            await controller.sendRequest(request, [context], {
               resource: folder,
               policy: "read-only",
               validate,
@@ -148,7 +151,7 @@ export function registerWorkspaceDiagnostics(
             };
             addMultiFileEditProposal(
               previews,
-              conversation,
+              controller,
               {
                 root,
                 workspacePath: folder.fsPath,

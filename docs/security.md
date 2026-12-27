@@ -111,13 +111,14 @@ Pi provider authentication stays in Pi's credential store or provider environmen
 
 ### Bridge access
 
-Primary, each auxiliary Sidebar runtime and each editor runtime have separate bridges on random loopback TCP ports in the same Extension Host environment.
+Each Sidebar runtime, each editor runtime and the integrated terminal environment have separate bridges on random loopback TCP ports in the same Extension Host environment.
 Every request and event subscription requires that bridge's random token.
 
-- Only the stable Primary runtime publishes and clears bridge variables through the terminal environment collection for future integrated terminals.
+- The window publishes the terminal bridge variables through the terminal environment collection.
   Processes in an authenticated terminal can inherit the token.
-- Auxiliary runtimes pass private bridge credentials only to their own Pi launches.
-  Creating, selecting or disposing of an auxiliary runtime cannot replace or clear Primary's terminal environment.
+  Terminal handoff uses this same bridge even if its original editor panel closes.
+- Each interactive runtime passes private bridge credentials only to its own RPC launches.
+  Selecting or closing a conversation cannot replace or clear the terminal environment.
 - Independent background and worktree agents receive neither bridge credentials nor the bridge extension.
 
 The non-secret `PI_VSCODE_BRIDGE_EXTENSION` variable identifies the bridge bundled with the active VSIX.
@@ -130,7 +131,7 @@ Never replay bridge requests or deliver late replies to a replacement session.
 
 ## Concurrent Sidebar Sessions
 
-Selecting a conversation changes only the display.
+Selecting a conversation changes the target of new commands, not work already in progress.
 The original runtime keeps its request, queue, workspace lease, drafts, attachments and pending input.
 Session lists show bounded metadata, not inactive transcripts or images.
 
@@ -174,8 +175,9 @@ The marker is not durable history, a permission signal or proof that work is saf
 
 ### Shared runtime limit and admission
 
-One fixed pool permits **one Primary runtime plus eight additional runtimes** per window.
-Auxiliary Sidebar conversations and editor panels share the eight slots, including retained idle sessions and sessions in cleanup quarantine.
+Sidebar conversations and editor panels share **nine slots** per window, including retained idle sessions and sessions in cleanup quarantine.
+No conversation has a reserved slot.
+The Sessions composer needs a slot before it can launch Pi.
 At capacity, the host rejects creation without evicting active work, losing a draft or changing selection.
 
 Admission requires trust, a matching file-backed canonical workspace and a writer reservation.
@@ -184,7 +186,7 @@ They add no worktree or credential isolation.
 Concurrent checkpoint safeguards apply on admission, before a competing prompt, not when opening the Sessions launcher.
 Failed admission must not start work.
 
-### Closing an auxiliary session
+### Closing a Sidebar session
 
 **Close Session** confirms stopping work and discarding unsent memory-only state without deleting saved Pi history.
 Cancellation leaves the session unchanged.
@@ -196,34 +198,41 @@ Changing the display selection cannot clear that block or transfer it to a diffe
 Inspect and stop residual processes before reload.
 Ordinary agent admission does not certify cleanup or checkpoint attribution.
 
-### Primary authority
+### Command ownership
 
-**Primary** identifies the stable window-service owner, not the selected conversation.
-Focus and selection do not retarget global commands.
-Only Primary owns:
+New commands capture the last selected Sidebar conversation or Pi editor tab.
+Switching to a source file does not change the target.
 
-- Terminal environment publication, handoff and recovery.
-- Restart, annotation authority and existing restore/cache keys.
-- Editor actions, review, repair and debugging.
-- Settings, authentication, transfer, sharing and public bridge broadcast.
-
-The host must enforce these restrictions for auxiliary sessions even when the UI hides the controls.
+- Capture the controller and runtime together before asynchronous work.
+  Never transfer approved context, pending callbacks or proposals to a replacement.
+  Reject an editor action if the same tab replaced its session or client while waiting for input.
+  If a request quotes a full section boundary and includes context or instructions, Pi for VS Code records the request length in UTF-16 code units before those sections.
+  This field separates the request from attachments for display and does not grant permissions.
+  If the last session's folder was removed, closing it creates an empty composer in a remaining trusted folder.
+  If you remove the folder of a Sessions composer, clear its unsent text and attachments before the composer can move.
+  Starting a session from the composer checks its own folder, not the folder of a different live conversation.
+- A settings restart token must match the original runtime, even if two clients report the same session ID and generation.
+- Only the current client can authorize editor annotations.
+  A selection change invalidates the previous client's annotation authority.
+- Terminal recovery follows the handed-off runtime, not the selection.
+  Return ownership before closing that Sidebar conversation.
+  If its editor tab has closed, explicit recovery uses a fresh Sidebar runtime and the persisted ownership record.
 
 ### Retention and shutdown
 
-Activity, unread state, auxiliary transcripts and auxiliary restore references stay in memory only.
-Auxiliary sessions do not restore or replay queued work automatically.
+Only the selected Sidebar conversation updates the existing workspace restore reference and bounded transcript cache.
+Other conversations, activity and unread state stay in memory only.
+Reload does not replay queued work.
 Opted-in text uses the [shared draft store](#composer-draft-recovery-and-history-navigation).
 Hiding or disposing of the webview alone does not stop retained runtimes.
 Extension deactivation shuts down owned runtimes.
 
-Offline unit, browser and VS Code 1.146.0 native checks passed.
-See [current evidence and unverified targets](feature-matrix.md#concurrent-sidebar-sessions).
+See [earlier evidence and unverified targets](feature-matrix.md#concurrent-sidebar-sessions).
 
 ## Concurrent Editor Sessions
 
 **Pi: New Concurrent Session** and the Pi view-title **+** require a trusted, file-backed workspace and explicit shared-file confirmation.
-Editor sessions share [eight additional slots](#shared-runtime-limit-and-admission) with auxiliary Sidebar conversations.
+Editor sessions share [nine slots](#shared-runtime-limit-and-admission) with Sidebar conversations.
 Each panel has its own conversation, pending work and **Stop** control.
 Workspace files, Pi credentials, configuration, resources and session storage remain shared.
 These runtimes are not a sandbox.
@@ -260,12 +269,10 @@ Inspect and stop residual processes before reloading the window.
 No request is retried automatically.
 Writer reservations cannot lock other windows or external Pi processes or prove detached descendants stopped.
 
-### Primary-only actions
+### Editor actions
 
-Editor-panel focus does not retarget Sidebar navigation commands or Primary-owned global integrations.
-The host rejects editor-session terminal handoff, ownership return, restart and annotation requests.
-Only Primary can recover terminal ownership.
-Auxiliary sessions can retry after Primary clears the block.
+[Command ownership](#command-ownership) follows the selected Pi conversation.
+Sidebar navigation still uses the Sidebar list.
 Trust, project-resource approval, read-only enforcement, Preview/Apply, stale-content checks, and exclusive workflow gates remain required.
 
 ### Validation limits
@@ -452,7 +459,7 @@ These gates serialize conflicting extension-owned workflows in this window, not 
 
 ### Discovering and switching sessions
 
-Discovery reads bounded metadata for up to 100 saved sessions in the same workspace from the selected session's directory or Primary's directory.
+Discovery reads bounded metadata for up to 100 saved sessions in the same workspace from the selected Sidebar session's directory or another known session directory in that workspace.
 Live entries remain selectable outside that subset.
 A stale picker or failed discovery cannot authorize a destination.
 
@@ -487,6 +494,7 @@ Reload retains the launch-time executable, options and project-approval decision
 Do not reuse the old extension context after reload.
 Changing the launch decision requires separate explicit restart confirmation.
 Restart opens the captured persistent session directly, without falling back to a fresh session.
+Before the first connection, restart uses the workspace and launch policy of the approved operation, not a newly focused editor.
 Failure can leave Pi disconnected and does not restore old configuration bytes.
 
 Tree retrieval is limited to 2,000 entries and 100 levels.
@@ -500,6 +508,9 @@ Unsummarized navigation alone is not durable across restart in the checked Pi ve
 
 Handoff stops the foreground RPC writer before constructing the terminal.
 It transfers the canonical gate without an unlock/relock gap and holds it until explicit ownership return.
+Closing the originating editor tab leaves the gate with the window until recovery completes.
+Recovery matches the saved canonical root to an open, trusted folder and uses that folder's settings.
+If the folder is missing, reopen it before you retry recovery.
 
 - **Before stopping Pi or launching the terminal**, the extension saves a bounded ownership record with the canonical root and session identity, without credentials.
   The block survives reload.
@@ -547,13 +558,12 @@ The document must be inside the trusted workspace matching the foreground Pi wor
 ### Annotation authority
 
 An ordinary bridge token alone cannot authorize annotations.
-Only the Primary Sidebar RPC client receives a separate random `PI_VSCODE_ANNOTATION_TOKEN` in its launch environment.
+Each interactive RPC client receives its own random `PI_VSCODE_ANNOTATION_TOKEN` in its launch environment.
 
-- Auxiliary Sidebar and editor launches remove that credential.
-  Their runtime host rejects annotation-origin and annotation requests.
+- The host rejects annotation-origin and annotation requests from inactive clients.
 - The terminal environment collection never receives the credential.
   Terminal handoff explicitly removes it and background launches remove inherited values.
-- Authorization requires the live Primary client, session and canonical working directory.
+- Authorization requires the current live client, session and canonical working directory.
   Clearing annotations, changes to the session or resources and client replacement invalidate prior authorization.
   Cancelled, disconnected or expired work cannot restore cleared annotations.
 - A read-only question may annotate, but control transitions reject new annotations.
@@ -1033,7 +1043,7 @@ Excluded files stay marked as not reviewed.
 - For branch review, revalidate the selected base OID, merge-base and HEAD independently of dirty index or worktree state.
 
 Git Review rechecks the snapshot during request preparation and before publishing findings.
-It rejects a replacement Primary client even if that client reports the same session ID.
+It rejects a replacement client even if that client reports the same session ID.
 These checks are not atomic against external processes.
 Source snapshots require confirmation before transmission.
 Existing Pi history and later tool reads remain separate context.
@@ -1318,7 +1328,7 @@ Attachment restoration fails atomically if newer draft attachments have consumed
 
 Text draft retention is off until the user accepts a workspace-specific non-secret storage notice.
 VS Code workspace storage keeps opted-in text separate from transcripts and outside Settings Sync.
-Primary, auxiliary Sidebar and editor composers share consent and aggregate limits, even for sessions with memory-only transcripts.
+Sidebar and editor composers share consent and aggregate limits, even for sessions with memory-only transcripts.
 
 ### Stored records and expiry
 

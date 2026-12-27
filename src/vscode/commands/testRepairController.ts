@@ -13,8 +13,10 @@ import { workflowCommand } from "./workflowCommand";
 
 export function registerTestRepair(
   context: vscode.ExtensionContext,
-  runtime: Pick<VscodeRuntime, "ensureStarted" | "currentState" | "currentCwd">,
-  conversation: PiConversationController,
+  current: () => {
+    readonly runtime: Pick<VscodeRuntime, "ensureStarted" | "currentState" | "currentCwd">;
+    readonly controller: PiConversationController;
+  },
 ): void {
   const documents = new WorkflowDocuments();
   context.subscriptions.push(documents);
@@ -23,6 +25,7 @@ export function registerTestRepair(
     if (active) throw new Error("A test repair invocation is already active.");
     active = true;
     try {
+      const { runtime, controller } = current();
       const folder = await pickWorkspace();
       if (!folder) return;
       await assertRuntimeTarget(runtime, folder.fsPath);
@@ -127,13 +130,13 @@ export function registerTestRepair(
         inspect: (label, text) => documents.inspect(label, text),
         inspectForTransmission: (text, limit) => inspectForTransmission(documents, "Test repair context", text, limit),
         promptReadOnly: ({ request, context, validate, instructions }) =>
-          conversation.sendRequest(request, [context], {
+          controller.sendRequest(request, [context], {
             resource: folder,
             policy: "read-only",
             validate,
             instructions,
           }),
-        addEditProposal: (input) => conversation.addEditProposal(input),
+        addEditProposal: (input) => controller.addEditProposal(input),
         preview: async (text) => {
           releasePreview();
           preview = documents.create("test-repair-preview", text);

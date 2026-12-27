@@ -248,7 +248,7 @@ test("pending dialogs/queues, terminal ownership, trust, virtual workspaces and 
         assert.equal(f.runtime.hasPendingExtensionDialogs, true);
       }
       if (state === "queue") f.internal.state.queue = { steering: ["pending"], followUp: [] };
-      if (state === "terminal") f.internal.control.terminal = { root: f.root, release() {} };
+      if (state === "terminal") f.internal.control.persistedOwnership = { version: 1, root: f.root };
       if (state === "trust") vscode.workspace.isTrusted = false;
       if (state === "virtual") f.folder.uri = { scheme: "virtual" };
       if (state === "lock") release = acquireOperation(f.root, "Apply/import/restore");
@@ -256,7 +256,7 @@ test("pending dialogs/queues, terminal ownership, trust, virtual workspaces and 
       release();
       f.runtime.invalidateExtensionDialogs();
       f.internal.state.queue = undefined;
-      f.internal.control.terminal = undefined;
+      f.internal.control.persistedOwnership = undefined;
       vscode.workspace.isTrusted = true;
       f.folder.uri = MockUri.file(f.root);
     }

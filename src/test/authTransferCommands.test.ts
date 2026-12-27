@@ -19,6 +19,8 @@ mock.CancellationTokenSource = class {
   }
   dispose() {}
 };
+const { registerPiCompatibility } =
+  require("../vscode/commands/piCompatibility") as typeof import("../vscode/commands/piCompatibility");
 const { registerProviderAuthentication } =
   require("../vscode/commands/providerAuth") as typeof import("../vscode/commands/providerAuth");
 const { registerSessionTransfer } =
@@ -152,11 +154,72 @@ async function fixture() {
   };
 }
 
+test("auth and transfer capture the selected workspace before asynchronous checks", async () => {
+  const f = await fixture();
+  try {
+    vi.stubEnv("PI_CODING_AGENT_DIR", "relative-store");
+    const other = { ...f.runtime, currentCwd: path.join(f.root, "other") };
+    let selected = other;
+    const currentRuntime = vi.fn(() => selected);
+    registerProviderAuthentication(f.context, currentRuntime);
+    registerSessionTransfer(f.context, currentRuntime);
+    assert.equal(currentRuntime.mock.calls.length, 0);
+
+    mock.window.showQuickPick = async (items: unknown[]) => items[0];
+    mock.window.showWarningMessage = async () => "Remove Credential";
+    selected = f.runtime;
+    const signOut = mock.registrations.get("pi.signOutProvider")();
+    selected = other;
+    await signOut;
+    const logout = f.requests.at(-1);
+    assert.ok(logout?.operation === "logout");
+    assert.equal(logout.agentDir, path.join(f.root, "relative-store"));
+
+    const defaults: string[] = [];
+    mock.window.showSaveDialog = async (options: vscode.SaveDialogOptions) => {
+      assert.ok(options.defaultUri);
+      defaults.push(options.defaultUri.fsPath);
+      return undefined;
+    };
+    const exporting = mock.registrations.get("pi.exportSession")();
+    selected = f.runtime;
+    await exporting;
+    await mock.registrations.get("pi.exportSession")();
+    assert.deepEqual(defaults, [path.join(other.currentCwd, "pi-session.html"), path.join(f.root, "pi-session.html")]);
+    assert.equal(currentRuntime.mock.calls.length, 3);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("compatibility handoff stays with its original session through approval and cancellation", async () => {
+  const f = await fixture();
+  try {
+    const first = { ...f.runtime, openInTerminal: vi.fn(async () => {}) };
+    const second = { ...f.runtime, openInTerminal: vi.fn(async () => {}) };
+    let selected = first;
+    registerPiCompatibility(f.context, () => selected);
+    const compatibility = mock.registrations.get("pi.extensionUiCompatibility");
+    selected = second;
+    mock.window.showInformationMessage = async () => {
+      selected = first;
+      return "Hand Off to Terminal";
+    };
+    await compatibility();
+    mock.window.showInformationMessage = async () => undefined;
+    await compatibility();
+    assert.equal(first.openInTerminal.mock.calls.length, 0);
+    assert.equal(second.openInTerminal.mock.calls.length, 1);
+  } finally {
+    await f.cleanup();
+  }
+});
+
 test("registering native auth/transfer commands or opening metadata never authenticates", async () => {
   const f = await fixture();
   try {
-    registerProviderAuthentication(f.context, f.runtime);
-    registerSessionTransfer(f.context, f.runtime);
+    registerProviderAuthentication(f.context, () => f.runtime);
+    registerSessionTransfer(f.context, () => f.runtime);
     assert.equal(f.requests.length, 0);
     assert.ok(mock.registrations.has("pi.signInProvider"));
     assert.ok(mock.registrations.has("pi.signOutProvider"));
@@ -177,7 +240,7 @@ test("registering native auth/transfer commands or opening metadata never authen
 test("credential inputs use dedicated native masking, redirects remain complete and no secrets enter notices", async () => {
   const f = await fixture();
   try {
-    registerProviderAuthentication(f.context, f.runtime);
+    registerProviderAuthentication(f.context, () => f.runtime);
     mock.window.showQuickPick = async (items: any[]) => items[0];
     mock.window.showWarningMessage = async (message: string) => {
       f.notices.push(message);
@@ -211,7 +274,7 @@ test("credential inputs use dedicated native masking, redirects remain complete 
 test("stale auth confirmation cannot write credentials or open a browser", async () => {
   const f = await fixture();
   try {
-    registerProviderAuthentication(f.context, f.runtime);
+    registerProviderAuthentication(f.context, () => f.runtime);
     mock.window.showQuickPick = async (items: any[]) => items[0];
     mock.window.showWarningMessage = async () => {
       f.stale();
@@ -229,7 +292,7 @@ test("stale auth confirmation cannot write credentials or open a browser", async
 test("same-host provider operations serialize the selected Pi store across workspaces", async () => {
   const f = await fixture();
   try {
-    registerProviderAuthentication(f.context, f.runtime);
+    registerProviderAuthentication(f.context, () => f.runtime);
     let release: (() => void) | undefined;
     let entered: (() => void) | undefined;
     const started = new Promise<void>((resolve) => {
@@ -266,7 +329,7 @@ test("relative auth store uses the selected workspace, not the Extension Host wo
   const f = await fixture();
   try {
     vi.stubEnv("PI_CODING_AGENT_DIR", "relative-auth-store");
-    registerProviderAuthentication(f.context, f.runtime);
+    registerProviderAuthentication(f.context, () => f.runtime);
     await mock.registrations.get("pi.signInProvider")();
     assert.equal(f.requests[0]?.operation, "discover");
     assert.equal(
@@ -287,7 +350,7 @@ test("auth store alias retarget after approval rejects login against another sto
     await mkdir(second);
     await symlink(first, alias);
     vi.stubEnv("PI_CODING_AGENT_DIR", alias);
-    registerProviderAuthentication(f.context, f.runtime);
+    registerProviderAuthentication(f.context, () => f.runtime);
     mock.window.showQuickPick = async (items: any[]) => items[0];
     mock.window.showWarningMessage = async () => {
       await unlink(alias);
@@ -307,7 +370,7 @@ test("auth store alias retarget after approval rejects login against another sto
 test("metadata discovery has native cancellation before any credential operation", async () => {
   const f = await fixture();
   try {
-    registerProviderAuthentication(f.context, f.runtime);
+    registerProviderAuthentication(f.context, () => f.runtime);
     mock.window.withProgress = async (_options: unknown, action: any) =>
       action({}, { isCancellationRequested: true, onCancellationRequested: () => ({ dispose() {} }) });
     vi.mocked(helper.runIsolatedPiHelper).mockImplementation(
@@ -329,7 +392,7 @@ test("metadata discovery has native cancellation before any credential operation
 test("cancelled local export selection writes nothing and launches no helper", async () => {
   const f = await fixture();
   try {
-    registerSessionTransfer(f.context, f.runtime);
+    registerSessionTransfer(f.context, () => f.runtime);
     mock.window.showQuickPick = async (items: any[]) => items[1];
     await mock.registrations.get("pi.exportSession")();
     assert.deepEqual(await readdir(f.root), ["source.jsonl"]);
@@ -341,7 +404,7 @@ test("cancelled local export selection writes nothing and launches no helper", a
 test("local active-branch export is exact and collision-safe; HTML keeps Pi's own renderer", async () => {
   const f = await fixture();
   try {
-    registerSessionTransfer(f.context, f.runtime);
+    registerSessionTransfer(f.context, () => f.runtime);
     const output = path.join(f.root, "export.jsonl");
     mock.window.showQuickPick = async (items: any[]) => items[1];
     mock.window.showSaveDialog = async () => mock.Uri.file(output);
@@ -392,7 +455,7 @@ for (const operation of ["html", "jsonl", "import", "share", "failed-html"] as c
       mock.window.showTextDocument = async (document: vscode.TextDocument) => {
         inspected = document.getText();
       };
-      registerSessionTransfer(f.context, f.runtime);
+      registerSessionTransfer(f.context, () => f.runtime);
       const output = path.join(
         physical,
         operation === "html" || operation === "failed-html" ? "export.html" : "export.jsonl",
@@ -441,7 +504,7 @@ for (const operation of ["html", "jsonl", "import", "share", "failed-html"] as c
 test("cancelled import activation retains a unique copy and source, without clearing the old draft/history", async () => {
   const f = await fixture();
   try {
-    registerSessionTransfer(f.context, f.runtime);
+    registerSessionTransfer(f.context, () => f.runtime);
     mock.window.showOpenDialog = async () => [mock.Uri.file(f.source)];
     mock.window.showWarningMessage = async (message: string) => {
       f.notices.push(message);
@@ -467,7 +530,7 @@ test("cancelled import activation retains a unique copy and source, without clea
 test("stale import approval cannot copy or activate; unsafe Radius route stays blocked", async () => {
   const f = await fixture();
   try {
-    registerSessionTransfer(f.context, f.runtime);
+    registerSessionTransfer(f.context, () => f.runtime);
     mock.window.showOpenDialog = async () => [mock.Uri.file(f.source)];
     mock.window.showWarningMessage = async () => {
       f.stale();
@@ -480,6 +543,40 @@ test("stale import approval cannot copy or activate; unsafe Radius route stays b
     await f.cleanup();
   }
 });
+test("a second session's share inspection cannot expire the first session's payload", async () => {
+  const f = await fixture();
+  try {
+    let provider: vscode.TextDocumentContentProvider | undefined;
+    mock.workspace.registerTextDocumentContentProvider = (
+      _scheme: string,
+      value: vscode.TextDocumentContentProvider,
+    ) => {
+      provider = value;
+      return { dispose() {} };
+    };
+    let selected = f.runtime;
+    registerSessionTransfer(f.context, () => selected);
+    const inspect = mock.registrations.get("pi.shareSession");
+    const contents: string[] = [];
+    mock.workspace.openTextDocument = async (uri: vscode.Uri) => {
+      if (selected === f.runtime) {
+        selected = { ...f.runtime };
+        await inspect();
+      }
+      return { getText: () => provider?.provideTextDocumentContent(uri, {} as vscode.CancellationToken) };
+    };
+    mock.window.showTextDocument = async (document: vscode.TextDocument) => {
+      contents.push(document.getText());
+    };
+    mock.window.showQuickPick = async (items: { action?: string }[]) =>
+      items.some((item) => item.action === "upload") ? undefined : items[0];
+    await inspect();
+    assert.deepEqual(contents, [f.bytes.toString(), f.bytes.toString()]);
+  } finally {
+    await f.cleanup();
+  }
+});
+
 test("share inspection is exact/read-only/network-free; cancelled final approval cannot upload", async () => {
   const f = await fixture();
   try {
@@ -499,7 +596,7 @@ test("share inspection is exact/read-only/network-free; cancelled final approval
     mock.window.showTextDocument = async (document: vscode.TextDocument) => {
       inspected = document.getText();
     };
-    registerSessionTransfer(f.context, f.runtime);
+    registerSessionTransfer(f.context, () => f.runtime);
     let step = 0;
     mock.window.showQuickPick = async (items: any[]) => items[step++ === 0 ? 0 : step === 2 ? 0 : 2];
     const upload = vi.spyOn(share, "uploadSessionGist").mockResolvedValue("https://gist.github.com/fixture/abcd");
@@ -523,7 +620,7 @@ test("import into an externally resumed session uses Pi's configured directory, 
       ...(await query(...args)),
       sessionDir: configured,
     }));
-    registerSessionTransfer(f.context, f.runtime);
+    registerSessionTransfer(f.context, () => f.runtime);
     mock.window.showOpenDialog = async () => [mock.Uri.file(f.source)];
     mock.window.showWarningMessage = async () => "Import Copy";
     await mock.registrations.get("pi.importSession")();
@@ -539,7 +636,7 @@ test("import into an externally resumed session uses Pi's configured directory, 
 test("same-leaf persisted body mismatch rejects export before SDK handoff", async () => {
   const f = await fixture();
   try {
-    registerSessionTransfer(f.context, f.runtime);
+    registerSessionTransfer(f.context, () => f.runtime);
     await writeFile(f.source, f.bytes.toString().replace("fixture-secret", "changed-body"));
     mock.window.showQuickPick = async (items: any[]) => items[1];
     mock.window.showSaveDialog = async () => mock.Uri.file(path.join(f.root, "export.jsonl"));
@@ -564,7 +661,7 @@ test("same-leaf in-memory change after upload approval rejects the inspected pay
     mock.workspace.registerTextDocumentContentProvider = () => ({ dispose() {} });
     mock.workspace.openTextDocument = async (uri: vscode.Uri) => ({ uri, getText: () => f.bytes.toString() });
     mock.window.showTextDocument = async () => {};
-    registerSessionTransfer(f.context, f.runtime);
+    registerSessionTransfer(f.context, () => f.runtime);
     let step = 0;
     mock.window.showQuickPick = async (items: any[]) => items[step++ === 0 ? 0 : step === 2 ? 0 : 2];
     mock.window.showWarningMessage = async (message: string) => {
@@ -584,7 +681,7 @@ test("same-leaf in-memory change after upload approval rejects the inspected pay
 test("Radius is an explicit blocked destination with no helper or upload request", async () => {
   const f = await fixture();
   try {
-    registerSessionTransfer(f.context, f.runtime);
+    registerSessionTransfer(f.context, () => f.runtime);
     mock.window.showQuickPick = async (items: any[]) => items[1];
     const upload = vi.spyOn(share, "uploadSessionGist");
     await mock.registrations.get("pi.shareSession")();

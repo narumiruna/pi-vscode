@@ -34,10 +34,39 @@ interface DiagnosticCommandTarget {
   readonly diagnostic: vscode.Diagnostic;
 }
 
-export function registerEditorActions(
-  context: vscode.ExtensionContext,
-  conversation: PiEditorConversationController,
-): void {
+interface EditorSession {
+  readonly controller: PiEditorConversationController;
+  readonly runtime: {
+    readonly clientGeneration: number;
+    readonly currentState: { readonly sessionId?: string; readonly sessionFile?: string };
+  };
+}
+
+interface EditorTarget {
+  readonly controller: PiEditorConversationController;
+  readonly assertCurrent: () => void;
+}
+
+// Focus may move to a peer, but a tab can also replace its session without replacing its controller.
+function captureEditorTarget({ controller, runtime }: EditorSession): EditorTarget {
+  const generation = runtime.clientGeneration;
+  const { sessionId, sessionFile } = runtime.currentState;
+  return {
+    controller,
+    assertCurrent() {
+      const state = runtime.currentState;
+      if (
+        (generation && runtime.clientGeneration !== generation) ||
+        (sessionId && state.sessionId !== sessionId) ||
+        (sessionFile && state.sessionFile !== sessionFile)
+      )
+        throw new Error("The Pi session changed. Run the editor action again.");
+    },
+  };
+}
+
+export function registerEditorActions(context: vscode.ExtensionContext, current: () => EditorSession): void {
+  const target = () => captureEditorTarget(current());
   const previews = registerEditPreviewProvider(context);
   const selectionActionKind = vscode.CodeActionKind.RefactorRewrite.append("pi");
   context.subscriptions.push(
@@ -47,15 +76,19 @@ export function registerEditorActions(
     vscode.languages.registerCodeActionsProvider("*", new PiSelectionCodeActionProvider(selectionActionKind), {
       providedCodeActionKinds: [selectionActionKind],
     }),
-    vscode.commands.registerCommand("pi.modifySelection", () => modifySelection(previews, conversation)),
-    vscode.commands.registerCommand("pi.inlineEdit", () => inlineEdit(previews, conversation)),
-    vscode.commands.registerCommand("pi.quickFix", (target?: unknown) => quickFix(previews, conversation, target)),
+    vscode.commands.registerCommand("pi.modifySelection", () => modifySelection(previews, target())),
+    vscode.commands.registerCommand("pi.inlineEdit", () => inlineEdit(previews, target())),
+    vscode.commands.registerCommand("pi.quickFix", (diagnostic?: unknown) => quickFix(previews, target(), diagnostic)),
     vscode.commands.registerCommand("pi.explainSelection", () =>
-      answerPreset(conversation, "Explain Selection", "Explain this code, including its behavior and assumptions."),
+      answerPreset(
+        target().controller,
+        "Explain Selection",
+        "Explain this code, including its behavior and assumptions.",
+      ),
     ),
     vscode.commands.registerCommand("pi.reviewSelection", () =>
       answerPreset(
-        conversation,
+        target().controller,
         "Review Selection",
         "Review this code for correctness, security, maintainability, performance, and missing tests. Prioritize actionable findings.",
       ),
@@ -63,7 +96,7 @@ export function registerEditorActions(
     vscode.commands.registerCommand("pi.fixSelection", () =>
       previewPreset(
         previews,
-        conversation,
+        target(),
         "Fix Selection (Preview)",
         "Fix bugs and diagnostics in this code while preserving intended behavior.",
       ),
@@ -71,7 +104,7 @@ export function registerEditorActions(
     vscode.commands.registerCommand("pi.documentSelection", () =>
       previewPreset(
         previews,
-        conversation,
+        target(),
         "Document Selection (Preview)",
         "Add or improve idiomatic documentation for this code without changing its behavior.",
       ),
@@ -79,12 +112,12 @@ export function registerEditorActions(
     vscode.commands.registerCommand("pi.generateTests", () =>
       previewPreset(
         previews,
-        conversation,
+        target(),
         "Generate Tests (Preview)",
         "Keep the selected code and append comprehensive idiomatic tests that cover normal behavior and important edge cases.",
       ),
     ),
-    vscode.commands.registerCommand("pi.suggestNextEdit", () => suggestNextEdit(previews, conversation)),
+    vscode.commands.registerCommand("pi.suggestNextEdit", () => suggestNextEdit(previews, target())),
   );
 }
 
@@ -110,17 +143,14 @@ async function answerPreset(
   }
 }
 
-async function modifySelection(
-  previews: EditPreviewProvider,
-  conversation: PiEditorConversationController,
-): Promise<void> {
+async function modifySelection(previews: EditPreviewProvider, conversation: EditorTarget): Promise<void> {
   const snapshot = captureEditTarget();
   if (snapshot) {
     await preparePreviewEdit(previews, conversation, snapshot, "Modify Selection (Preview)", "", true);
   }
 }
 
-async function inlineEdit(previews: EditPreviewProvider, conversation: PiConversationController): Promise<void> {
+async function inlineEdit(previews: EditPreviewProvider, conversation: EditorTarget): Promise<void> {
   const snapshot = captureEditTarget();
   if (!snapshot) {
     return;
@@ -138,11 +168,7 @@ async function inlineEdit(previews: EditPreviewProvider, conversation: PiConvers
   }
 }
 
-async function quickFix(
-  previews: EditPreviewProvider,
-  conversation: PiConversationController,
-  target?: unknown,
-): Promise<void> {
+async function quickFix(previews: EditPreviewProvider, conversation: EditorTarget, target?: unknown): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
     await vscode.window.showWarningMessage("Open a text editor before requesting a Pi quick fix.");
@@ -201,7 +227,7 @@ function findCurrentDiagnostic(
   );
 }
 
-async function suggestNextEdit(previews: EditPreviewProvider, conversation: PiConversationController): Promise<void> {
+async function suggestNextEdit(previews: EditPreviewProvider, conversation: EditorTarget): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
     await vscode.window.showWarningMessage("Open a text editor before requesting a next edit suggestion.");
@@ -231,7 +257,7 @@ async function suggestNextEdit(previews: EditPreviewProvider, conversation: PiCo
 
 async function previewPreset(
   previews: EditPreviewProvider,
-  conversation: PiEditorConversationController,
+  conversation: EditorTarget,
   label: string,
   instruction: string,
 ): Promise<void> {
@@ -243,13 +269,14 @@ async function previewPreset(
 
 async function preparePreviewEdit(
   previews: EditPreviewProvider,
-  conversation: PiEditorConversationController,
+  { controller: conversation, assertCurrent }: EditorTarget,
   snapshot: SelectionSnapshot,
   label: string,
   instruction: string,
   requiresInput = false,
 ): Promise<void> {
   const validate = () => {
+    assertCurrent();
     if (snapshot.document.isClosed || snapshot.document.version !== snapshot.version) {
       throw new Error("The document changed or closed. Run the selection action again before sending.");
     }
@@ -276,7 +303,7 @@ async function preparePreviewEdit(
 
 async function previewEdit(
   previews: EditPreviewProvider,
-  conversation: PiConversationController,
+  { controller: conversation, assertCurrent }: EditorTarget,
   snapshot: SelectionSnapshot,
   instruction: string,
 ): Promise<void> {
@@ -284,8 +311,10 @@ async function previewEdit(
     if (!(await isDocumentWritable(snapshot.document))) {
       throw new Error("Pi edits are unavailable for read-only documents.");
     }
+    assertCurrent();
     let responseError: unknown;
     await conversation.sendRequest(instruction, [buildSelectionReference(snapshot.context)], {
+      validate: assertCurrent,
       instructions: editInstructions,
       resource: snapshot.document.uri,
       policy: "read-only",

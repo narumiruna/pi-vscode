@@ -5,7 +5,8 @@ import path from "node:path";
 import type { MockInstance } from "vitest";
 import type * as vscode from "vscode";
 import type { EditorAnnotations } from "../editorAnnotations";
-import type { PiRpcClientOptions, PiRpcEvent, PiRpcClient as RpcClient } from "../pi/rpc";
+import { type PiRpcClientOptions, type PiRpcEvent, packagedCommands, type PiRpcClient as RpcClient } from "../pi/rpc";
+import { externalOwnershipKey } from "../pi/runtime";
 import type { PiRuntimeControl } from "../pi/runtime/control";
 import type { ExtensionDialogRequest } from "../pi/sessions";
 import { SessionInUseError, SessionWriters } from "../pi/sessions";
@@ -56,7 +57,6 @@ interface RuntimeInternals {
   bridge: { dispose: () => void; start: () => Promise<NodeJS.ProcessEnv> };
   annotations: EditorAnnotations;
   annotationLaunch: { credential: string } | undefined;
-  annotationScope: string;
   annotationRequest: (method: string, params: Record<string, unknown>, cancelled: () => boolean) => Promise<unknown>;
   bridgeEnvironment: () => Promise<NodeJS.ProcessEnv>;
   createAndStartClient: (file: string) => Promise<void>;
@@ -74,6 +74,7 @@ interface RuntimeHandle {
   reads: string[];
   writes: { key: string; value: unknown }[];
   saved: Map<string, unknown>;
+  workspaceState: { update(key: string, value: unknown): Promise<void> };
   environment: Map<string, string>;
   environmentChanges: string[];
   collection: { description: string; clear: () => void; replace: (key: string, value: string) => void };
@@ -152,14 +153,25 @@ async function fixture(action: (f: RuntimeFixture) => Promise<void>): Promise<vo
     await writeFile(file, `${JSON.stringify({ type: "session", id: name, cwd: root })}\n`);
     return file;
   };
+  const reads: string[] = [];
+  const writes: { key: string; value: unknown }[] = [];
+  const saved = new Map<string, unknown>();
+  const workspaceState = {
+    get: (key: string) => {
+      reads.push(key);
+      return saved.get(key);
+    },
+    update: async (key: string, value: unknown) => {
+      writes.push({ key, value });
+      saved.set(key, value);
+    },
+  };
   const create = (options: PiRuntimeOptions = { editorSession: true }, storedSession?: string): RuntimeHandle => {
-    const reads: string[] = [];
-    const writes: { key: string; value: unknown }[] = [];
-    const saved = new Map<string, unknown>([[restoreKey, storedSession]]);
-    const environment = new Map([["PRIMARY_BRIDGE", "unchanged"]]);
+    if (storedSession) saved.set(restoreKey, storedSession);
+    const environment = new Map([["WINDOW_BRIDGE", "unchanged"]]);
     const environmentChanges: string[] = [];
     const collection = {
-      description: "Primary bridge environment",
+      description: "Window bridge environment",
       clear: () => {
         environmentChanges.push("clear");
         environment.clear();
@@ -172,16 +184,7 @@ async function fixture(action: (f: RuntimeFixture) => Promise<void>): Promise<vo
     const runtime = createVscodeRuntime(
       {
         extensionUri: MockUri.file(process.cwd()),
-        workspaceState: {
-          get: (key: string) => {
-            reads.push(key);
-            return saved.get(key);
-          },
-          update: async (key: string, value: unknown) => {
-            writes.push({ key, value });
-            saved.set(key, value);
-          },
-        },
+        workspaceState,
         environmentVariableCollection: collection,
       } as unknown as vscode.ExtensionContext,
       undefined,
@@ -192,7 +195,18 @@ async function fixture(action: (f: RuntimeFixture) => Promise<void>): Promise<vo
     internal.bridgeEnvironment = async () => ({});
     const events: PiRpcEvent[] = [];
     runtime.onEvent((event) => events.push(event));
-    return { runtime, internal, reads, writes, saved, environment, environmentChanges, collection, events };
+    return {
+      runtime,
+      internal,
+      reads,
+      writes,
+      saved,
+      environment,
+      environmentChanges,
+      collection,
+      events,
+      workspaceState,
+    };
   };
   const launch = async (file: string, options?: PiRuntimeOptions) => {
     const handle = create(options);
@@ -206,6 +220,20 @@ async function fixture(action: (f: RuntimeFixture) => Promise<void>): Promise<vo
     vi.restoreAllMocks();
     await rm(root, { recursive: true, force: true });
   }
+}
+
+function approveControls() {
+  vi.mocked(PiRpcClient.prototype.getCommands).mockResolvedValue(
+    packagedCommands.map(([name, file]) => ({
+      name,
+      source: "extension",
+      sourceInfo: { path: path.join(process.cwd(), "resources", file) },
+    })),
+  );
+  vi.spyOn(mock.window, "showWarningMessage").mockImplementation(async (_message, _options, action) => action);
+  const terminal = vi.fn((_launch: { env: Record<string, string | null> }) => ({ show() {} }));
+  mock.window.createTerminal = terminal;
+  return terminal;
 }
 
 async function boundWorkspace(
@@ -575,63 +603,40 @@ test("startup rejects a canonical parent symlink alias owned by another runtime"
 });
 
 for (const role of ["editorSession", "sidebarSession"] as const) {
-  test(`${role} startup and shutdown do not read or write primary restore or terminal environment`, async () => {
+  test(`${role} uses private launch credentials without changing the window environment or restoring a peer`, async () => {
     await fixture(async (f) => {
-      const primary = await f.session("primary");
-      const editor = f.create({ [role]: true }, primary);
-      await editor.runtime.initializeControlOwnership();
-      await editor.runtime.initializeBridge();
-      await editor.runtime.ensureStarted();
-      const client = editor.internal.client as RpcClient;
-      assert.equal(clientInternals(client).options.sessionPath, undefined);
-      assert.equal(clientInternals(client).options.env?.PI_VSCODE_ANNOTATION_TOKEN, undefined);
-      assert.notEqual(editor.runtime.currentState.sessionFile, primary);
-      await editor.runtime.shutdown();
-      assert.equal(editor.reads.includes(restoreKey), false);
-      assert.equal(
-        editor.writes.some((write) => write.key === restoreKey),
-        false,
-      );
-      assert.equal(editor.saved.get(restoreKey), primary);
-      assert.deepEqual(editor.environmentChanges, []);
-      assert.deepEqual([...editor.environment], [["PRIMARY_BRIDGE", "unchanged"]]);
-      assert.equal(editor.collection.description, "Primary bridge environment");
+      const previous = await f.session("previous");
+      const peer = f.create({ [role]: true, isCurrent: () => false }, previous);
+      await peer.runtime.initializeBridge();
+      await peer.runtime.ensureStarted();
+      const options = clientInternals(peer.internal.client).options;
+      assert.equal(options.sessionPath, undefined);
+      assert.match(options.env?.PI_VSCODE_ANNOTATION_TOKEN ?? "", /^[a-f0-9]{64}$/);
+      assert.notEqual(peer.runtime.currentState.sessionFile, previous);
+      await peer.runtime.shutdown();
+      assert.equal(peer.reads.includes(restoreKey), false);
+      assert.deepEqual(peer.writes, []);
+      assert.equal(peer.saved.get(restoreKey), previous);
+      assert.deepEqual(peer.environmentChanges, []);
+      assert.deepEqual([...peer.environment], [["WINDOW_BRIDGE", "unchanged"]]);
+      assert.equal(peer.collection.description, "Window bridge environment");
     });
   });
 
-  test(`${role} startup cannot bypass the primary session's persisted terminal ownership`, async () => {
+  test(`${role} observes a surviving terminal marker without caching it or acquiring its gate`, async () => {
     await fixture(async (f) => {
-      const primary = await f.session("primary");
-      const editor = f.create({ [role]: true }, primary);
-      const marker = { version: 1, root: f.root, sessionFile: primary, sessionId: "primary" };
-      editor.saved.set("pi.control.externalOwnership.v1", marker);
-      await editor.runtime.initializeControlOwnership();
-      assert.equal(editor.reads.length, 0, "Additional runtimes must not create a second terminal recovery owner");
-      await assert.rejects(editor.runtime.ensureStarted(), /terminal|uncertain/);
+      const peer = f.create({ [role]: true });
+      peer.saved.set(externalOwnershipKey, { version: 1, root: f.root });
+      await assert.rejects(peer.runtime.ensureStarted(), /terminal/);
+      await assert.rejects(peer.runtime.returnFromTerminal(), /terminal/);
+      assert.equal(peer.runtime.ownsTerminal, false);
       assert.equal(f.start.mock.calls.length, 0);
-      assert.equal(editor.internal.client, undefined);
-      assert.equal(editor.runtime.currentState.connected, false);
-      assert.equal(editor.reads.includes(restoreKey), false);
-      assert.deepEqual(editor.writes, []);
-      await editor.runtime.shutdown();
-      assert.equal(editor.saved.get("pi.control.externalOwnership.v1"), marker);
-      assert.equal(editor.saved.get(restoreKey), primary);
-    });
-  });
-
-  test(`${role} observes ownership recovery without caching the primary marker or taking its gate`, async () => {
-    await fixture(async (f) => {
-      const editor = f.create({ [role]: true });
-      editor.saved.set("pi.control.externalOwnership.v1", { version: 1, root: f.root });
-      await assert.rejects(editor.runtime.ensureStarted(), /terminal/);
-      const releaseBefore = acquireOperation(f.root, "check marker observer");
-      releaseBefore();
-      editor.saved.delete("pi.control.externalOwnership.v1");
-      await editor.runtime.ensureStarted();
-      assert.equal(editor.runtime.currentState.connected, true);
-      const releaseAfter = acquireOperation(f.root, "check recovered runtime");
-      releaseAfter();
-      assert.deepEqual(editor.writes, []);
+      acquireOperation(f.root, "check marker observer")();
+      peer.saved.delete(externalOwnershipKey);
+      await peer.runtime.ensureStarted();
+      assert.equal(peer.runtime.currentState.connected, true);
+      acquireOperation(f.root, "check recovered runtime")();
+      assert.deepEqual(peer.writes, []);
     });
   });
 
@@ -663,12 +668,130 @@ for (const role of ["editorSession", "sidebarSession"] as const) {
   }
 }
 
-test("Primary connects before the session directory exists and saves the restore path after the first write", async () => {
+test("only the selected Sidebar persists its verified session, independent of editor focus", async () => {
+  await fixture(async (f) => {
+    const firstFile = await f.session("first");
+    const secondFile = await f.session("second");
+    let firstSelected = false;
+    const first = f.create(
+      {
+        sidebarSession: true,
+        restoreOnStartup: true,
+        isCurrent: () => false,
+        isSelectedSidebar: () => firstSelected,
+      },
+      firstFile,
+    );
+    const second = f.create({
+      sidebarSession: true,
+      initialSession: { file: secondFile, sessionId: "second" },
+      isSelectedSidebar: () => !firstSelected,
+    });
+    await second.runtime.saveRestoreReference();
+    assert.deepEqual(second.writes, [], "An unopened target is not a verified restore reference");
+    await second.runtime.ensureStarted();
+    assert.equal(first.saved.get(restoreKey), secondFile);
+    await first.runtime.saveRestoreReference();
+    assert.equal(first.saved.get(restoreKey), secondFile);
+    firstSelected = true;
+    await first.runtime.saveRestoreReference();
+    assert.equal(first.saved.get(restoreKey), firstFile, "The first session can be reselected before startup");
+    firstSelected = false;
+    await second.runtime.saveRestoreReference();
+    await first.runtime.ensureStarted();
+    assert.equal(first.runtime.currentState.sessionFile, firstFile);
+    assert.equal(first.saved.get(restoreKey), secondFile);
+    await first.internal.stopClient();
+    await first.runtime.ensureStarted();
+    assert.equal(first.runtime.currentState.sessionFile, firstFile, "Reconnect must not read a peer's restore key");
+
+    const editor = f.create({ editorSession: true, restoreOnStartup: true, isCurrent: () => true });
+    await editor.runtime.ensureStarted();
+    assert.equal(clientInternals(editor.internal.client).options.sessionPath, undefined);
+    await editor.runtime.saveRestoreReference();
+    assert.equal(first.saved.get(restoreKey), secondFile);
+    firstSelected = true;
+    await first.internal.refreshState(false);
+    assert.equal(first.saved.get(restoreKey), firstFile);
+    await second.runtime.saveRestoreReference();
+    assert.equal(first.saved.get(restoreKey), firstFile);
+    const fresh = f.create({ sidebarSession: true, isCurrent: () => true });
+    await fresh.runtime.saveRestoreReference();
+    assert.equal(first.saved.get(restoreKey), undefined);
+  });
+});
+
+test("an empty launcher can clear the restore reference but cannot adopt a terminal or start Pi", async () => {
+  await fixture(async (f) => {
+    let admitted = false;
+    const launcher = f.create(
+      { sidebarSession: true, isCurrent: () => true, isAdmitted: () => admitted },
+      await f.session("closed"),
+    );
+    await launcher.runtime.saveRestoreReference();
+    assert.equal(launcher.saved.get(restoreKey), undefined);
+    launcher.saved.set(externalOwnershipKey, { version: 1, root: f.root });
+    await launcher.runtime.initializeControlOwnership();
+    assert.equal(launcher.runtime.ownsTerminal, false);
+    launcher.saved.delete(externalOwnershipKey);
+    await assert.rejects(launcher.runtime.ensureStarted(), /Select or start/);
+    admitted = true;
+    launcher.internal.bridgeEnvironment = async () => {
+      admitted = false;
+      return {};
+    };
+    await assert.rejects(launcher.runtime.ensureStarted(), /Select or start/);
+    assert.equal(f.start.mock.calls.length, 0);
+  });
+});
+
+test("a cold restore cannot publish an invalid file or overwrite a newer selection during verification", async () => {
+  await fixture(async (f) => {
+    const file = await f.session("cold");
+    const other = await f.session("other");
+    let selected = true;
+    const first = f.create({ sidebarSession: true, restoreOnStartup: true, isCurrent: () => selected }, file);
+    first.saved.set(restoreKey, other);
+    const pending = first.runtime.saveRestoreReference();
+    selected = false;
+    await pending;
+    selected = true;
+    await writeFile(file, "invalid\n");
+    await first.runtime.saveRestoreReference();
+    await assert.rejects(first.runtime.ensureStarted());
+    assert.equal(first.saved.get(restoreKey), other);
+    assert.deepEqual(first.writes, []);
+    assert.equal(f.start.mock.calls.length, 0);
+  });
+});
+
+for (const replaced of [false, true]) {
+  test(`managed missing-session recovery checks the original restore pointer (changed: ${replaced})`, async () => {
+    await fixture(async (f) => {
+      const missing = path.join(f.root, "missing.jsonl");
+      const first = f.create({ sidebarSession: true, restoreOnStartup: true, isCurrent: () => true }, missing);
+      if (replaced) {
+        first.saved.set(restoreKey, await f.session("newer"));
+        await assert.rejects(first.runtime.ensureStarted(), /recovery changed/);
+        assert.deepEqual(first.writes, []);
+        assert.equal(f.start.mock.calls.length, 0);
+      } else {
+        await first.runtime.ensureStarted();
+        assert.equal(first.saved.get(restoreKey), undefined);
+        assert.equal(clientInternals(first.internal.client).options.sessionPath, undefined);
+        assert.equal(f.start.mock.calls.length, 1);
+        assert.ok(first.events.some((event) => event.warningCode === "session-replaced"));
+      }
+    });
+  });
+}
+
+test("The selected Sidebar connects before the session directory exists and saves the path after the first write", async () => {
   await fixture(async (f) => {
     const sessions = path.join(f.root, "sessions");
     const file = path.join(sessions, "new-workspace", "first.jsonl");
     vi.mocked(PiRpcClient.prototype.getState).mockResolvedValue({ sessionFile: file, sessionId: "first" });
-    const primary = f.create({});
+    const primary = f.create({ sidebarSession: true, isCurrent: () => true });
     await primary.runtime.ensureStarted();
     assert.equal(primary.runtime.currentState.connected, true);
     assert.equal(primary.runtime.currentState.sessionFile, file);
@@ -684,7 +807,7 @@ test("Primary connects before the session directory exists and saves the restore
   });
 });
 
-test("primary runtime still restores and updates its own workspace key", async () => {
+test("standalone runtime still restores and updates its own workspace key", async () => {
   await fixture(async (f) => {
     const saved = await f.session("primary");
     const primary = f.create({ editorSession: false }, saved);
@@ -698,44 +821,276 @@ test("primary runtime still restores and updates its own workspace key", async (
 });
 
 for (const role of ["editorSession", "sidebarSession"] as const) {
-  for (const operation of ["restartSessionProcess", "returnFromTerminal", "openInTerminal"] as const) {
-    test(`${role} rejects ${operation} before delegating to primary controls`, async () => {
-      await fixture(async (f) => {
-        const editor = await f.launch(await f.session("editor"), { [role]: true });
-        const delegate = vi.spyOn(editor.internal.control, operation).mockResolvedValue(true);
-        const before = editor.runtime.currentState;
-        await assert.rejects(editor.runtime[operation](), /editor session|sidebar/i);
-        assert.equal(delegate.mock.calls.length, 0);
-        assert.deepEqual(editor.runtime.currentState, before);
-        assert.deepEqual(editor.writes, []);
+  test(`${role} can restart and hand off its own session while peers remain blocked until return`, async () => {
+    await fixture(async (f) => {
+      const terminal = approveControls();
+      const file = await f.session("handoff");
+      const owner = await f.launch(file, {
+        [role]: true,
+        isCurrent: () => true,
+        terminalBridgeEnvironment: { PI_VSCODE_BRIDGE_TOKEN: "window-only" },
       });
+      assert.notEqual(clientInternals(owner.internal.client).options.env?.PI_VSCODE_BRIDGE_TOKEN, "window-only");
+      const peer = await f.launch(await f.session("peer"));
+      const peerClient = peer.internal.client;
+      const original = owner.internal.client;
+      assert.equal(await owner.runtime.restartSessionProcess(), true);
+      assert.notEqual(owner.internal.client, original);
+      assert.equal(owner.runtime.currentState.sessionFile, file);
+      assert.equal(owner.runtime.ownsTerminal, false);
+      await owner.runtime.openInTerminal();
+      assert.equal(terminal.mock.calls.length, 1);
+      assert.equal(terminal.mock.calls[0]?.[0].env.PI_VSCODE_BRIDGE_TOKEN, "window-only");
+      assert.equal(terminal.mock.calls[0]?.[0].env.PI_VSCODE_ANNOTATION_TOKEN, null);
+      assert.equal(owner.internal.client, undefined);
+      assert.equal(owner.runtime.ownsTerminal, true);
+      assert.equal(peer.runtime.ownsTerminal, false);
+      assert.throws(() => acquireOperation(f.root, "competing work"), /hand Pi to terminal/);
+      await assert.rejects(peer.runtime.ensureStarted(), /terminal/);
+      await assert.rejects(peer.runtime.openInTerminal(), /terminal/);
+      await assert.rejects(peer.runtime.restartSessionProcess(), /terminal/);
+      await assert.rejects(peer.runtime.returnFromTerminal(), /terminal/);
+      await assert.rejects(
+        peer.runtime.withSessionTransfer("import", async () => {}),
+        /terminal/,
+      );
+      await assert.rejects(peer.runtime.deleteSessionPermanently(file), /terminal/);
+      assert.equal(peer.internal.client, peerClient);
+      assert.equal(f.transport(peerClient).running, true);
+      assert.equal(await owner.runtime.returnFromTerminal(), true);
+      assert.equal(owner.runtime.ownsTerminal, false);
+      assert.equal(owner.saved.get(externalOwnershipKey), undefined);
+      assert.equal(owner.runtime.currentState.sessionFile, file);
+      await assert.rejects(f.writers.reserve({}, file), SessionInUseError);
+      await peer.runtime.ensureStarted();
+      assert.equal(peer.internal.client, peerClient);
+      assert.deepEqual(owner.environmentChanges, []);
+      acquireOperation(f.root, "after return")();
     });
-  }
+  });
 
-  for (const method of ["annotationOrigin", "annotate"] as const) {
-    test(`${role} rejects ${method} even with current launch credentials`, async () => {
-      await fixture(async (f) => {
-        const editor = await f.launch(await f.session("editor"), { [role]: true });
-        const annotate = vi.spyOn(editor.internal.annotations, "annotate");
-        await assert.rejects(
-          editor.internal.annotationRequest(
-            method,
-            {
-              credential: editor.internal.annotationLaunch?.credential ?? "0".repeat(64),
-              origin: editor.internal.annotationScope,
-              sessionId: editor.runtime.currentState.sessionId,
-              cwd: f.root,
-              path: path.join(f.root, "source.ts"),
-              annotations: [],
-            },
-            () => false,
-          ),
-          /only.*sidebar/i,
-        );
-        assert.equal(annotate.mock.calls.length, 0);
-      });
+  test(`${role} can activate an import without replacing a peer's writer`, async () => {
+    await fixture(async (f) => {
+      const source = await f.session("source");
+      const owned = await f.session("owned");
+      const target = await f.session("target");
+      const session = await f.launch(source, { [role]: true });
+      await f.launch(owned);
+      const activate = (file: string) =>
+        session.runtime.withSessionTransfer("import", (transfer) => transfer.activate(file));
+      await assert.rejects(activate(owned), SessionInUseError);
+      assert.equal(f.switchSession.mock.calls.length, 0);
+      await assert.rejects(f.writers.reserve({}, source), SessionInUseError);
+      await activate(target);
+      assert.equal(session.runtime.currentState.sessionFile, target);
+      await assert.rejects(f.writers.reserve({}, target), SessionInUseError);
+      await f.writers.reserve({}, source);
     });
-  }
+  });
+
+  test(`${role} requires current selection for both annotation origin and use`, async () => {
+    await fixture(async (f) => {
+      let current = false;
+      const session = await f.launch(await f.session("annotate"), { [role]: true, isCurrent: () => current });
+      const other = await f.launch(await f.session("peer"));
+      const credential = clientInternals(session.internal.client).options.env?.PI_VSCODE_ANNOTATION_TOKEN;
+      const foreign = clientInternals(other.internal.client).options.env?.PI_VSCODE_ANNOTATION_TOKEN;
+      assert.notEqual(credential, foreign);
+      const origin = (token = credential) =>
+        session.internal.annotationRequest(
+          "annotationOrigin",
+          { credential: token, sessionId: "annotate", cwd: f.root },
+          () => false,
+        ) as Promise<{ origin: string }>;
+      const annotate = vi
+        .spyOn(session.internal.annotations, "annotate")
+        .mockResolvedValue({ count: 1, visible: true });
+      const apply = (scope: string) =>
+        session.internal.annotationRequest("annotate", { origin: scope, path: "file", annotations: [] }, () => false);
+      await assert.rejects(origin(), /foreground/);
+      current = true;
+      await assert.rejects(origin(foreign), /authorization/);
+      const { origin: scope } = await origin();
+      await apply(scope);
+      current = false;
+      assert.throws(() => annotate.mock.calls[0]?.[1].assertCurrent(), /foreground/);
+      await assert.rejects(apply(scope), /foreground/);
+      session.runtime.clearAnnotations();
+      current = true;
+      await assert.rejects(apply(scope), /expired/);
+      assert.notEqual((await origin()).origin, scope);
+      assert.equal(annotate.mock.calls.length, 1);
+    });
+  });
+}
+
+test("a cold Sidebar restart cannot use another active folder outside the approved lock", async () => {
+  await fixture(async (f) => {
+    approveControls();
+    const { target, other, uri } = await boundWorkspace(f);
+    mock.window.activeTextEditor = { document: { uri } };
+    const session = f.create({ sidebarSession: true, restoreOnStartup: true });
+    assert.equal(session.runtime.currentCwd, other);
+    const release = acquireOperation(target, "another folder's work");
+    try {
+      assert.equal(await session.runtime.restartSessionProcess(), true);
+      const options = clientInternals(session.internal.client).options;
+      assert.equal(options.cwd, other);
+      assert.equal(options.model, "model-b");
+    } finally {
+      release();
+      mock.window.activeTextEditor = undefined;
+    }
+  });
+});
+
+test("native MCP hands the approved runtime to the terminal through the real workspace guards", async () => {
+  await fixture(async (f) => {
+    const { registerNativePiManagement } =
+      require("../vscode/settings/nativePiController") as typeof import("../vscode/settings/nativePiController");
+    const terminal = approveControls();
+    const context = { subscriptions: [] } as unknown as vscode.ExtensionContext;
+    const previous = mock.window.showQuickPick;
+    vi.stubEnv("PI_CODING_AGENT_DIR", path.join(f.root, "agent"));
+    try {
+      const commands = await PiRpcClient.prototype.getCommands();
+      vi.mocked(PiRpcClient.prototype.getCommands).mockResolvedValue([
+        ...commands,
+        { name: "mcp", source: "extension", sourceInfo: { path: "builtin:mcp" } },
+      ]);
+      const owner = await f.launch(await f.session("mcp"), { editorSession: true });
+      registerNativePiManagement(context, () => owner.runtime);
+      mock.window.showQuickPick = async (items: { action: string }[]) =>
+        items.find((item) => item.action === "terminal");
+      await mock.registrations.get("pi.openNativeMcp")();
+      assert.equal(terminal.mock.calls.length, 1);
+      assert.equal(owner.internal.client, undefined);
+      assert.equal(owner.runtime.ownsTerminal, true);
+      assert.equal(await owner.runtime.returnFromTerminal(), true);
+    } finally {
+      mock.window.showQuickPick = previous;
+      for (const item of context.subscriptions) item.dispose();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+test("a cold restart still verifies the selected saved session and packaged commands", async () => {
+  await fixture(async (f) => {
+    approveControls();
+    const file = await f.session("selected");
+    const session = f.create({ sidebarSession: true, initialSession: { file, sessionId: "selected" } });
+    vi.mocked(PiRpcClient.prototype.getCommands).mockResolvedValue([]);
+    await assert.rejects(session.runtime.restartSessionProcess(), /Packaged command/);
+    assert.equal(session.internal.client, undefined);
+    approveControls();
+    assert.equal(await session.runtime.restartSessionProcess(), true);
+    assert.equal(session.runtime.currentState.sessionFile, file);
+  });
+});
+
+test("activation claims a stored marker only once and peers observe its return without holding another gate", async () => {
+  await fixture(async (f) => {
+    approveControls();
+    const first = f.create({ sidebarSession: true, restoreOnStartup: true, isCurrent: () => true });
+    const peer = f.create({ editorSession: true });
+    const file = await f.session("survivor");
+    first.saved.set(externalOwnershipKey, { version: 1, root: f.root, sessionFile: file, sessionId: "survivor" });
+    await Promise.all([first.runtime.initializeControlOwnership(), peer.runtime.initializeControlOwnership()]);
+    assert.equal(first.runtime.ownsTerminal, true);
+    assert.equal(peer.runtime.ownsTerminal, false);
+    assert.throws(() => acquireOperation(f.root, "competing work"), /ownership recovery/);
+    await assert.rejects(peer.runtime.ensureStarted(), /terminal/);
+    await assert.rejects(peer.runtime.returnFromTerminal(), /terminal/);
+    assert.equal(await first.runtime.returnFromTerminal(), true);
+    assert.equal(first.runtime.currentState.sessionFile, file);
+    assert.equal(first.saved.get(restoreKey), file);
+    await peer.runtime.ensureStarted();
+    assert.notEqual(peer.runtime.currentState.sessionFile, file);
+    acquireOperation(f.root, "after recovery")();
+  });
+});
+
+test("closing an editor during a successful marker clear does not leave a detached lock", async () => {
+  await fixture(async (f) => {
+    approveControls();
+    const owner = await f.launch(await f.session("returning"), { editorSession: true });
+    await owner.runtime.openInTerminal();
+    const update = owner.workspaceState.update;
+    owner.workspaceState.update = async (key, value) => {
+      await update(key, value);
+      if (key === externalOwnershipKey && value === undefined) await owner.runtime.shutdown();
+    };
+    assert.equal(await owner.runtime.returnFromTerminal(), true);
+    assert.equal(owner.saved.get(externalOwnershipKey), undefined);
+    acquireOperation(f.root, "after the marker cleared")();
+  });
+});
+
+test("only explicit cold recovery can adopt a disposed editor's handoff", async () => {
+  await fixture(async (f) => {
+    approveControls();
+    const file = await f.session("owner");
+    const owner = await f.launch(file, { editorSession: true });
+    const peer = await f.launch(await f.session("running"), { sidebarSession: true });
+    const running = peer.internal.client;
+    await owner.runtime.openInTerminal();
+    await owner.runtime.shutdown();
+    assert.equal(owner.runtime.ownsTerminal, false);
+    assert.ok(peer.saved.get(externalOwnershipKey));
+    assert.throws(() => acquireOperation(f.root, "apply after editor close"), /hand Pi to terminal/);
+    assert.throws(() => acquireAgentOperation(f.root, "background", () => {}), /hand Pi to terminal/);
+    await peer.runtime.initializeControlOwnership();
+    assert.equal(peer.runtime.ownsTerminal, false);
+    await assert.rejects(peer.runtime.returnFromTerminal(), /terminal/);
+    assert.equal(peer.internal.client, running);
+    assert.equal(f.transport(running).running, true);
+
+    const fresh = f.create({ sidebarSession: true });
+    await assert.rejects(fresh.runtime.returnFromTerminal(), /terminal/);
+    await fresh.runtime.initializeControlOwnership();
+    assert.equal(fresh.runtime.ownsTerminal, true);
+    assert.throws(() => acquireOperation(f.root, "during recovery"), /hand Pi to terminal/);
+    const writer = {};
+    await f.writers.reserve(writer, file);
+    await assert.rejects(fresh.runtime.returnFromTerminal(), /already open/);
+    assert.equal(fresh.runtime.ownsTerminal, true);
+    assert.ok(peer.saved.get(externalOwnershipKey));
+    f.writers.release(writer);
+    assert.equal(await fresh.runtime.returnFromTerminal(), true);
+    acquireOperation(f.root, "after explicit recovery")();
+    assert.equal(fresh.runtime.currentState.sessionFile, file);
+    assert.equal(peer.internal.client, running);
+    assert.equal(f.transport(running).running, true);
+  });
+});
+
+for (const recovery of [false, true]) {
+  test(`startup rechecks terminal ownership after writer reservation (recovery: ${recovery})`, async () => {
+    await fixture(async (f) => {
+      approveControls();
+      const file = await f.session("original");
+      const session = f.create({ sidebarSession: true, restoreOnStartup: true }, file);
+      if (recovery) {
+        session.saved.set(externalOwnershipKey, { version: 1, root: f.root, sessionFile: file, sessionId: "original" });
+        await session.runtime.initializeControlOwnership();
+      }
+      const replacement = { version: 1, root: f.root, sessionFile: await f.session("other"), sessionId: "other" };
+      const reserve = f.writers.reserve.bind(f.writers);
+      vi.spyOn(f.writers, "reserve").mockImplementationOnce(async (owner, target) => {
+        const key = await reserve(owner, target);
+        session.saved.set(externalOwnershipKey, replacement);
+        return key;
+      });
+      await assert.rejects(
+        recovery ? session.runtime.returnFromTerminal() : session.runtime.ensureStarted(),
+        /terminal/i,
+      );
+      assert.equal(f.start.mock.calls.length, 0);
+      assert.equal(session.saved.get(externalOwnershipKey), replacement);
+      await reserve({}, file);
+    });
+  });
 }
 
 test("switch to a sibling-owned session rejects before RPC or UI reset and preserves the source", async () => {

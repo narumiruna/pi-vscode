@@ -34,9 +34,18 @@ let nextRuntimeGeneration = 0;
 
 export interface PiRuntimeOptions<Resource> {
   readonly editorSession?: boolean;
-  /** Auxiliary Sidebar role; primary window services and persistence remain separate. */
   readonly sidebarSession?: boolean;
-  /** Original workspace binding for either additional runtime role. */
+  /** An empty Sessions composer cannot launch Pi until it owns a runtime slot. */
+  readonly isAdmitted?: () => boolean;
+  /** Annotation authority follows the current conversation, including editor tabs. */
+  readonly isCurrent?: () => boolean;
+  /** Sidebar selection is independent of editor focus. */
+  readonly isSelectedSidebar?: () => boolean;
+  /** Only the first Sidebar runtime imports the previous window's restore reference. */
+  readonly restoreOnStartup?: boolean;
+  /** A handed-off terminal can outlive the runtime's private RPC bridge. */
+  readonly terminalBridgeEnvironment?: NodeJS.ProcessEnv;
+  /** Original workspace binding for a managed session. */
   readonly editorWorkspace?: { readonly uri: Resource; readonly root: string };
   /** Cold-start saved target; failure must not substitute a fresh session. */
   readonly initialSession?: { readonly file: string; readonly sessionId?: string };
@@ -77,6 +86,9 @@ export type RuntimeLifecycle<Resource> = Pick<
 export type RuntimeWindow<Resource> = Pick<
   Runtime<Resource>,
   | "initializeControlOwnership"
+  | "ownsTerminal"
+  | "terminalBlocksStartup"
+  | "saveRestoreReference"
   | "initializeBridge"
   | "broadcastToPi"
   | "clearAnnotations"
@@ -157,6 +169,7 @@ export class Runtime<Resource> {
   private requestLog: RuntimeRequestLog | undefined;
   private disposed = false;
   private shutdownPromise: Promise<void> | undefined;
+  private startupSession: string | undefined;
   private rememberedSession: string | undefined;
   private initialSession: PiRuntimeOptions<Resource>["initialSession"];
   private clientSubscription: Disposable | undefined;
@@ -189,8 +202,9 @@ export class Runtime<Resource> {
       this.annotationRequest(method, params, isCancelled),
     );
     this.initialSession = options.initialSession ? { ...options.initialSession } : undefined;
-    this.rememberedSession = this.initialSession?.file;
-    if (this.isAdditionalSession && options.editorWorkspace) {
+    if (options.sidebarSession && !options.editorSession && options.restoreOnStartup && !this.initialSession)
+      this.startupSession = context.workspaceState.get<string>(sessionPathKey);
+    if (this.isManagedSession && options.editorWorkspace) {
       this.editorWorkspace = {
         ...options.editorWorkspace,
         identity: context.describe(options.editorWorkspace.uri).identity,
@@ -246,7 +260,8 @@ export class Runtime<Resource> {
     });
     this.control = new PiRuntimeControl({
       context,
-      editorSession: this.isAdditionalSession,
+      managed: this.isManagedSession,
+      boundWorkspace: this.editorWorkspace,
       get cwd() {
         return runtime.currentCwd;
       },
@@ -266,8 +281,10 @@ export class Runtime<Resource> {
         return runtime.hasPendingQueueWork;
       },
       owned: (action) => runtime.owned(action),
-      start: () => runtime.ensureStarted(runtime.resource),
-      startSession: (sessionFile, allowUnsaved, root) => runtime.createAndStartClient(sessionFile, allowUnsaved, root),
+      // Controls already resolved their workspace. A later focus change cannot select another root.
+      start: () => runtime.ensureStarted(runtime.resource, undefined, false),
+      startSession: (sessionFile, allowUnsaved, root, assertOwnership) =>
+        runtime.createAndStartClient(sessionFile, allowUnsaved, root, undefined, assertOwnership),
       stop: () => runtime.stopClient(),
       refresh: () => runtime.refreshState(true, true),
       emit: (event) => {
@@ -276,7 +293,10 @@ export class Runtime<Resource> {
       },
       resetUi: () => runtime.resetExtensionUi(),
       terminalOptions: async () =>
-        runtime.buildClientOptions(runtime.state.sessionFile, await runtime.bridgeEnvironment()),
+        runtime.buildClientOptions(
+          runtime.state.sessionFile,
+          options.terminalBridgeEnvironment ?? (await runtime.bridgeEnvironment()),
+        ),
     });
   }
 
@@ -401,7 +421,7 @@ export class Runtime<Resource> {
       : this.context.settings(this.resource).cwd;
   }
 
-  private get isAdditionalSession(): boolean {
+  private get isManagedSession(): boolean {
     return Boolean(this.options.editorSession || this.options.sidebarSession);
   }
 
@@ -416,13 +436,37 @@ export class Runtime<Resource> {
     };
   }
 
+  private assertAdmitted(): void {
+    if (this.options.isAdmitted && !this.options.isAdmitted())
+      throw new Error("Select or start a Pi session before launching Pi.");
+  }
+
+  public get terminalBlocksStartup(): boolean {
+    return this.control.terminalBlocksStartup;
+  }
+
+  public get ownsTerminal(): boolean {
+    return this.control.ownsTerminal;
+  }
+
   public initializeControlOwnership(): Promise<void> {
-    if (this.isAdditionalSession) return Promise.resolve();
+    // Only a cold runtime can adopt a surviving terminal. Never replace a peer's existing session.
+    if (
+      this.disposed ||
+      this.options.isAdmitted?.() === false ||
+      (this.isManagedSession &&
+        (this.client ||
+          this.startPromise ||
+          this.nextClientGeneration ||
+          this.ownership.isPending ||
+          this.initialSession))
+    )
+      return Promise.resolve();
     return this.control.initializeOwnership();
   }
 
   public async initializeBridge(): Promise<void> {
-    if (this.isAdditionalSession) return;
+    if (this.isManagedSession) return;
     const environment = await this.bridgeEnvironment();
     this.context.publishBridgeEnvironment(environment);
   }
@@ -441,17 +485,17 @@ export class Runtime<Resource> {
     params: Record<string, unknown>,
     isCancelled: () => boolean,
   ): Promise<unknown> {
-    if (this.isAdditionalSession) throw new Error("Annotations are available only in the primary Pi sidebar session.");
     const launch = this.annotationLaunch;
     const scope = this.annotationScope;
     const sessionId = this.state.sessionId;
     const sessionFile = this.state.sessionFile;
     const cwd = this.currentCwd;
-    if (!launch) throw new Error("Annotations require the current foreground sidebar session.");
+    if (!launch) throw new Error("Annotations require the current foreground session.");
     const assertCurrent = () => {
       if (
         this.disposed ||
         isCancelled() ||
+        (this.isManagedSession && !this.options.isCurrent?.()) ||
         !this.context.isTrusted() ||
         this.annotationLaunch !== launch ||
         this.client !== launch.client ||
@@ -465,7 +509,7 @@ export class Runtime<Resource> {
         (this.ownership.isPending && !this.promptActive) ||
         this.shell.isActive
       )
-        throw new Error("Annotations require the current foreground sidebar session.");
+        throw new Error("Annotations require the current foreground session.");
       this.control.assertSidebarOwnership();
     };
     assertCurrent();
@@ -497,9 +541,10 @@ export class Runtime<Resource> {
     );
   }
 
-  public async ensureStarted(resource?: Resource, operationId?: OperationId): Promise<void> {
+  public async ensureStarted(resource?: Resource, operationId?: OperationId, useActiveResource = true): Promise<void> {
     if (this.disposed) throw new Error("Pi runtime is closing.");
-    await this.control.initializeOwnership();
+    this.assertAdmitted();
+    if (!this.isManagedSession) await this.control.initializeOwnership();
     if (this.disposed) throw new Error("Pi runtime is closing.");
     this.control.assertSidebarOwnership();
     if (!this.context.isTrusted()) throw new Error("Pi requires a trusted workspace.");
@@ -509,13 +554,19 @@ export class Runtime<Resource> {
     if (folder && folder.scheme !== "file") throw new Error("Pi does not support virtual workspaces.");
     if (this.editorWorkspace) await this.assertEditorWorkspace();
     if (this.disposed) throw new Error("Pi runtime is closing.");
+    this.assertAdmitted();
+    this.control.assertSidebarOwnership();
     if (this.startPromise) {
       return this.startPromise;
     }
     if (this.client?.isRunning) {
       return;
     }
-    this.resource = this.editorWorkspace?.uri ?? resource ?? this.resource ?? this.context.activeResource();
+    this.resource =
+      this.editorWorkspace?.uri ??
+      resource ??
+      this.resource ??
+      (useActiveResource ? this.context.activeResource() : undefined);
     this.startPromise = this.startClient(operationId);
     try {
       await this.startPromise;
@@ -599,6 +650,8 @@ export class Runtime<Resource> {
         captureOrigin.some((value, index) => value !== current[index])
       )
         throw new Error("Pi request was disposed or replaced before submission.");
+      this.assertAdmitted();
+      this.control.assertSidebarOwnership();
       commit?.();
 
       const settled = this.createSettledWaiter();
@@ -813,6 +866,7 @@ export class Runtime<Resource> {
       this.owned(async () => {
         if (this.state.busy) throw new Error("Cancel or wait for the active request before deleting the conversation.");
         await assertSessionWorkspace(sessionFile, this.currentCwd);
+        this.control.assertSidebarOwnership();
         if (this.state.sessionFile !== sessionFile) {
           await this.deleteReservedSessionFile(sessionFile, false);
           this.logger.record("info", "deletion", { operationId, generation: this.generation, result: "deleted" });
@@ -871,6 +925,7 @@ export class Runtime<Resource> {
     try {
       await this.options.sessionWriters?.reserve(deletion, sessionFile);
       if (this.disposed || !this.context.isTrusted()) throw new Error("Pi session deletion is no longer available.");
+      this.control.assertSidebarOwnership();
       await this.context.deleteSessionFile(sessionFile, useTrash);
     } finally {
       this.options.sessionWriters?.release(deletion);
@@ -1169,12 +1224,6 @@ export class Runtime<Resource> {
     return this.control.reloadResources();
   }
   public async restartSessionProcess(): Promise<boolean> {
-    if (this.isAdditionalSession)
-      throw new Error(
-        this.options.editorSession
-          ? "Close this editor session and open a new one to restart Pi."
-          : "Restart Pi is managed in the primary Pi sidebar session. Close this session and open a new one.",
-      );
     const operationId = this.logger.operation();
     const started = Date.now();
     this.logger.record("info", "restart", { operationId, generation: this.generation, result: "started" });
@@ -1203,8 +1252,6 @@ export class Runtime<Resource> {
     return this.control.chooseSessionBranch(select);
   }
   public returnFromTerminal(): Promise<boolean> {
-    if (this.isAdditionalSession)
-      return Promise.reject(new Error("Terminal ownership is managed in the primary Pi sidebar session."));
     return this.control.returnFromTerminal();
   }
 
@@ -1212,8 +1259,6 @@ export class Runtime<Resource> {
     label: string,
     action: (transfer: SessionTransferOperations) => Promise<T>,
   ): Promise<T> {
-    if (this.isAdditionalSession)
-      throw new Error("Session transfer is available only in the primary Pi sidebar session.");
     return this.withForegroundOperation(label, async (client, assertCurrent) => {
       // A later operation may own the same client. Its lock cannot extend this callback's lifetime.
       let active = true;
@@ -1272,13 +1317,25 @@ export class Runtime<Resource> {
       !this.context.isTrusted()
     )
       throw new Error("The imported session or workspace changed before activation.");
-    await assertCurrent();
-    this.control.invalidate();
-    this.resetExtensionUi();
-    this.queue.resetQueueTracking();
+    // An imported copy may already be open in a peer by the time activation is approved.
+    this.refreshRevision++;
+    const writers = this.options.sessionWriters;
+    await writers?.reserve(client, target);
+    let submitted = false;
     try {
+      await assertCurrent();
+      this.control.invalidate();
+      this.resetExtensionUi();
+      this.queue.resetQueueTracking();
+      this.control.assertSidebarOwnership();
+      if (this.disposed || !this.context.isTrusted() || client !== this.client || !client.isRunning)
+        throw new Error("The session import no longer owns the current Pi client.");
+      submitted = true;
       const result = await client.switchSession(target);
-      if (isRecord(result) && result.cancelled) throw new Error("Pi cancelled the import activation.");
+      if (isRecord(result) && result.cancelled) {
+        submitted = false;
+        throw new Error("Pi cancelled the import activation.");
+      }
       await this.refreshState(true, true);
       if (
         client !== this.client ||
@@ -1290,7 +1347,12 @@ export class Runtime<Resource> {
         throw new Error("Pi could not verify the imported session as active.");
       this.eventEmitter.fire({ type: "session_imported", sessionFile: target, sessionId: this.state.sessionId });
     } catch (error) {
-      if (client === this.client && client.isRunning)
+      if (!submitted) await writers?.cancelReservation(client, target);
+      if (writers && submitted) {
+        // An uncertain switch may have changed the writer. Keep both claims until verified cleanup.
+        if (client === this.client) await this.stopClient();
+        else await this.stopDetachedClient(client);
+      } else if (client === this.client && client.isRunning)
         await this.refreshState(true).catch((recoveryError) => {
           this.logger.record("warn", "history-refresh", {
             generation: this.generation,
@@ -1304,8 +1366,6 @@ export class Runtime<Resource> {
   }
 
   public openInTerminal(expectedOrigin?: () => Promise<void>): Promise<void> {
-    if (this.isAdditionalSession)
-      return Promise.reject(new Error("Terminal handoff is available in the primary Pi sidebar session."));
     return this.control.openInTerminal(expectedOrigin);
   }
 
@@ -1348,26 +1408,61 @@ export class Runtime<Resource> {
       if (failure?.status === "rejected") throw failure.reason;
     } finally {
       this.control.dispose();
-      if (!this.isAdditionalSession) this.context.clearBridgeEnvironment();
+      if (!this.isManagedSession) this.context.clearBridgeEnvironment();
       this.eventEmitter.dispose();
       this.stateEmitter.dispose();
     }
   }
 
+  private get isSelectedSidebar(): boolean {
+    const { sidebarSession, editorSession, isSelectedSidebar, isCurrent } = this.options;
+    return Boolean(sidebarSession && !editorSession && (isSelectedSidebar ?? isCurrent)?.());
+  }
+
   private restoreSession(): string | undefined {
     return (
       this.initialSession?.file ??
-      (this.isAdditionalSession ? this.rememberedSession : this.context.workspaceState.get<string>(sessionPathKey))
+      (this.isManagedSession
+        ? (this.startupSession ?? this.rememberedSession)
+        : this.context.workspaceState.get<string>(sessionPathKey))
     );
   }
 
+  /** Selection may precede startup. Never publish an unverified cold-open target. */
+  public async saveRestoreReference(): Promise<void> {
+    if (this.disposed || !this.isSelectedSidebar || this.initialSession || !this.context.isTrusted()) return;
+    const file = this.restoreSession();
+    if (file !== undefined) {
+      const cwd = this.currentCwd;
+      try {
+        await assertSessionWorkspace(file, cwd);
+        if (this.editorWorkspace) await this.assertEditorWorkspace();
+      } catch {
+        // Leave a failed restore intact for the normal startup and recovery checks.
+        return;
+      }
+      if (
+        this.disposed ||
+        !this.isSelectedSidebar ||
+        !this.context.isTrusted() ||
+        this.currentCwd !== cwd ||
+        this.restoreSession() !== file
+      )
+        return;
+    }
+    await this.context.workspaceState.update(sessionPathKey, file);
+  }
+
   private async rememberSession(sessionFile: string | undefined): Promise<void> {
-    if (this.isAdditionalSession) this.rememberedSession = sessionFile;
-    else await this.context.workspaceState.update(sessionPathKey, sessionFile);
+    if (this.isManagedSession) this.rememberedSession = sessionFile;
+    if (!this.isManagedSession || (!this.disposed && this.isSelectedSidebar))
+      await this.context.workspaceState.update(sessionPathKey, sessionFile);
+    this.startupSession = undefined;
   }
 
   private async startClient(operationId: OperationId = this.logger.operation()): Promise<void> {
     const savedSession = this.restoreSession();
+    const restoringStartup = this.startupSession !== undefined;
     const settings = this.context.settings(this.resource);
     const approveProjectResources = this.context.projectResourcesApproved();
     const workspaceIdentity = this.context.workspace(this.resource)?.identity;
@@ -1397,11 +1492,15 @@ export class Runtime<Resource> {
       const assertRecoveryCurrent = async (expectedSession: string | undefined) => {
         const currentRoot = await realpath(this.currentCwd);
         if (this.editorWorkspace) await this.assertEditorWorkspace();
+        this.assertAdmitted();
         this.control.assertSidebarOwnership();
         if (
           this.disposed ||
           !this.context.isTrusted() ||
           this.restoreSession() !== expectedSession ||
+          (restoringStartup &&
+            this.isSelectedSidebar &&
+            this.context.workspaceState.get<string>(sessionPathKey) !== expectedSession) ||
           !launchUnchanged() ||
           currentRoot !== root
         )
@@ -1421,7 +1520,7 @@ export class Runtime<Resource> {
           },
         );
         await assertRecoveryCurrent(savedSession);
-      }
+      } else if (this.isManagedSession) await assertRecoveryCurrent(savedSession);
       this.logger.record("warn", "restore-fallback", {
         operationId,
         generation: this.generation,
@@ -1447,7 +1546,7 @@ export class Runtime<Resource> {
         throw storageError;
       }
       try {
-        if (error instanceof MissingSessionFileError) await assertRecoveryCurrent(undefined);
+        if (this.isManagedSession || error instanceof MissingSessionFileError) await assertRecoveryCurrent(undefined);
         if (!launchUnchanged()) throw new Error("Pi launch settings changed during session recovery.");
         await this.createAndStartClient(undefined, false, root, operationId);
         this.logger.record("info", "restore-fallback", { operationId, generation: this.generation, result: "ready" });
@@ -1478,13 +1577,21 @@ export class Runtime<Resource> {
     allowUnsaved = false,
     expectedRoot?: string,
     operationId: OperationId = this.logger.operation(),
+    assertOwnership = () => this.control.assertSidebarOwnership(),
   ): Promise<void> {
     const generation = Math.max(this.nextClientGeneration, nextRuntimeGeneration) + 1;
     this.nextClientGeneration = nextRuntimeGeneration = generation;
     const started = Date.now();
     this.logger.record("info", "startup", { operationId, generation, result: "started" });
     try {
-      await this.startClientGeneration(sessionPath, allowUnsaved, expectedRoot, operationId, generation);
+      await this.startClientGeneration(
+        sessionPath,
+        allowUnsaved,
+        expectedRoot,
+        operationId,
+        generation,
+        assertOwnership,
+      );
       this.logger.record("info", "startup", {
         operationId,
         generation,
@@ -1511,6 +1618,7 @@ export class Runtime<Resource> {
     expectedRoot: string | undefined,
     operationId: OperationId,
     generation: number,
+    assertOwnership: () => void,
   ): Promise<void> {
     if (this.disposed) throw new Error("Pi startup was disposed.");
     if (this.editorWorkspace) await this.assertEditorWorkspace();
@@ -1519,6 +1627,8 @@ export class Runtime<Resource> {
     const assertLaunchCurrent = () => {
       if (this.disposed) throw new Error("Pi startup was disposed.");
       if (!this.context.isTrusted()) throw new Error("Pi startup requires a trusted workspace.");
+      this.assertAdmitted();
+      assertOwnership();
       this.assertEditorWorkspaceMembership();
       if (this.context.workspace(this.resource)?.identity !== workspaceIdentity)
         throw new Error("Pi workspace changed during startup.");
@@ -1551,7 +1661,7 @@ export class Runtime<Resource> {
       cwd: root,
       env: {
         ...baseOptions.env,
-        [vscodeAnnotationTokenEnvironmentKey]: this.isAdditionalSession ? undefined : credential,
+        [vscodeAnnotationTokenEnvironmentKey]: credential,
       },
     };
     const runtime = this;
@@ -1572,7 +1682,7 @@ export class Runtime<Resource> {
     });
     this.clientSubscription = subscription;
     this.client = client;
-    this.annotationLaunch = this.isAdditionalSession ? undefined : { client, credential, cwd: root };
+    this.annotationLaunch = { client, credential, cwd: root };
     this.resetExtensionUi();
     this.control.clientStarted();
     try {
@@ -1589,10 +1699,12 @@ export class Runtime<Resource> {
       if ((await realpath(this.currentCwd)) !== root) throw new Error("Pi workspace changed during startup.");
       assertLaunchCurrent();
       if (this.disposed || this.client !== client) throw new Error("Pi startup was disposed or replaced.");
-      if (this.isAdditionalSession) this.control.assertSidebarOwnership();
       await client.start();
       if (this.disposed || this.client !== client) throw new Error("Pi startup was disposed or replaced.");
+      this.assertAdmitted();
+      assertOwnership();
       await this.refreshState(true, false, initialTarget);
+      assertOwnership();
     } catch (error) {
       subscription.dispose();
       if (this.client === client) {

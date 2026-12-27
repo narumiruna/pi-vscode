@@ -7,11 +7,13 @@ import {
   type SessionWriters,
   verifySessionWorkspace,
 } from "../../pi/sessions";
-import { createVscodeRuntime, type VscodeRuntime } from "../../runtimeHost";
+import type { VscodeRuntime } from "../../runtimeHost";
 import { requireTrustedFile } from "../../workspaceAccess";
 import { WorkspaceChangeTracker } from "./changeTracker";
 import type { ExtensionUiDialogs } from "./extensionUiDialogs";
+import type { SessionWindow } from "./sessionWindow";
 import { PiChatViewProvider } from "./sidebar";
+import { isRecord } from "./sidebarHelpers";
 
 interface EditorSession {
   readonly panel: vscode.WebviewPanel;
@@ -24,7 +26,7 @@ interface EditorSession {
   readonly cleanupUnverified: boolean;
 }
 
-/** Each native editor tab owns one interactive process; focus is not execution authority. */
+/** Selecting a tab changes the next command target, never the owner of work in flight. */
 export class ConcurrentSessions implements vscode.Disposable {
   private readonly sessions = new Set<EditorSession>();
   private readonly creation = new ExclusiveOperationGate("Wait for the new Pi session to open.");
@@ -33,8 +35,7 @@ export class ConcurrentSessions implements vscode.Disposable {
 
   public constructor(
     private readonly context: vscode.ExtensionContext,
-    private readonly primaryRuntime: VscodeRuntime,
-    private readonly primary: PiChatViewProvider,
+    private readonly window: SessionWindow,
     private readonly dialogs: ExtensionUiDialogs,
     private readonly writers: SessionWriters,
     private readonly logger: Logger,
@@ -47,7 +48,7 @@ export class ConcurrentSessions implements vscode.Disposable {
   }
 
   private async workspace() {
-    const cwd = this.primaryRuntime.currentCwd;
+    const cwd = this.window.current.runtime.currentCwd;
     const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd));
     if (folder?.uri.scheme !== "file") throw new Error("A file-backed workspace is required.");
     // Keep the opened URI for scoped settings; canonical paths are only for safety checks and locks.
@@ -57,7 +58,7 @@ export class ConcurrentSessions implements vscode.Disposable {
       this.assertAvailable();
       requireTrustedFile(resource);
       if (
-        this.primaryRuntime.currentCwd !== cwd ||
+        this.window.current.runtime.currentCwd !== cwd ||
         vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd))?.uri.toString() !== folderIdentity ||
         vscode.workspace.getWorkspaceFolder(resource)?.uri.toString() !== folderIdentity
       )
@@ -67,7 +68,7 @@ export class ConcurrentSessions implements vscode.Disposable {
     const root = await verifySessionWorkspace(cwd, resource.fsPath, assertBinding);
     assertBinding();
     const choice = await vscode.window.showWarningMessage(
-      "Open an independent Pi session in an editor tab? Sessions can run at the same time and change the same workspace files. They are not isolated. Closing a tab stops only that session; saved Pi history remains. Editor actions and terminal handoff stay in the sidebar.",
+      "Open an independent Pi session in an editor tab? Sessions can run at the same time and change the same workspace files. They are not isolated. Closing a tab stops only that session; saved Pi history remains. New Pi actions target the last selected conversation.",
       { modal: true },
       "Open Session",
     );
@@ -93,18 +94,15 @@ export class ConcurrentSessions implements vscode.Disposable {
       if (!workspace) return;
       const { resource, root } = workspace;
       workspace.assertBinding();
-      this.primary.changeTracker.enableConcurrentSafety(root);
-      runtime = createVscodeRuntime(this.context, this.logger, {
+      runtime = this.window.createRuntime(this.context, this.logger, {
         editorSession: true,
         editorWorkspace: { uri: resource, root },
         sessionWriters: this.writers,
       });
       subscriptions.push(runtime.onEvent((event) => admission.observe(event)));
       tracker = new WorkspaceChangeTracker();
-      tracker.enableConcurrentSafety(root);
       const label = `Pi Session ${++this.sequence}`;
       subscriptions.push(this.dialogs.addRuntime(runtime, label));
-      subscriptions.push(this.primary.addCheckpointTracker(tracker));
       panel = vscode.window.createWebviewPanel("pi.concurrentSession", label, vscode.ViewColumn.Active, {
         enableScripts: true,
         retainContextWhenHidden: true,
@@ -115,11 +113,13 @@ export class ConcurrentSessions implements vscode.Disposable {
         this.context,
         runtime,
         tracker,
-        this.primary.backgroundAgents,
+        this.window.sidebar.controller.backgroundAgents,
         this.logger,
         { reveal: () => ownedPanel.reveal(), resource, label },
-        this.primary.draftStore,
+        this.window.sidebar.controller.draftStore,
       );
+      const target = { runtime, controller: provider };
+      subscriptions.push(this.window.retain(target, root));
       const ownedSession: EditorSession = {
         panel,
         runtime,
@@ -140,7 +140,12 @@ export class ConcurrentSessions implements vscode.Disposable {
         panel.onDidDispose(() => {
           void this.close(ownedSession);
         }),
+        panel.webview.onDidReceiveMessage((message: unknown) => {
+          if (ownedPanel.active && !ownedSession.closing && isRecord(message) && message.type === "focusSession")
+            this.window.selectEditor(target);
+        }),
         panel.onDidChangeViewState(() => {
+          if (ownedPanel.active && !ownedSession.closing) this.window.selectEditor(target);
           if (ownedPanel.visible) ownedSession.provider.refreshView();
         }),
         runtime.onDidChangeState((state) => {
@@ -149,6 +154,7 @@ export class ConcurrentSessions implements vscode.Disposable {
         }),
       );
       provider.resolveWebviewView(panel);
+      this.window.selectEditor(target);
     } catch (error) {
       if (session) {
         panel?.dispose();
@@ -194,6 +200,7 @@ export class ConcurrentSessions implements vscode.Disposable {
   private close(session: EditorSession): Promise<void> {
     return session.admission.close({
       shutdown: () => {
+        this.window.deselectEditor(session.runtime);
         session.provider.dispose();
         return session.runtime.shutdown();
       },

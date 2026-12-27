@@ -7,6 +7,7 @@ interface Destination {
   readonly closing?: Promise<void>;
   readonly runtime: {
     readonly currentCwd: string;
+    readonly terminalBlocksStartup: boolean;
     readonly currentState: { readonly sessionFile?: string };
   };
 }
@@ -19,14 +20,14 @@ interface Workspace {
 /** Navigation consults the existing entries. It never owns another writer or changes the origin of active work. */
 export abstract class SessionNavigation<Entry extends Destination, Binding extends Workspace> {
   protected abstract readonly entries: ReadonlyMap<string, Entry>;
-  protected abstract readonly primary: Entry;
   protected abstract readonly selected: Entry;
   protected abstract readonly displayed: Entry;
   protected abstract readonly launcher: Entry | undefined;
   protected abstract readonly generation: number;
   protected abstract readonly disposed: boolean;
-  protected abstract workspace(): Promise<Binding>;
-  protected abstract startPrimary(workspace: Binding): Promise<void>;
+  protected abstract hasWorkspace(entry: Entry): boolean;
+  protected abstract workspace(entry?: Entry): Promise<Binding>;
+  protected abstract startSelected(workspace: Binding): Promise<void>;
   protected abstract openSession(summary?: PiSessionSummary): Promise<Entry>;
   protected abstract connect(entry: Entry): Promise<void>;
   protected abstract display(entry: Entry): void;
@@ -37,12 +38,23 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
   protected abstract rows(): readonly { readonly id: string }[];
   protected abstract publishList(): void;
 
-  protected summaries: PiSessionSummary[] = [];
+  private savedIndex?: { cwd: string; summaries: PiSessionSummary[] };
   private refreshSequence = 0;
+  private lastLocation?: { file: string; cwd: string };
   private navigating = false;
   private picking = false;
   private cycle: readonly string[] = [];
   private editorCycleId: string | undefined;
+
+  // Selection can change before discovery finishes, or without starting a new scan.
+  protected get summaries(): PiSessionSummary[] {
+    const index = this.savedIndex;
+    return index && index.cwd === this.selected.runtime.currentCwd ? index.summaries : [];
+  }
+
+  protected set summaries(summaries: PiSessionSummary[]) {
+    this.savedIndex = { cwd: this.selected.runtime.currentCwd, summaries };
+  }
 
   protected selectedInSidebar(): void {
     this.editorCycleId = undefined;
@@ -75,8 +87,10 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
     if (!this.beginNavigation()) return false;
     let connect: Entry | undefined;
     try {
-      await this.workspace();
       let entry = this.entries.get(id);
+      // A retained conversation can be selected even if the outgoing folder was removed.
+      const live = entry && entry !== this.launcher;
+      await this.workspace(live && !this.hasWorkspace(this.selected) ? entry : this.selected);
       if (!entry || entry === this.launcher) {
         const summary = this.summaries.find((item) => item.key === id);
         if (!summary) throw new Error("The saved session is no longer in this index. Refresh Sessions.");
@@ -108,14 +122,35 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
   }
 
   private get historyOwner(): Entry {
-    return this.selected.runtime.currentState.sessionFile ? this.selected : this.primary;
+    const { runtime } = this.selected;
+    if (runtime.currentState.sessionFile) return this.selected;
+    const cwd = runtime.currentCwd;
+    for (const entry of this.entries.values()) {
+      if (!entry.closing && entry.runtime.currentState.sessionFile && entry.runtime.currentCwd === cwd) return entry;
+    }
+    return this.selected;
   }
 
   private async prepareNativeNavigation(): Promise<void> {
+    if (!this.hasWorkspace(this.selected)) {
+      const peer = [...this.entries.values()].find(
+        (entry) => !entry.closing && entry !== this.launcher && this.hasWorkspace(entry),
+      );
+      // Validate an open folder for live navigation only. Do not discover history or start the old selection.
+      await this.workspace(peer);
+      this.summaries = [];
+      return;
+    }
     const workspace = await this.workspace();
     if (!this.historyOwner.runtime.currentState.sessionFile) {
-      await this.startPrimary(workspace);
-      await this.connect(this.primary);
+      // A retained terminal blocks writer startup, not navigation between live conversations.
+      if (this.selected === this.launcher || this.selected.runtime.terminalBlocksStartup) {
+        await this.refresh();
+        return;
+      }
+      const owner = this.selected;
+      await this.startSelected(workspace);
+      await this.connect(owner);
     }
     if (!this.historyOwner.runtime.currentState.sessionFile)
       throw new Error("Pi has no current session location. Reconnect before switching sessions.");
@@ -189,18 +224,26 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
   public async refresh(): Promise<void> {
     if (this.disposed) return;
     const sequence = ++this.refreshSequence;
+    if (!this.hasWorkspace(this.selected)) {
+      this.summaries = [];
+      this.publishList();
+      return;
+    }
     const owner = this.historyOwner;
-    const file = owner.runtime.currentState.sessionFile;
     const cwd = owner.runtime.currentCwd;
+    const assigned = owner.runtime.currentState.sessionFile;
+    if (assigned) this.lastLocation = { file: assigned, cwd };
+    const file = assigned ?? (this.lastLocation?.cwd === cwd ? this.lastLocation.file : undefined);
     if (file) {
       const summaries = await listRecentPiSessions(file, cwd);
       if (
         summaries &&
         !this.disposed &&
         sequence === this.refreshSequence &&
+        this.hasWorkspace(this.selected) &&
         owner === this.historyOwner &&
         cwd === owner.runtime.currentCwd &&
-        file === owner.runtime.currentState.sessionFile
+        assigned === owner.runtime.currentState.sessionFile
       )
         this.summaries = summaries;
     }

@@ -30,17 +30,31 @@ export { registerTestRepair } from "./testRepairController";
 export { registerWorkspaceDiagnostics } from "./workspaceDiagnosticsController";
 export { registerWorktreeCommand } from "./worktreeController";
 
+type ReviewRuntime = Pick<VscodeRuntime, "currentState" | "currentCwd" | "ensureStarted" | "clientGeneration">;
+
 export function registerGitReview(
   context: vscode.ExtensionContext,
-  runtime: Pick<VscodeRuntime, "currentState" | "currentCwd" | "ensureStarted" | "clientGeneration">,
-  conversation: PiConversationController,
+  current: () => { readonly runtime: ReviewRuntime; readonly controller: PiConversationController },
 ): void {
   const documents = new WorkflowDocuments();
   const previews = registerEditPreviewProvider(context);
   const gate = new ExclusiveOperationGate("A Pi review operation is already active.");
   context.subscriptions.push(documents);
 
+  // Reviews can outlive their owners, and independent runtimes can report the same session ID and generation.
+  const owners = new WeakMap<
+    ReviewTarget,
+    { runtime: WeakRef<ReviewRuntime>; controller: WeakRef<PiConversationController> }
+  >();
+  const ownerOf = (target: ReviewTarget) => {
+    const owner = owners.get(target);
+    const runtime = owner?.runtime.deref();
+    const controller = owner?.controller.deref();
+    if (!runtime || !controller) throw new Error("The Pi review session closed. Capture a fresh review.");
+    return { runtime, controller };
+  };
   const checkTarget = (target: ReviewTarget) => {
+    const { runtime, controller } = ownerOf(target);
     const folder = vscode.workspace.workspaceFolders?.find(({ uri }) => uri.fsPath === target.workspace);
     requireTrustedFile(folder?.uri);
     if (
@@ -57,7 +71,7 @@ export function registerGitReview(
       (target.sessionFile && target.sessionFile !== state.sessionFile)
     )
       throw new Error("The Pi session changed; capture a new snapshot.");
-    return folder.uri;
+    return { resource: folder.uri, controller };
   };
 
   const checkRepository = async (workspace: string, snapshot: GitReviewSnapshot, signal?: AbortSignal) => {
@@ -66,12 +80,11 @@ export function registerGitReview(
   };
 
   const workflow: GitReviewWorkflow = new GitReviewWorkflow({
-    async bindPrimarySession(workspace) {
-      await assertRuntimeTarget(runtime, workspace);
-      const root = await realpath(workspace);
-      const { busy, sessionId, sessionFile } = runtime.currentState;
-      if (busy) throw new Error("Wait for Pi to finish before reviewing changes.");
-      return { workspace, root, generation: runtime.clientGeneration, sessionId, sessionFile };
+    checkSelection(target) {
+      const owner = ownerOf(target);
+      const selected = current();
+      if (selected.runtime !== owner.runtime || selected.controller !== owner.controller)
+        throw new Error("Select the Pi session that created this review, or capture a fresh review.");
     },
     checkTarget,
     pickScope,
@@ -105,8 +118,9 @@ export function registerGitReview(
       );
     },
     async promptReadOnly(target, prompt) {
-      await conversation.sendRequest(prompt.request, [prompt.context], {
-        resource: checkTarget(target),
+      const { resource, controller } = checkTarget(target);
+      await controller.sendRequest(prompt.request, [prompt.context], {
+        resource,
         policy: "read-only",
         instructions: prompt.instructions,
         preflight: prompt.preflight,
@@ -141,7 +155,8 @@ export function registerGitReview(
           },
           proposeFix(replacement, label, validate) {
             const range = new vscode.Range(document.positionAt(0), document.positionAt(text.length));
-            addDocumentEditProposal(previews, conversation, { document, version, range }, replacement, label, validate);
+            const { controller } = ownerOf(target);
+            addDocumentEditProposal(previews, controller, { document, version, range }, replacement, label, validate);
           },
         };
       } catch {
@@ -153,8 +168,17 @@ export function registerGitReview(
   const review = async (stagedOnly: boolean) => {
     const release = gate.acquire();
     try {
+      const { runtime, controller } = current();
       const folder = await pickWorkspace();
-      if (folder) await workflow.review(folder.fsPath, stagedOnly);
+      if (!folder) return;
+      const workspace = folder.fsPath;
+      await assertRuntimeTarget(runtime, workspace);
+      const root = await realpath(workspace);
+      const { busy, sessionId, sessionFile } = runtime.currentState;
+      if (busy) throw new Error("Wait for Pi to finish before reviewing changes.");
+      const target = { workspace, root, generation: runtime.clientGeneration, sessionId, sessionFile };
+      owners.set(target, { runtime: new WeakRef(runtime), controller: new WeakRef(controller) });
+      await workflow.review(target, stagedOnly);
     } finally {
       release();
     }

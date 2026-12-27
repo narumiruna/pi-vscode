@@ -131,7 +131,8 @@ test("workflow commands are contributed, registered, documented and keep minimum
   const entry = readFileSync("src/extension.ts", "utf8");
   const readme = readFileSync("README.md", "utf8");
   const cleanupIndex = entry.indexOf("await removeLegacyGlobalBridgeExtensions()");
-  assert.ok(cleanupIndex >= 0 && cleanupIndex < entry.indexOf("createVscodeRuntime(context, logger,"));
+  assert.ok(cleanupIndex >= 0 && cleanupIndex < entry.indexOf("await registerTerminalBridge(context)"));
+  assert.ok(cleanupIndex < entry.indexOf("window.createRuntime(context, logger,"));
   assert.ok(entry.indexOf('createOutputChannel("Pi", { log: true })') < cleanupIndex);
   for (const command of [
     "reviewStagedChanges",
@@ -202,12 +203,12 @@ test("session navigation commands keep stable IDs and guarded, overridable chord
       },
     );
   }
-  assert.ok(sidebar.includes('registerCommand("pi.openChat", () => provider.showSessions())'));
+  assert.ok(sidebar.includes('registerCommand("pi.openChat", () => window.sidebar.controller.showSessions())'));
 });
 
 test("extension editor commands use matching IDs, guarded context and keyboard bindings", () => {
   const controller = readFileSync("src/vscode/views/extensionUiDialogs.ts", "utf8");
-  assert.ok(readFileSync("src/extension.ts", "utf8").includes("registerExtensionUiDialogs(context, runtime)"));
+  assert.ok(readFileSync("src/extension.ts", "utf8").includes("registerExtensionUiDialogs(context)"));
   const raw = JSON.parse(readFileSync("package.json", "utf8"));
   for (const action of ["submit", "cancel"]) {
     const id = `pi.extensionEditor.${action}`;

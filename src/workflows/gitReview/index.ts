@@ -36,7 +36,7 @@ interface ReviewDocument {
 }
 
 export interface ReviewOperations {
-  bindPrimarySession(workspace: string): Promise<ReviewTarget>;
+  checkSelection(target: ReviewTarget): void;
   checkTarget(target: ReviewTarget): void;
   promptReadOnly(target: ReviewTarget, prompt: ReviewPrompt): Promise<void>;
   pickScope(workspace: string): Promise<GitReviewScope | undefined>;
@@ -53,8 +53,8 @@ export interface ReviewOperations {
 export class GitReviewWorkflow {
   constructor(private readonly host: ReviewOperations) {}
 
-  async review(workspace: string, stagedOnly: boolean): Promise<void> {
-    const target = await this.host.bindPrimarySession(workspace);
+  async review(target: ReviewTarget, stagedOnly: boolean): Promise<void> {
+    const { workspace } = target;
     const scope = stagedOnly ? ({ kind: "staged" } as const) : await this.host.pickScope(workspace);
     if (!scope) return;
     this.host.checkTarget(target);
@@ -120,6 +120,8 @@ export class GitReviewWorkflow {
     const record = this.host.get(id);
     const finding = record?.result.findings[Number(index)];
     if (!record || !finding) throw new Error("Finding expired. Capture a fresh review.");
+    // Check selection only at command entry. Later validation stays bound to the original review.
+    this.host.checkSelection(record.target);
     await this.validateRecord(record);
     const document = fix ? await this.currentDocument(record, finding) : undefined;
     if (fix && !document)

@@ -29,7 +29,7 @@ Persistent Pi session files and exact legacy global bridge cleanup paths are unc
 | [Approved Pi resource reload and restart](#approved-pi-resource-reload-and-restart) | Local `/reload`, Reload Pi Resources, and separately confirmed Restart Pi with current launch policy |
 | [Open a worktree in a new window](#open-a-worktree-in-a-new-window) | **Pi: New Worktree in New Window** creates a branch from HEAD and opens its worktree |
 | [Space-filling Sessions list](#sessions-list-and-actions) | Recent sessions use the available height above the composer, with internal scrolling and View all search |
-| Skill titles for saved sessions | Unnamed saved sessions show the `/skill:` command and its arguments instead of expanded skill instructions |
+| [Session titles](user-guide.md#switch-sessions) | Live and saved sessions show the session name or first user message, with `/skill:` commands instead of expanded instructions |
 | [Quick session switching](#concurrent-sidebar-sessions) | Select live or saved sessions during work with **Switch Session**, **View all**, **Previous** or **Next** |
 | [Concurrent Sidebar requests](#concurrent-sidebar-sessions) | Run ordinary requests in separate conversations without stopping either |
 | [New/resumed Sidebar conversation during work](#shared-capacity-and-ownership) | Use **New Session**, **Resume Session** or the Sessions composer without replacing the running conversation |
@@ -66,7 +66,7 @@ Persistent Pi session files and exact legacy global bridge cleanup paths are unc
 | [Context inspection](#context-inspection) | Attachment-only text counts, image counts and exact snapshots in **Attach → View attachments**; explicit edit, redact and refresh actions; bounded memory-only pins |
 | [Image-aware chat](#image-aware-chat) | Select or paste (Ctrl/Cmd+V) PNG, JPEG, GIF or WebP images with a supported model |
 | [Semantic code context](#semantic-code-context) | Attach provider-backed definitions, references, callers, callees and symbols; query metadata through `vscode_code_context` |
-| [Temporary passage annotations](#temporary-passage-annotations) | Primary-only whole-line highlights, literal hovers and read-only native comments; collapsed by default, with an initial-state setting |
+| [Temporary passage annotations](#temporary-passage-annotations) | Current-session whole-line highlights, literal hovers and read-only native comments; collapsed by default, with an initial-state setting |
 | [Debug-context questions](#debug-context-questions) | Explicit bounded capture from paused Node.js, variable selection, inspection, redaction and read-only questions |
 | [Git change review](#git-change-review) | Confirm immutable staged, unstaged, working-tree or merge-base-to-HEAD snapshots and navigate findings in **Problems** |
 | [Workspace diagnostic repair](#workspace-diagnostic-repair) | Select errors or warnings, inspect full file snapshots, preview selected hunks across files and **Apply** once |
@@ -95,7 +95,7 @@ Persistent Pi session files and exact legacy global bridge cleanup paths are unc
 | --- | --- |
 | [Side-by-side chat panel](#codex-side-by-side-chat-panel) | Quiet idle composer, attachment and model/thinking controls, fixed primary status, separate **Stop** and blocking notices |
 | [Context from open files and selections](#codex-context-from-open-files-and-selections) | Selection, current file, file picker, diagnostics, terminal text, and image attachments |
-| Edit and preview changes | Review editor proposals in the Primary Pi Chat session and **Preview** the diff before **Apply** |
+| Edit and preview changes | Review editor proposals in the selected Pi conversation and **Preview** the diff before **Apply** |
 | Cloud delegation | Local background and detached-worktree Pi agents stream updates independently; Codex Cloud requires OpenAI’s service |
 | [Cloud task review locally](#codex-cloud-task-review-locally) | Inspect actual isolated-task results and explicitly import selected files into the originating worktree |
 
@@ -126,7 +126,7 @@ Persistent Pi session files and exact legacy global bridge cleanup paths are unc
 | [Permission prompts](#claude-code-permission-prompts) | Pi and installed extensions own permissions; pi-vscode adds no built-in tool or shell confirmation policy |
 | Subagents | Independent foreground, background and worktree sessions |
 | [Custom slash commands](#sidebar-slash-commands) | Pi extension commands, prompt templates and skills |
-| [Terminal-style interface](#pi-terminal-compatibility-and-ownership) | Open the Primary Pi session in an integrated terminal |
+| [Terminal-style interface](#pi-terminal-compatibility-and-ownership) | Open the current Pi session in an integrated terminal |
 | [Subscription/model choice](#provider-authentication) | Pi authentication, subscription OAuth, API keys, model catalog and thinking levels; subscriptions depend on the provider |
 
 ## Sharing and hosted services
@@ -240,28 +240,34 @@ The transcript’s [New output and Jump to latest](#latest-output-navigation) co
 
 #### Shared capacity and ownership
 
-The Sidebar and editor panels share a limit of **one Primary plus eight additional interactive runtimes**.
-The eight include retained idle sessions and quarantined entries awaiting cleanup.
+The Sidebar and editor panels share **nine interactive session slots**.
+These include retained idle sessions and quarantined entries awaiting cleanup.
 Capacity rejection preserves work and drafts.
 Discovery reads up to 100 saved sessions within a 64 MiB budget.
 Live sessions remain selectable.
 
-**Primary** owns window-wide services regardless of selection or panel focus.
-These include terminal environment, handoff and recovery, restart, annotations, editor actions, review, repair, debugging, settings, authentication, transfer, sharing and public bridge broadcast.
+New commands use the last selected Sidebar conversation or Pi editor tab.
+This includes editor actions, review, repair, debugging, restart, terminal handoff, transfer and sharing.
+Terminal recovery follows the original owner.
+The integrated terminal bridge, settings and credentials belong to the window or Pi store, not one conversation.
 
 Ordinary requests can overlap, but direct shell, session or resource changes, Apply, import and checkpoint restore require exclusive workspace access.
 Overlapping requests can invalidate checkpoints in the same workspace.
 
-- **Close Session** asks for confirmation before stopping an auxiliary session’s work or discarding unsent memory-only state.
+- **Close Session** asks for confirmation before stopping a Sidebar session’s work or discarding unsent memory-only state.
   It retains saved Pi history and cannot discard protected failed-restore data.
 - If cleanup is uncertain, the slot and session file stay reserved and exclusive operations in that workspace remain blocked until reload.
 - Hiding or reopening the Sidebar does not stop work; deactivating the extension does.
-- Activity, unread state, auxiliary transcripts and auxiliary restore references are memory-only.
-  Reload does not automatically restore auxiliary sessions, restart requests or replay queues.
+- Only the selected Sidebar session updates the workspace restore reference and transcript cache.
+  Reload does not restore other sessions, activity or unread markers, restart requests or replay queues.
 
 #### Sidebar concurrency validation
 
-[Development scenarios](development.md#sidebar-concurrency-validation) cover the four requested capabilities and Primary-only limits.
+[Development scenarios](development.md#sidebar-concurrency-validation) cover concurrency and command routing.
+The `selection` native UI fixture verifies that **Ask Pi** and **Explain Selection** use a newly selected conversation.
+It sends the captured selection through fixture Pi and checks that the first conversation's history does not change.
+
+The historical results below predate routing commands to the selected conversation.
 On 2026-11-17, checks used Node.js 26.8.2 and network-disabled `bwrap` copies with isolated stores and profiles, not a live provider.
 
 | Initial full-workflow gate | Result on 2026-11-17 |
@@ -338,8 +344,8 @@ Pi credentials, configuration and session storage remain shared; separate runtim
   Inspect and stop residual processes before reloading; no request is retried automatically.
 - Panels do not reopen or restart after reload; cached transcripts are memory-only.
 
-Panel focus does not redirect Sidebar navigation or [Primary-only actions](#shared-capacity-and-ownership).
-Use the Primary Sidebar session for those actions, including compatibility, terminal handoff and recovery.
+Focusing a panel selects it for [new commands](#shared-capacity-and-ownership).
+Sidebar navigation still operates on the Sidebar list.
 
 Only one session in this window can write to a given Pi session file.
 Other windows and external processes are not locked.
@@ -415,7 +421,7 @@ They do not open Output automatically or send telemetry.
 ### Text draft recovery
 
 [Text draft recovery](composer-ux.md#text-draft-ownership-and-storage) stores only text for this workspace, not attachments, and never sends it automatically.
-Primary, auxiliary Sidebar and editor sessions share consent, storage limits and Disable/discard-all.
+Sidebar and editor sessions share consent, storage limits and Disable/discard-all.
 Disabling recovery invalidates pending consent and stale draft bindings across subscribed views.
 Accepting a send cannot clear another view’s saved draft, even if the text is identical.
 
@@ -472,7 +478,7 @@ Native Extension Host, remote, other-platform and live-provider slash command ch
 
 ### Temporary passage annotations
 
-Only the Primary Sidebar session can use `vscode_annotate`.
+Only the current Sidebar or editor session can use `vscode_annotate`.
 Explanations also appear as literal text in the Comments panel.
 
 - Set `pi.annotations.initialState` to `collapsed` (default) or `expanded` in **VS Code Settings → Pi → Editor → Annotation initial state**.
@@ -525,7 +531,7 @@ It does not restore files or Git state or generate summaries automatically.
 
 ### Pi terminal compatibility and ownership
 
-Handoff stops the Sidebar writer.
+Handoff stops only the selected conversation's writer.
 To return ownership, confirm that Pi and its tools have stopped.
 Custom TUI components, renderers and themes remain terminal-only.
 
@@ -543,8 +549,9 @@ Foreground deletion and startup-failure tests verify that cleanup warnings reach
 
 ### Git change review
 
-Git review uses Primary even when an auxiliary session is selected.
-A changed snapshot or a replacement Primary client invalidates pending work.
+Git review uses the conversation selected when the command starts.
+Select that conversation for Ask or Fix actions on its findings.
+A changed snapshot or a replacement client invalidates pending work.
 Hosted pull-request APIs are out of scope.
 
 **Evidence:** [Workflow tests](../src/test/gitReviewWorkflow.test.ts) run without VS Code.
@@ -746,7 +753,7 @@ Windows/macOS client, remote and real assistive-technology checks were not rerun
 
 ### Codex context from open files and selections
 
-Ask About Selection, the Ask Pi code action and Ctrl+Alt+A (Cmd+Alt+A on macOS) stage an unsent reference in the Primary composer.
+Ask About Selection, the Ask Pi code action and Ctrl+Alt+A (Cmd+Alt+A on macOS) stage an unsent reference in the current Sidebar or Pi editor composer.
 Each invocation returns focus to the composer, even when the same conversation is already visible.
 Staging preserves the session, history and draft.
 Attachment count, size and total limits apply.

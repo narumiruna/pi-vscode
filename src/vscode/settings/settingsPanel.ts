@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
+import type { VscodeRuntime } from "../../runtimeHost";
 import {
   maxSettingsMessage,
   type SettingsRestartResult,
@@ -15,11 +16,16 @@ function openSettings(): Thenable<unknown> {
   return vscode.commands.executeCommand("workbench.action.openSettings", "@ext:narumi.narumi-pi");
 }
 
+function nativeFilesAvailable(): boolean {
+  return vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.[0]?.uri.scheme === "file";
+}
+
 export function registerSettingsPanel(
   context: vscode.ExtensionContext,
-  runtime?: PanelRuntime,
+  currentRuntime: () => VscodeRuntime,
+  restart: (expected: PanelRuntime) => Promise<boolean>,
 ): SettingsPanelController {
-  const controller = new SettingsPanelController(context.extensionUri, runtime);
+  const controller = new SettingsPanelController(context.extensionUri, currentRuntime, restart);
   context.subscriptions.push(
     controller,
     vscode.commands.registerCommand("pi.openSettings", openSettings),
@@ -34,20 +40,22 @@ export class SettingsPanelController implements vscode.Disposable {
   private queue = Promise.resolve();
   private queued = 0;
   private disposed = false;
-  private nativeForm?: NativePiForm;
+  private nativeForm?: { owner: PanelRuntime; form: NativePiForm };
   private actionGeneration = 0;
-  private restartAction?: { token: string; origin: string };
+  private restartAction?: { token: string; owner: PanelRuntime; origin: string };
   private restartResult?: SettingsRestartResult;
 
   public constructor(
     private readonly extensionUri: vscode.Uri,
-    private readonly runtime?: PanelRuntime,
+    private readonly currentRuntime: () => PanelRuntime,
+    private readonly restart: (expected: PanelRuntime) => Promise<boolean>,
   ) {}
 
   public show(): void {
     if (this.disposed) return;
     if (this.panel) {
       this.panel.reveal();
+      this.postSnapshot(this.panel);
       return;
     }
     const root = vscode.Uri.joinPath(this.extensionUri, "out", "settings");
@@ -57,13 +65,9 @@ export class SettingsPanelController implements vscode.Disposable {
     });
     this.panel = panel;
     this.invalidateActions();
-    const nativeForm = this.runtime
-      ? new NativePiForm(this.runtime, () => this.panel === panel && !this.disposed)
-      : undefined;
-    this.nativeForm = nativeForm;
     const invalidateNative = () => {
       this.invalidateActions();
-      nativeForm?.invalidate();
+      this.nativeForm?.form.invalidate();
       // Availability must reach the browser before an invalidation can trigger a new load.
       this.postSnapshot(panel);
       if (this.panel === panel) void panel.webview.postMessage({ type: "nativeInvalidated" });
@@ -71,11 +75,11 @@ export class SettingsPanelController implements vscode.Disposable {
     this.listeners = [
       panel.onDidDispose(() => this.release(panel)),
       panel.webview.onDidReceiveMessage((message: unknown) => {
-        const native =
-          !!message &&
-          typeof message === "object" &&
-          !Array.isArray(message) &&
-          ["nativeLoad", "nativeSave", "nativeReset"].includes(String((message as Record<string, unknown>).type));
+        const type =
+          message && typeof message === "object" && !Array.isArray(message)
+            ? (message as Record<string, unknown>).type
+            : undefined;
+        const native = type === "nativeLoad" || type === "nativeSave" || type === "nativeReset";
         const actionGeneration = this.actionGeneration;
         if (this.queued >= 16) {
           this.postRestartResult(panel, message, "rejected");
@@ -92,13 +96,17 @@ export class SettingsPanelController implements vscode.Disposable {
           }
           return;
         }
-        const generation =
-          native && (message as Record<string, unknown>).type === "nativeLoad"
-            ? nativeForm?.supersede()
-            : nativeForm?.currentGeneration;
+        // Capture before queueing. A later selection must not inherit another runtime's file guards or restart token.
+        const owner = native || type === "restartPi" || type === "openPiFile" ? this.currentRuntime() : undefined;
+        if (native && owner && this.nativeForm?.owner !== owner) {
+          this.nativeForm?.form.invalidate();
+          this.nativeForm = { owner, form: new NativePiForm(owner, () => this.panel === panel && !this.disposed) };
+        }
+        const form = native ? this.nativeForm?.form : undefined;
+        const request = form && { form, generation: type === "nativeLoad" ? form.supersede() : form.currentGeneration };
         this.queued++;
         this.queue = this.queue
-          .then(() => this.handleMessage(panel, message, native, generation, actionGeneration))
+          .then(() => this.handleMessage(panel, message, actionGeneration, owner, request))
           .finally(() => {
             this.queued--;
           });
@@ -126,7 +134,7 @@ export class SettingsPanelController implements vscode.Disposable {
     this.panel = undefined;
     this.restartResult = undefined;
     this.invalidateActions();
-    this.nativeForm?.invalidate();
+    this.nativeForm?.form.invalidate();
     this.nativeForm = undefined;
     for (const listener of this.listeners.splice(0)) listener.dispose();
   }
@@ -136,27 +144,30 @@ export class SettingsPanelController implements vscode.Disposable {
     this.restartAction = undefined;
   }
 
-  private restartOrigin(): string {
-    const state = this.runtime?.currentState;
+  private restartOrigin(owner: PanelRuntime): string | undefined {
+    const state = owner.currentState;
+    if (!state.connected && !state.sessionId && !state.sessionFile) return undefined;
     return JSON.stringify([
       this.actionGeneration,
       vscode.workspace.workspaceFolders?.[0]?.uri.toString(),
       process.env.PI_CODING_AGENT_DIR,
-      this.runtime?.currentCwd,
-      this.runtime?.clientGeneration,
-      state?.sessionId,
-      state?.sessionFile,
-      state?.connected,
+      owner.currentCwd,
+      owner.clientGeneration,
+      state.sessionId,
+      state.sessionFile,
+      state.connected,
     ]);
   }
 
   private snapshot(): SettingsSnapshot {
-    const nativeFilesAvailable =
-      vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.[0]?.uri.scheme === "file";
-    if (nativeFilesAvailable && this.runtime) {
+    const available = nativeFilesAvailable();
+    if (available) {
       try {
-        const origin = this.restartOrigin();
-        if (this.restartAction?.origin !== origin) this.restartAction = { token: randomUUID(), origin };
+        const owner = this.currentRuntime();
+        const origin = this.restartOrigin(owner);
+        if (!origin) this.restartAction = undefined;
+        else if (this.restartAction?.owner !== owner || this.restartAction.origin !== origin)
+          this.restartAction = { token: randomUUID(), owner, origin };
       } catch {
         // Invalid launch settings must not prevent navigation to Settings or poison the panel queue.
         this.restartAction = undefined;
@@ -164,7 +175,7 @@ export class SettingsPanelController implements vscode.Disposable {
     } else this.restartAction = undefined;
     return {
       type: "snapshot",
-      nativeFilesAvailable,
+      nativeFilesAvailable: available,
       ...(this.restartAction ? { restartActionToken: this.restartAction.token } : {}),
     };
   }
@@ -185,9 +196,9 @@ export class SettingsPanelController implements vscode.Disposable {
   private async handleMessage(
     panel: vscode.WebviewPanel,
     input: unknown,
-    native: boolean,
-    generation?: number,
-    actionGeneration?: number,
+    actionGeneration: number,
+    owner: PanelRuntime | undefined,
+    native?: { form: NativePiForm; generation: number },
   ): Promise<void> {
     if (this.panel !== panel || this.disposed) return;
     try {
@@ -195,8 +206,7 @@ export class SettingsPanelController implements vscode.Disposable {
         throw new Error("Invalid settings message.");
       const message = input as Record<string, unknown>;
       if (native) {
-        if (!this.nativeForm || generation === undefined) throw new Error("Native configuration is unavailable.");
-        await this.nativeForm.handle(message, generation, (reply) => {
+        await native.form.handle(message, native.generation, (reply) => {
           if (this.panel === panel) void panel.webview.postMessage(reply);
         });
         return;
@@ -215,7 +225,7 @@ export class SettingsPanelController implements vscode.Disposable {
         if (
           Object.keys(message).some((key) => key !== "type") ||
           actionGeneration !== this.actionGeneration ||
-          !this.snapshot().nativeFilesAvailable
+          !nativeFilesAvailable()
         )
           throw new Error("Project approval settings are unavailable or the request expired.");
         await vscode.commands.executeCommand("workbench.action.openSettings", "pi.approveProjectResources");
@@ -228,10 +238,12 @@ export class SettingsPanelController implements vscode.Disposable {
           !/^[a-zA-Z0-9-]{1,80}$/.test(message.id) ||
           typeof message.actionToken !== "string" ||
           message.actionToken !== this.restartAction?.token ||
-          this.restartAction?.origin !== this.restartOrigin() ||
           actionGeneration !== this.actionGeneration ||
-          !this.runtime ||
-          !this.snapshot().nativeFilesAvailable
+          !nativeFilesAvailable() ||
+          !owner ||
+          this.restartAction.owner !== owner ||
+          this.currentRuntime() !== owner ||
+          this.restartAction.origin !== this.restartOrigin(owner)
         ) {
           this.postSnapshot(panel);
           this.postRestartResult(panel, message, "rejected");
@@ -240,7 +252,8 @@ export class SettingsPanelController implements vscode.Disposable {
         this.restartAction = undefined;
         this.restartResult = undefined;
         try {
-          const completed = await vscode.commands.executeCommand("pi.restartResources");
+          // Dispatch through the guarded conversation, never a command that can resolve a different owner.
+          const completed = await this.restart(owner);
           this.postRestartResult(
             panel,
             message,
@@ -255,7 +268,8 @@ export class SettingsPanelController implements vscode.Disposable {
       if (message.type === "openPiFile") {
         if (message.kind !== "settings" && message.kind !== "mcp") throw new Error("Invalid Pi file kind.");
         if (message.scope !== "global" && message.scope !== "project") throw new Error("Invalid Pi scope.");
-        if (!this.snapshot().nativeFilesAvailable) throw new Error("Open a trusted file workspace first.");
+        if (!nativeFilesAvailable() || owner !== this.currentRuntime())
+          throw new Error("The configuration workspace or session changed.");
         await vscode.commands.executeCommand(
           message.kind === "settings" ? "pi.openNativeSettings" : "pi.openNativeMcp",
           message.scope,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { PiConversationController } from "../vscode/views";
 import type { EditProposalInput } from "../workflows/editProposals";
 import { hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
@@ -118,7 +119,7 @@ test.each([false, true])("batch diagnostic repair (workspace alias: %s)", async 
   };
   const { registerWorkspaceDiagnostics } =
     require("../vscode/commands/workspaceDiagnosticsController") as typeof import("../vscode/commands/workspaceDiagnosticsController");
-  registerWorkspaceDiagnostics(context, runtime, {
+  const controller: PiConversationController = {
     sendRequest: async (_request, contexts, options) => {
       requests++;
       assert.equal(options?.policy, "read-only");
@@ -139,7 +140,18 @@ test.each([false, true])("batch diagnostic repair (workspace alias: %s)", async 
       proposal = input;
       return "id";
     },
-  });
+  };
+  const owner = { runtime, controller };
+  const other = {
+    runtime: { ...runtime, currentCwd: directory },
+    controller: {
+      sendRequest: async () => assert.fail("Do not redirect a diagnostic request"),
+      addEditProposal: () => assert.fail("Do not redirect a diagnostic proposal"),
+    },
+  };
+  let selected: typeof owner = other;
+  registerWorkspaceDiagnostics(context, () => selected);
+  selected = owner;
   try {
     await writeFile(a.uri.fsPath, "different disk bytes\n");
     await writeFile(b.uri.fsPath, "different disk bytes\n");
@@ -164,7 +176,9 @@ test.each([false, true])("batch diagnostic repair (workspace alias: %s)", async 
     assert.equal(requests, 0, "All dirty sources must be frozen before capturing the first file");
     vscode.workspace.fs.stat = statBeforeCapture;
     b.text = "bad\n";
-    await command();
+    const pending = command();
+    selected = other;
+    await pending;
     assert.deepEqual(errors, []);
     assert.equal(requests, 1);
     assert.ok(proposal);
@@ -228,6 +242,7 @@ test.each([false, true])("batch diagnostic repair (workspace alias: %s)", async 
     await proposal.onDispose?.();
     assert.equal(diagListener, undefined, "Post-Apply observation must be disposed");
     currentDiagnostics = [diagnostic];
+    selected = owner;
     staleResponse = true;
     await command();
     assert.match(errors.pop()!, /Document changed/);
