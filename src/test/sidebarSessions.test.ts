@@ -500,6 +500,60 @@ test.each(["Sidebar", "pi.switchSession", "pi.nextSession", "pi.previousSession"
   },
 );
 
+test("an empty Sessions composer follows the available folder without taking over a live conversation", async () => {
+  await fixture(
+    async (f) => {
+      const { first, second } = await openSecondFolder(f);
+      await f.manager.showSessions();
+      const old = f.displayed();
+      assert.equal(old.runtime.currentCwd, second.uri.fsPath);
+      await f.manager.select(f.a.id);
+      mock.workspace.workspaceFolders = [first];
+      mock.workspaceEvents.emit("folders", { added: [], removed: [second] });
+      await vi.waitFor(() => assert.ok(!f.entries().includes(old)));
+      assert.equal(f.displayed(), f.a);
+      assert.equal(f.window.current.runtime, f.a.runtime);
+      assert.equal(f.slots.count, 1);
+
+      await f.manager.create();
+      const live = f.displayed();
+      await f.manager.showSessions();
+      const fresh = f.displayed();
+      assert.equal(fresh.runtime.currentCwd, first.uri.fsPath);
+      assert.equal(f.window.current.runtime, live.runtime);
+      f.compose("start in A");
+      f.dispatch({ type: "sendNewSession", text: "start in A", revision: 1 });
+      await vi.waitFor(() => assert.equal(f.clients.get(fresh.runtime)?.active, true));
+      assert.equal(f.starts.at(-1)?.resource.fsPath, first.uri.fsPath);
+      await f.complete(fresh, "done");
+    },
+    { resolveView: false },
+  );
+});
+
+test("a Sessions draft cannot be promoted under a different conversation's workspace", async () => {
+  await fixture(
+    async (f) => {
+      const { first, second } = await openSecondFolder(f);
+      await f.manager.showSessions();
+      const old = f.displayed();
+      f.compose("keep in B");
+      mock.workspace.workspaceFolders = [first];
+      mock.workspaceEvents.emit("folders", { added: [], removed: [second] });
+      await f.manager.create();
+      const live = f.displayed();
+      await f.manager.showSessions();
+      assert.equal(f.displayed(), old);
+      await assert.rejects(f.manager.admitLauncher(old), /workspace/);
+      assert.equal(f.window.current.runtime, live.runtime);
+      assert.equal(f.slots.count, 2);
+      assert.equal(old.composer.text, "keep in B");
+      assert.equal(f.clients.has(old.runtime), false);
+    },
+    { resolveView: false },
+  );
+});
+
 test("cold Sidebar conversations stay selectable during editor handoff and after the editor closes", async () => {
   await fixture(async (f) => {
     await f.manager.create();

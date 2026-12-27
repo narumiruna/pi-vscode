@@ -209,7 +209,8 @@ Switching to a source file does not change the target.
   If a request quotes a full section boundary and includes context or instructions, Pi for VS Code records the request length in UTF-16 code units before those sections.
   This field separates the request from attachments for display and does not grant permissions.
   If the last session's folder was removed, closing it creates an empty composer in a remaining trusted folder.
-  If the folder is removed after you close the session, clear any unsent text and attachments before the composer can move.
+  If you remove the folder of a Sessions composer, clear its unsent text and attachments before the composer can move.
+  Starting a session from the composer checks its own folder, not the folder of a different live conversation.
 - A settings restart token must match the original runtime, even if two clients report the same session ID and generation.
 - Only the current client can authorize editor annotations.
   A selection change invalidates the previous client's annotation authority.

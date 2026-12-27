@@ -731,7 +731,7 @@ export class SidebarSessions
   }
 
   private async admitLauncher(entry: Entry): Promise<void> {
-    await entry.admission.admit(this.services.slots, () => this.workspace(), {
+    await entry.admission.admit(this.services.slots, () => this.workspace(entry), {
       generation: () => this.generation,
       activate: (workspace) => this.activateLauncher(entry, workspace.root),
     });
@@ -791,16 +791,14 @@ export class SidebarSessions
 
   private async replaceOrphanedLauncher(): Promise<void> {
     const previous = this.launcher;
-    if (!previous || previous !== this.selected) return;
-    const cwd = previous.runtime.currentCwd;
+    if (!previous) return;
     const canReplace = () =>
       !this.disposed &&
       previous === this.launcher &&
-      previous === this.selected &&
       !previous.closing &&
       !previous.composer.text &&
       !previous.controller.hasPendingContext &&
-      vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd))?.uri.fsPath !== cwd;
+      !this.hasWorkspace(previous);
     if (!canReplace()) return;
     const workspace = await this.freshWorkspace();
     if (!canReplace()) return;
@@ -808,17 +806,25 @@ export class SidebarSessions
     if (!canReplace()) return this.stop(replacement);
 
     // Never move drafts, attachments or accepted work between roots, or take focus from an editor tab.
-    this.selected = this.displayed = this.launcher = replacement;
-    this.services.window.sidebar = replacement;
-    this.summaries = [];
-    this.generation++;
+    this.launcher = replacement;
+    const selected = this.selected === previous;
+    if (selected) {
+      this.selected = this.services.window.sidebar = replacement;
+      this.summaries = [];
+    }
     replacement.transport?.fire({ type: "draftSelect", scope: "sessions" });
-    this.publish();
+    if (this.displayed === previous) {
+      this.displayed = replacement;
+      this.generation++;
+      this.publish();
+    }
     await this.stop(previous);
-    await this.refresh();
+    if (selected) await this.refresh();
+    else this.publishList();
   }
 
   private async ensureLauncher(): Promise<Entry> {
+    if (this.launcher && !this.hasWorkspace(this.launcher)) await this.replaceOrphanedLauncher();
     if (!this.launcher) {
       this.launcherPromise ??= this.make();
       try {
