@@ -473,6 +473,40 @@ test("cold terminal recovery hides another folder's saved sessions but keeps its
   );
 });
 
+test("cold Sidebar conversations stay selectable during editor handoff and after the editor closes", async () => {
+  await fixture(async (f) => {
+    await f.manager.create();
+    const first = f.displayed();
+    await f.manager.create();
+    const second = f.displayed();
+    await f.manager.select(f.a.id);
+    f.dispatch({ type: "closeSidebarSession" });
+    await vi.waitFor(() => assert.equal(f.slots.count, 2));
+    assert.equal(f.displayed(), second);
+
+    const editor = f.window.createRuntime(f.context, nullLogger, { editorSession: true, sessionWriters: f.writers });
+    try {
+      f.state.set("pi.control.externalOwnership.v1", { version: 1, root: f.root });
+      await editor.initializeControlOwnership();
+      assert.equal(editor.ownsTerminal, true);
+      mock.window.showQuickPick = async (choices: { id: string }[]) => choices.find((item) => item.id === first.id);
+      await mock.registrations.get("pi.switchSession")();
+      assert.equal(f.displayed(), first);
+      assert.equal(f.starts.length, 1);
+
+      await editor.shutdown();
+      assert.equal(editor.ownsTerminal, false);
+      await mock.registrations.get("pi.nextSession")();
+      assert.equal(f.displayed(), second);
+      await mock.registrations.get("pi.previousSession")();
+      assert.equal(f.displayed(), first);
+      assert.equal(f.starts.length, 1);
+    } finally {
+      await editor.shutdown();
+    }
+  });
+});
+
 test("removing the last closed conversation's folder leaves a usable empty launcher", async () => {
   await fixture(
     async (f) => {

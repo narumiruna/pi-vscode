@@ -87,6 +87,7 @@ export type RuntimeWindow<Resource> = Pick<
   Runtime<Resource>,
   | "initializeControlOwnership"
   | "ownsTerminal"
+  | "terminalBlocksStartup"
   | "saveRestoreReference"
   | "initializeBridge"
   | "broadcastToPi"
@@ -438,6 +439,10 @@ export class Runtime<Resource> {
   private assertAdmitted(): void {
     if (this.options.isAdmitted && !this.options.isAdmitted())
       throw new Error("Select or start a Pi session before launching Pi.");
+  }
+
+  public get terminalBlocksStartup(): boolean {
+    return this.control.terminalBlocksStartup;
   }
 
   public get ownsTerminal(): boolean {

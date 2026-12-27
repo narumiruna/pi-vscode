@@ -154,14 +154,18 @@ export class PiRuntimeControl<Resource = unknown> {
     }
   }
 
+  public get terminalBlocksStartup(): boolean {
+    const storage = this.host.context.workspaceState;
+    return (
+      this.persistedOwnership !== undefined ||
+      terminalOwners.has(storage) ||
+      (this.host.managed === true && storage.get<unknown>(externalOwnershipKey) !== undefined)
+    );
+  }
+
   public assertSidebarOwnership(): void {
     if (this.disposed) throw new Error("Pi control is disposed.");
-    const storage = this.host.context.workspaceState;
-    if (
-      this.persistedOwnership ||
-      terminalOwners.has(storage) ||
-      (this.host.managed && storage.get<unknown>(externalOwnershipKey) !== undefined)
-    )
+    if (this.terminalBlocksStartup)
       throw new Error(
         "Pi is owned by the terminal or cleanup is uncertain. Use Return Pi from Terminal / Recover Ownership first.",
       );

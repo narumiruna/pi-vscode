@@ -3,7 +3,7 @@ import { realpath } from "node:fs/promises";
 import { type PiSessionSummary, SessionNavigation } from "../pi/sessions";
 
 function entry(id: string, file?: string) {
-  return { id, runtime: { currentCwd: __dirname, ownsTerminal: false, currentState: { sessionFile: file } } };
+  return { id, runtime: { currentCwd: __dirname, terminalBlocksStartup: false, currentState: { sessionFile: file } } };
 }
 
 type Entry = ReturnType<typeof entry> & { closing?: Promise<void> };
