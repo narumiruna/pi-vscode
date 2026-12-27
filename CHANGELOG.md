@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0
+
+### Minor Changes
+
+- [#177](https://github.com/narumiruna/pi-vscode/pull/177) [`a282a65`](https://github.com/narumiruna/pi-vscode/commit/a282a65fae083ffb32f4ccd2e33b79452b3b9d14) Thanks [@narumiruna](https://github.com/narumiruna)! - Use the last selected Sidebar conversation or Pi editor tab for Ask Pi and other session commands.
+  You can close any Sidebar conversation, including the first one.
+  Switching conversations keeps active requests, proposals and terminal recovery with their original session.
+
+### Patch Changes
+
+- [#177](https://github.com/narumiruna/pi-vscode/pull/177) [`0a14629`](https://github.com/narumiruna/pi-vscode/commit/0a146298c7300b5a2cdeaaf9ef226510fd9c372d) Thanks [@narumiruna](https://github.com/narumiruna)! - Show the session name or first user message in the Sidebar and Switch Session picker instead of a numbered label.
+
 ## 0.12.4
 
 ### Patch Changes
