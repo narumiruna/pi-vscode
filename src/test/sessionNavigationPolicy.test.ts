@@ -85,6 +85,31 @@ test("an editor-owned file reveals the existing writer without selecting or focu
   assert.equal(nav.openSession.mock.calls.length, 0);
 });
 
+test("a cold selection borrows history only from a live peer in its own workspace", async () => {
+  const nav = new Navigation();
+  nav.first.runtime.currentCwd = process.cwd();
+  nav.first.runtime.currentState.sessionFile = "another-folder.jsonl";
+  const local: Entry = entry("local", __filename);
+  const cold = entry("cold");
+  nav.entries.set(local.id, local);
+  nav.entries.set(cold.id, cold);
+  nav.display(cold);
+  const scan = vi.spyOn(require("../pi/sessions/sessionHistory"), "listRecentPiSessions").mockResolvedValue([]);
+  try {
+    await nav.quickSwitch();
+    assert.deepEqual(scan.mock.calls, [[__filename, __dirname]]);
+    assert.equal(nav.startSelected.mock.calls.length, 0);
+
+    local.closing = Promise.resolve();
+    await nav.quickSwitch();
+    assert.equal(nav.startSelected.mock.calls.length, 1);
+    assert.equal(nav.connect.mock.calls[0]?.[0], cold);
+    assert.deepEqual(scan.mock.calls[1], [__filename, __dirname]);
+  } finally {
+    scan.mockRestore();
+  }
+});
+
 test("a stale picker cannot activate a choice, and the selected peer supplies a missing history location", async () => {
   const nav = new Navigation();
   const cold = entry("cold");

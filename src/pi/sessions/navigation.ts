@@ -36,13 +36,23 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
   protected abstract rows(): readonly { readonly id: string }[];
   protected abstract publishList(): void;
 
-  protected summaries: PiSessionSummary[] = [];
+  private savedIndex?: { cwd: string; summaries: PiSessionSummary[] };
   private refreshSequence = 0;
   private lastLocation?: { file: string; cwd: string };
   private navigating = false;
   private picking = false;
   private cycle: readonly string[] = [];
   private editorCycleId: string | undefined;
+
+  // Selection can change before discovery finishes, or without starting a new scan.
+  protected get summaries(): PiSessionSummary[] {
+    const index = this.savedIndex;
+    return index && index.cwd === this.selected.runtime.currentCwd ? index.summaries : [];
+  }
+
+  protected set summaries(summaries: PiSessionSummary[]) {
+    this.savedIndex = { cwd: this.selected.runtime.currentCwd, summaries };
+  }
 
   protected selectedInSidebar(): void {
     this.editorCycleId = undefined;
@@ -108,11 +118,13 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
   }
 
   private get historyOwner(): Entry {
-    if (this.selected.runtime.currentState.sessionFile) return this.selected;
-    return (
-      [...this.entries.values()].find((entry) => !entry.closing && entry.runtime.currentState.sessionFile) ??
-      this.selected
-    );
+    const { runtime } = this.selected;
+    if (runtime.currentState.sessionFile) return this.selected;
+    const cwd = runtime.currentCwd;
+    for (const entry of this.entries.values()) {
+      if (!entry.closing && entry.runtime.currentState.sessionFile && entry.runtime.currentCwd === cwd) return entry;
+    }
+    return this.selected;
   }
 
   private async prepareNativeNavigation(): Promise<void> {

@@ -438,6 +438,32 @@ test("a detached terminal recovers only in the original trusted folder, not the 
   );
 });
 
+test("cold terminal recovery hides another folder's saved sessions but keeps its live conversation", async () => {
+  await fixture(
+    async (f) => {
+      const { first, second } = await openSecondFolder(f);
+      const saved = path.join(f.root, "saved-b.jsonl");
+      await writeFile(saved, `${JSON.stringify({ type: "session", id: "saved-B", cwd: second.uri.fsPath })}\n`);
+      await f.manager.refresh();
+      const row = f.rows().find((item: { sessionId: string }) => item.sessionId === "saved-B");
+      assert.ok(row);
+
+      f.state.set("pi.control.externalOwnership.v1", { version: 1, root: first.uri.fsPath });
+      mock.window.showWarningMessage = async () => undefined;
+      await f.window.returnFromTerminal();
+      assert.equal(f.displayed().runtime.currentCwd, first.uri.fsPath);
+      assert.equal(f.displayed().runtime.currentState.sessionFile, undefined);
+      assert.ok(f.row(f.a), "the live conversation in B is still selectable");
+      assert.ok(!f.row(row), "cached results from B must not appear in A");
+      await f.manager.refresh();
+      assert.ok(!f.row(row), "a new scan must not borrow B's session directory");
+      await assert.rejects(f.manager.select(row.id), /no longer in this index/);
+      assert.equal(f.starts.length, 1);
+    },
+    { resolveView: false },
+  );
+});
+
 test("removing the last closed conversation's folder leaves a usable empty launcher", async () => {
   await fixture(
     async (f) => {
