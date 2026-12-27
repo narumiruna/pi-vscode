@@ -90,13 +90,16 @@ async function activateWithLogger(
   const { bridge, environment } = await registerTerminalBridge(context);
   const writers = new SessionWriters();
   const window = new SessionWindow(environment);
+  // If the original folder is unavailable, leave the marker unclaimed for explicit recovery.
+  const recovery = await window.terminalWorkspace(context).catch(() => false as const);
   const runtime = window.createRuntime(context, logger, {
+    editorWorkspace: recovery || undefined,
     sessionWriters: writers,
     sidebarSession: true,
     restoreOnStartup: true,
   });
   stage("ownership");
-  await runtime.initializeControlOwnership();
+  if (recovery !== false) await runtime.initializeControlOwnership();
   stage("registration");
   const dialogs = registerExtensionUiDialogs(context);
   registerPiSidebar(context, runtime, logger, window);

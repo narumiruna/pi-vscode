@@ -365,6 +365,10 @@ export class PiChatViewProvider
     return this.changeTracker.hasProtectedRecovery;
   }
 
+  public get hasPendingContext(): boolean {
+    return !!this.attachments.values.length || !!this.preparedEditorRequest;
+  }
+
   public connectSidebarSession(): Promise<void> {
     return this.initializeRuntime();
   }

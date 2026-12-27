@@ -1,5 +1,7 @@
-import type * as vscode from "vscode";
+import { realpath } from "node:fs/promises";
+import * as vscode from "vscode";
 import type { Logger } from "../../logging";
+import { externalOwnershipKey, terminalWorkspaceRoot } from "../../pi/runtime";
 import { createVscodeRuntime, type PiRuntimeOptions, type VscodeRuntime } from "../../runtimeHost";
 import type { PiChatViewProvider } from "./sidebar";
 import type { SidebarSessions } from "./sidebarSessions";
@@ -25,6 +27,24 @@ export class SessionWindow {
   public forCommand(): SessionTarget {
     if (!this.editor) this.navigation?.ensureSelection();
     return this.current;
+  }
+
+  // Match only trusted, open folders. The stored canonical root is not a resource or a settings scope.
+  public async terminalWorkspace(context: vscode.ExtensionContext) {
+    const root = terminalWorkspaceRoot(context.workspaceState.get(externalOwnershipKey));
+    if (!root) return undefined;
+    if (vscode.workspace.isTrusted) {
+      for (const { uri } of vscode.workspace.workspaceFolders ?? []) {
+        if (uri.scheme !== "file" || (await realpath(uri.fsPath).catch(() => undefined)) !== root) continue;
+        if (
+          vscode.workspace.isTrusted &&
+          vscode.workspace.getWorkspaceFolder(uri)?.uri.toString() === uri.toString() &&
+          terminalWorkspaceRoot(context.workspaceState.get(externalOwnershipKey)) === root
+        )
+          return { uri, root };
+      }
+    }
+    throw new Error("Open and trust the original workspace folder before returning Pi ownership.");
   }
 
   public createRuntime(context: vscode.ExtensionContext, logger: Logger, options: PiRuntimeOptions): VscodeRuntime {

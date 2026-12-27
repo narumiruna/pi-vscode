@@ -74,6 +74,11 @@ function parseOwnership(value: unknown): ExternalOwnership | "invalid" {
   };
 }
 
+export function terminalWorkspaceRoot(value: unknown): string | undefined {
+  const marker = parseOwnership(value);
+  return marker === "invalid" ? undefined : marker.root;
+}
+
 export interface PiSessionTransferSnapshot {
   readonly sessionDir: string;
   readonly sessionId: string;

@@ -396,6 +396,125 @@ test("close any conversation, including the first and last, then ask without a s
   });
 });
 
+async function openSecondFolder(f: { root: string; resolveView(): Promise<void> }) {
+  const first = { uri: MockUri.file(path.join(f.root, "A")) };
+  const second = { uri: MockUri.file(path.join(f.root, "B")) };
+  await Promise.all([mkdir(first.uri.fsPath), mkdir(second.uri.fsPath)]);
+  mock.workspace.workspaceFolders = [first, second];
+  mock.workspace.getWorkspaceFolder = (uri: MockUri) =>
+    mock.workspace.workspaceFolders.find(
+      ({ uri: folder }: typeof first) =>
+        uri.fsPath === folder.fsPath || uri.fsPath.startsWith(folder.fsPath + path.sep),
+    );
+  selectCode(second.uri.fsPath, "source B");
+  await f.resolveView();
+  return { first, second };
+}
+
+test("a detached terminal recovers only in the original trusted folder, not the selected Sidebar folder", async () => {
+  await fixture(
+    async (f) => {
+      const { first, second } = await openSecondFolder(f);
+      assert.equal(f.runtime.currentCwd, second.uri.fsPath);
+      const key = "pi.control.externalOwnership.v1";
+      f.state.set(key, { version: 1, root: first.uri.fsPath });
+      mock.workspace.workspaceFolders = [second];
+      await assert.rejects(f.window.returnFromTerminal(), /original .*workspace/);
+      assert.equal(f.slots.count, 1);
+      assert.equal(f.runtime.ownsTerminal, false);
+
+      mock.workspace.workspaceFolders = [first, second];
+      mock.window.showWarningMessage = async () => undefined;
+      await f.window.returnFromTerminal();
+      const recovery = f.displayed().runtime;
+      assert.equal(recovery.ownsTerminal, true);
+      assert.equal(recovery.currentCwd, first.uri.fsPath);
+      assert.equal(f.slots.count, 2);
+      await f.window.returnFromTerminal();
+      assert.equal(f.displayed().runtime, recovery, "cancelling and retrying retains the same owner");
+      assert.ok(f.state.has(key));
+    },
+    { resolveView: false },
+  );
+});
+
+test("removing the last closed conversation's folder leaves a usable empty launcher", async () => {
+  await fixture(
+    async (f) => {
+      const { first, second } = await openSecondFolder(f);
+      f.dispatch({ type: "closeSidebarSession" });
+      await vi.waitFor(() => assert.equal(f.slots.count, 0));
+      const old = f.displayed();
+      assert.equal(old.runtime.currentCwd, second.uri.fsPath);
+      mock.workspace.workspaceFolders = [first];
+      mock.workspaceEvents.emit("folders", { added: [], removed: [second] });
+      await vi.waitFor(() => assert.equal(f.window.current.runtime.currentCwd, first.uri.fsPath));
+      assert.equal(f.slots.count, 0);
+      assert.equal(f.starts.length, 1);
+      assert.equal(f.entries().includes(old), false);
+      selectCode(first.uri.fsPath, "source A");
+      await mock.registrations.get("pi.askSelection")();
+      assert.equal(f.slots.count, 1);
+      assert.equal(f.displayed().controller.attachments.textContexts[0].content, "source A");
+      assert.equal(f.starts.length, 1);
+      await f.manager.create();
+      assert.equal(f.displayed().runtime.currentCwd, first.uri.fsPath);
+    },
+    { resolveView: false },
+  );
+});
+
+test("a promoted conversation can close after its folder disappears, without moving context", async () => {
+  await fixture(
+    async (f) => {
+      const { first, second } = await openSecondFolder(f);
+      f.dispatch({ type: "closeSidebarSession" });
+      await vi.waitFor(() => assert.equal(f.slots.count, 0));
+      selectCode(second.uri.fsPath, "private to B");
+      await mock.registrations.get("pi.askSelection")();
+      const promoted = f.displayed();
+      assert.equal(promoted.runtime.currentCwd, second.uri.fsPath);
+      assert.equal(f.slots.count, 1);
+
+      mock.workspace.workspaceFolders = [first];
+      mock.workspaceEvents.emit("folders", { added: [], removed: [second] });
+      assert.equal(f.displayed(), promoted);
+      f.dispatch({ type: "closeSidebarSession" });
+      await vi.waitFor(() => assert.equal(f.slots.count, 0));
+      assert.equal(f.entries().includes(promoted), false);
+      assert.equal(f.displayed().runtime.currentCwd, first.uri.fsPath);
+      assert.deepEqual(f.displayed().controller.attachments.textContexts, []);
+      assert.equal(f.starts.length, 1);
+      selectCode(first.uri.fsPath, "new in A");
+      await mock.registrations.get("pi.askSelection")();
+      assert.equal(f.displayed().controller.attachments.textContexts[0].content, "new in A");
+    },
+    { resolveView: false },
+  );
+});
+
+test("a removed folder cannot transfer unsubmitted launcher context to another folder", async () => {
+  await fixture(
+    async (f) => {
+      const { first, second } = await openSecondFolder(f);
+      f.dispatch({ type: "closeSidebarSession" });
+      await vi.waitFor(() => assert.equal(f.slots.count, 0));
+      const old = f.displayed();
+      f.compose("keep this in B");
+      mock.workspace.workspaceFolders = [first];
+      mock.workspaceEvents.emit("folders", { added: [], removed: [second] });
+      await nextTurn();
+      assert.equal(f.displayed(), old);
+      assert.equal(old.composer.text, "keep this in B");
+      assert.throws(() => f.window.forCommand(), /original workspace folder/);
+      f.compose("", 2);
+      await vi.waitFor(() => assert.equal(f.window.current.runtime.currentCwd, first.uri.fsPath));
+      assert.equal(f.displayed().composer.text, "");
+    },
+    { resolveView: false },
+  );
+});
+
 test("session controls follow selection but terminal return follows its original owner", async () => {
   await fixture(async (f) => {
     const b = await f.open();

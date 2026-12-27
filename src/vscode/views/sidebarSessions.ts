@@ -100,6 +100,9 @@ export class SidebarSessions
       services.window.retain(this.selected),
     );
     this.recent.push(this.selected);
+    services.context.subscriptions.push(
+      vscode.workspace.onDidChangeWorkspaceFolders(() => this.checkLauncherWorkspace()),
+    );
   }
 
   private entry(runtime: VscodeRuntime, controller: PiChatViewProvider, admission = new SessionAdmission()): Entry {
@@ -423,6 +426,7 @@ export class SidebarSessions
       entry.followingLatest = message.followingLatest;
       entry.detailVisible = message.detailVisible;
       if (wasBlocked !== entry.contextBlocked) this.publish();
+      if (!message.text && entry === this.launcher) this.checkLauncherWorkspace();
       return;
     }
     if (message.type === "acknowledgeResult") {
@@ -554,6 +558,8 @@ export class SidebarSessions
       return;
     }
     await entry.controller.receiveSidebarMessage(message);
+    if (entry === this.launcher && (message.type === "clearAttachments" || message.type === "removeAttachment"))
+      this.checkLauncherWorkspace();
   }
 
   public navigateFromComposer(command: "new" | "resume"): Promise<boolean> {
@@ -645,13 +651,33 @@ export class SidebarSessions
     return { uri: folder.uri, root };
   }
 
-  private async make(summary?: PiSessionSummary, admission = new SessionAdmission()): Promise<Entry> {
+  // Only a new, context-free conversation may fall back after its predecessor's folder was removed.
+  private async freshWorkspace() {
+    const cwd = this.selected.runtime.currentCwd;
+    if (vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd))?.uri.fsPath === cwd) return this.workspace();
+    const uri = vscode.workspace.workspaceFolders?.find((folder) => folder.uri.scheme === "file")?.uri;
+    if (!uri) throw new Error("A file-backed workspace is required.");
+    requireTrustedFile(uri);
+    const root = await verifySessionWorkspace(uri.fsPath, uri.fsPath, () => {
+      requireTrustedFile(uri);
+      if (this.disposed || vscode.workspace.getWorkspaceFolder(uri)?.uri.toString() !== uri.toString())
+        throw new Error("Pi workspace changed.");
+    });
+    return { uri, root };
+  }
+
+  private async make(
+    summary?: PiSessionSummary,
+    admission = new SessionAdmission(),
+    binding?: { uri: vscode.Uri; root: string },
+  ): Promise<Entry> {
     let runtime: VscodeRuntime | undefined;
     let controller: PiChatViewProvider | undefined;
     let entry: Entry | undefined;
     let warningSubscription: vscode.Disposable | undefined;
     try {
-      const workspace = await this.workspace();
+      const workspace = binding ?? (await this.freshWorkspace());
+      if (this.disposed) throw new Error("Sidebar sessions are closing.");
       runtime = this.services.window.createRuntime(this.services.context, this.services.logger, {
         sidebarSession: true,
         isAdmitted: () => admission.admitted,
@@ -688,8 +714,14 @@ export class SidebarSessions
 
   protected async openSession(summary?: PiSessionSummary): Promise<Entry> {
     const admission = new SessionAdmission();
-    await admission.admit(this.services.slots, () => this.workspace(), { generation: () => this.generation });
-    return this.make(summary, admission);
+    const workspace = await admission.admit(
+      this.services.slots,
+      () => (summary ? this.workspace() : this.freshWorkspace()),
+      {
+        generation: () => this.generation,
+      },
+    );
+    return this.make(summary, admission, workspace);
   }
 
   private async admitLauncher(entry: Entry): Promise<void> {
@@ -720,7 +752,8 @@ export class SidebarSessions
     const entry = this.selected;
     const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(entry.runtime.currentCwd));
     requireTrustedFile(folder?.uri);
-    if (!folder) throw new Error("A file-backed workspace is required.");
+    if (folder?.uri.fsPath !== entry.runtime.currentCwd)
+      throw new Error("Restore the original workspace folder or clear the Sessions composer.");
     entry.admission.reserve(this.services.slots, () => this.activateLauncher(entry, entry.runtime.currentCwd));
     entry.transport?.fire({ type: "draftSelect", scope: "session" });
     this.display(entry);
@@ -728,7 +761,13 @@ export class SidebarSessions
 
   public async recoverTerminal(): Promise<void> {
     if (this.services.context.workspaceState.get(externalOwnershipKey) === undefined) return;
-    const entry = await this.openSession();
+    const admission = new SessionAdmission();
+    const workspace = await admission.admit(
+      this.services.slots,
+      async () => (await this.services.window.terminalWorkspace(this.services.context)) ?? this.workspace(),
+      { generation: () => this.generation },
+    );
+    const entry = await this.make(undefined, admission, workspace);
     try {
       await entry.runtime.initializeControlOwnership();
       if (!entry.runtime.ownsTerminal) throw new Error("Wait for the terminal session to finish closing.");
@@ -738,6 +777,39 @@ export class SidebarSessions
     }
     this.display(entry);
     await entry.controller.returnFromTerminal();
+  }
+
+  private checkLauncherWorkspace(): void {
+    void this.replaceOrphanedLauncher().catch(() => this.notice("Open a trusted folder to start a Pi session."));
+  }
+
+  private async replaceOrphanedLauncher(): Promise<void> {
+    const previous = this.launcher;
+    if (!previous || previous !== this.selected) return;
+    const cwd = previous.runtime.currentCwd;
+    const canReplace = () =>
+      !this.disposed &&
+      previous === this.launcher &&
+      previous === this.selected &&
+      !previous.closing &&
+      !previous.composer.text &&
+      !previous.controller.hasPendingContext &&
+      vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd))?.uri.fsPath !== cwd;
+    if (!canReplace()) return;
+    const workspace = await this.freshWorkspace();
+    if (!canReplace()) return;
+    const replacement = await this.make(undefined, new SessionAdmission(), workspace);
+    if (!canReplace()) return this.stop(replacement);
+
+    // Never move drafts, attachments or accepted work between roots, or take focus from an editor tab.
+    this.selected = this.displayed = this.launcher = replacement;
+    this.services.window.sidebar = replacement;
+    this.summaries = [];
+    this.generation++;
+    replacement.transport?.fire({ type: "draftSelect", scope: "sessions" });
+    this.publish();
+    await this.stop(previous);
+    await this.refresh();
   }
 
   private async ensureLauncher(): Promise<Entry> {
@@ -873,8 +945,9 @@ export class SidebarSessions
         );
         if (answer !== "Close Session") return false;
         if (this.recent.length === 1) {
-          await this.ensureLauncher();
-          await this.refresh();
+          const launcher = await this.ensureLauncher();
+          if (launcher.runtime.currentCwd === entry.runtime.currentCwd) await this.refresh();
+          else this.summaries = [];
         }
         return true;
       },
@@ -883,6 +956,7 @@ export class SidebarSessions
         this.recent.splice(this.recent.indexOf(entry), 1);
         const next = this.recent.at(-1) ?? this.launcher;
         if (next) this.display(next);
+        if (next === this.launcher) this.checkLauncherWorkspace();
         await closing;
         this.publish();
       },

@@ -206,6 +206,8 @@ Switching to a source file does not change the target.
 - Capture the controller and runtime together before asynchronous work.
   Never transfer approved context, pending callbacks or proposals to a replacement.
   Reject an editor action if the same tab replaced its session or client while waiting for input.
+  If the last session's folder was removed, closing it creates an empty composer in a remaining trusted folder.
+  If the folder is removed after you close the session, clear any unsent text and attachments before the composer can move.
 - A settings restart token must match the original runtime, even if two clients report the same session ID and generation.
 - Only the current client can authorize editor annotations.
   A selection change invalidates the previous client's annotation authority.
@@ -504,6 +506,8 @@ Unsummarized navigation alone is not durable across restart in the checked Pi ve
 Handoff stops the foreground RPC writer before constructing the terminal.
 It transfers the canonical gate without an unlock/relock gap and holds it until explicit ownership return.
 Closing the originating editor tab leaves the gate with the window until recovery completes.
+Recovery matches the saved canonical root to an open, trusted folder and uses that folder's settings.
+If the folder is missing, reopen it before you retry recovery.
 
 - **Before stopping Pi or launching the terminal**, the extension saves a bounded ownership record with the canonical root and session identity, without credentials.
   The block survives reload.

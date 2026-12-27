@@ -78,6 +78,7 @@ afterAll(() => {
 function context(): any {
   return {
     extensionUri: vscode.Uri.file(process.cwd()),
+    workspaceState: { get: () => undefined },
     subscriptions: [],
     terminalBroadcast: vi.fn(() => 0),
     extension: { packageJSON: { version: "0.12.0" } },

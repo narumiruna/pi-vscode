@@ -1,4 +1,4 @@
-export type { PiSessionTransferSnapshot } from "./control";
+export { type PiSessionTransferSnapshot, terminalWorkspaceRoot } from "./control";
 export { externalOwnershipKey, type RuntimeHost } from "./host";
 export {
   createRuntime,
