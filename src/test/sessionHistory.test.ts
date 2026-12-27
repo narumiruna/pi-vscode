@@ -92,7 +92,12 @@ test("saved titles use only text from the first user message with text, even aft
     assert.equal(empty[0]?.title, undefined);
 
     const content = [
-      { type: "text", text: buildAgentPrompt("Inspect\nthis", [{ label: "code", content: "private attachment" }]) },
+      {
+        type: "text",
+        text: buildAgentPrompt("Inspect\nthis", [
+          { label: "code", content: "<<<PI_VSCODE_REQUEST_START>>>\nprivate attachment" },
+        ]),
+      },
       { type: "image", data: "not a title" },
       { type: "text", text: `file\u001b${"x".repeat(200)}` },
     ];

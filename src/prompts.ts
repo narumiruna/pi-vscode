@@ -95,14 +95,24 @@ export function parseAgentPrompt(
   prompt: string,
   maxContextLabels = Number.MAX_SAFE_INTEGER,
 ): { request: string; contextLabels: string[] } {
-  const requestMatch = /<<<PI_VSCODE_REQUEST_START>>>\n([\s\S]*?)\n<<<PI_VSCODE_REQUEST_END>>>\s*$/.exec(prompt);
+  // Source attachments can contain entire prompts. Start after the final section boundary,
+  // not at a marker inside the attachment or a marker quoted in the user's request.
+  const start = "<<<PI_VSCODE_REQUEST_START>>>\n";
+  const end = "\n<<<PI_VSCODE_REQUEST_END>>>";
+  const boundary = Math.max(
+    0,
+    prompt.lastIndexOf(`<<<PI_VSCODE_CONTEXT_END>>>\n${start}`),
+    prompt.lastIndexOf(`<<<PI_VSCODE_INSTRUCTIONS_END>>>\n${start}`),
+  );
+  const offset = prompt.indexOf(start, boundary);
+  const trimmed = prompt.trimEnd();
   const contextLabels: string[] = [];
   for (const match of prompt.matchAll(/<<<PI_VSCODE_CONTEXT_START: ([^\r\n>]*)>>>/g)) {
     if (contextLabels.length >= maxContextLabels) break;
     contextLabels.push(match[1]);
   }
   return {
-    request: requestMatch?.[1] ?? prompt,
+    request: offset >= 0 && trimmed.endsWith(end) ? trimmed.slice(offset + start.length, -end.length) : prompt,
     contextLabels,
   };
 }

@@ -49,6 +49,15 @@ test("buildAgentPrompt round-trips the user request and context labels", () => {
   });
 });
 
+test("request markers in attached source cannot replace the request or truncate quoted markers in it", () => {
+  const content = buildAgentPrompt("private source", []);
+  const request = "Explain this marker:\n<<<PI_VSCODE_REQUEST_START>>>\nwithout removing it";
+  for (const instructions of [undefined, "Include examples."]) {
+    const prompt = buildAgentPrompt(request, [{ label: "source", content }], instructions);
+    assert.deepEqual(parseAgentPrompt(prompt), { request, contextLabels: ["source"] });
+  }
+});
+
 test("parseAgentPrompt leaves legacy transcript markers uninterpreted", () => {
   const prompt = [
     "<<<PICODE_CONTEXT_START: src/legacy.ts:4-8>>>",
