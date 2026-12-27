@@ -19,14 +19,13 @@ interface Workspace {
 /** Navigation consults the existing entries. It never owns another writer or changes the origin of active work. */
 export abstract class SessionNavigation<Entry extends Destination, Binding extends Workspace> {
   protected abstract readonly entries: ReadonlyMap<string, Entry>;
-  protected abstract readonly primary: Entry;
   protected abstract readonly selected: Entry;
   protected abstract readonly displayed: Entry;
   protected abstract readonly launcher: Entry | undefined;
   protected abstract readonly generation: number;
   protected abstract readonly disposed: boolean;
   protected abstract workspace(): Promise<Binding>;
-  protected abstract startPrimary(workspace: Binding): Promise<void>;
+  protected abstract startSelected(workspace: Binding): Promise<void>;
   protected abstract openSession(summary?: PiSessionSummary): Promise<Entry>;
   protected abstract connect(entry: Entry): Promise<void>;
   protected abstract display(entry: Entry): void;
@@ -39,6 +38,7 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
 
   protected summaries: PiSessionSummary[] = [];
   private refreshSequence = 0;
+  private lastLocation?: { file: string; cwd: string };
   private navigating = false;
   private picking = false;
   private cycle: readonly string[] = [];
@@ -108,14 +108,23 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
   }
 
   private get historyOwner(): Entry {
-    return this.selected.runtime.currentState.sessionFile ? this.selected : this.primary;
+    if (this.selected.runtime.currentState.sessionFile) return this.selected;
+    return (
+      [...this.entries.values()].find((entry) => !entry.closing && entry.runtime.currentState.sessionFile) ??
+      this.selected
+    );
   }
 
   private async prepareNativeNavigation(): Promise<void> {
     const workspace = await this.workspace();
     if (!this.historyOwner.runtime.currentState.sessionFile) {
-      await this.startPrimary(workspace);
-      await this.connect(this.primary);
+      if (this.selected === this.launcher) {
+        await this.refresh();
+        return;
+      }
+      const owner = this.selected;
+      await this.startSelected(workspace);
+      await this.connect(owner);
     }
     if (!this.historyOwner.runtime.currentState.sessionFile)
       throw new Error("Pi has no current session location. Reconnect before switching sessions.");
@@ -190,8 +199,10 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
     if (this.disposed) return;
     const sequence = ++this.refreshSequence;
     const owner = this.historyOwner;
-    const file = owner.runtime.currentState.sessionFile;
     const cwd = owner.runtime.currentCwd;
+    const assigned = owner.runtime.currentState.sessionFile;
+    if (assigned) this.lastLocation = { file: assigned, cwd };
+    const file = assigned ?? (this.lastLocation?.cwd === cwd ? this.lastLocation.file : undefined);
     if (file) {
       const summaries = await listRecentPiSessions(file, cwd);
       if (
@@ -200,7 +211,7 @@ export abstract class SessionNavigation<Entry extends Destination, Binding exten
         sequence === this.refreshSequence &&
         owner === this.historyOwner &&
         cwd === owner.runtime.currentCwd &&
-        file === owner.runtime.currentState.sessionFile
+        assigned === owner.runtime.currentState.sessionFile
       )
         this.summaries = summaries;
     }

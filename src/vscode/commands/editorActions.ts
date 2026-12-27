@@ -36,7 +36,7 @@ interface DiagnosticCommandTarget {
 
 export function registerEditorActions(
   context: vscode.ExtensionContext,
-  conversation: PiEditorConversationController,
+  current: () => { readonly controller: PiEditorConversationController },
 ): void {
   const previews = registerEditPreviewProvider(context);
   const selectionActionKind = vscode.CodeActionKind.RefactorRewrite.append("pi");
@@ -47,15 +47,21 @@ export function registerEditorActions(
     vscode.languages.registerCodeActionsProvider("*", new PiSelectionCodeActionProvider(selectionActionKind), {
       providedCodeActionKinds: [selectionActionKind],
     }),
-    vscode.commands.registerCommand("pi.modifySelection", () => modifySelection(previews, conversation)),
-    vscode.commands.registerCommand("pi.inlineEdit", () => inlineEdit(previews, conversation)),
-    vscode.commands.registerCommand("pi.quickFix", (target?: unknown) => quickFix(previews, conversation, target)),
+    vscode.commands.registerCommand("pi.modifySelection", () => modifySelection(previews, current().controller)),
+    vscode.commands.registerCommand("pi.inlineEdit", () => inlineEdit(previews, current().controller)),
+    vscode.commands.registerCommand("pi.quickFix", (target?: unknown) =>
+      quickFix(previews, current().controller, target),
+    ),
     vscode.commands.registerCommand("pi.explainSelection", () =>
-      answerPreset(conversation, "Explain Selection", "Explain this code, including its behavior and assumptions."),
+      answerPreset(
+        current().controller,
+        "Explain Selection",
+        "Explain this code, including its behavior and assumptions.",
+      ),
     ),
     vscode.commands.registerCommand("pi.reviewSelection", () =>
       answerPreset(
-        conversation,
+        current().controller,
         "Review Selection",
         "Review this code for correctness, security, maintainability, performance, and missing tests. Prioritize actionable findings.",
       ),
@@ -63,7 +69,7 @@ export function registerEditorActions(
     vscode.commands.registerCommand("pi.fixSelection", () =>
       previewPreset(
         previews,
-        conversation,
+        current().controller,
         "Fix Selection (Preview)",
         "Fix bugs and diagnostics in this code while preserving intended behavior.",
       ),
@@ -71,7 +77,7 @@ export function registerEditorActions(
     vscode.commands.registerCommand("pi.documentSelection", () =>
       previewPreset(
         previews,
-        conversation,
+        current().controller,
         "Document Selection (Preview)",
         "Add or improve idiomatic documentation for this code without changing its behavior.",
       ),
@@ -79,12 +85,12 @@ export function registerEditorActions(
     vscode.commands.registerCommand("pi.generateTests", () =>
       previewPreset(
         previews,
-        conversation,
+        current().controller,
         "Generate Tests (Preview)",
         "Keep the selected code and append comprehensive idiomatic tests that cover normal behavior and important edge cases.",
       ),
     ),
-    vscode.commands.registerCommand("pi.suggestNextEdit", () => suggestNextEdit(previews, conversation)),
+    vscode.commands.registerCommand("pi.suggestNextEdit", () => suggestNextEdit(previews, current().controller)),
   );
 }
 

@@ -101,7 +101,14 @@ test("Settings uses the native route while Pi Configuration stays bounded, singl
     extensionUri: MockUri.file(process.cwd()),
     subscriptions: [],
   } as unknown as import("vscode").ExtensionContext;
-  const controller = registerSettingsPanel(context);
+  const launcher = { currentState: { connected: false } } as unknown as import("../runtimeHost").VscodeRuntime;
+  const controller = registerSettingsPanel(
+    context,
+    () => launcher,
+    async () => {
+      throw new Error("The inactive launcher cannot restart a session.");
+    },
+  );
   const flush = async () => {
     for (let i = 0; i < 30; i++) await new Promise((resolve) => setImmediate(resolve));
   };

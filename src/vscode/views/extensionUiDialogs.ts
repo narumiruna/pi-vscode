@@ -22,7 +22,7 @@ interface OwnedConfirmation extends OwnedEditor {
 
 export function registerExtensionUiDialogs(
   context: vscode.ExtensionContext,
-  runtime: Pick<VscodeRuntime, "claimExtensionUiRequest" | "onEvent">,
+  runtime?: Pick<VscodeRuntime, "claimExtensionUiRequest" | "onEvent">,
 ): ExtensionUiDialogs {
   const dialogs = new ExtensionUiDialogs(runtime);
   context.subscriptions.push(
@@ -49,7 +49,7 @@ export class ExtensionUiDialogs implements vscode.Disposable {
   private readonly allowStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 98);
   private readonly blockStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 97);
 
-  public constructor(runtime: Pick<VscodeRuntime, "claimExtensionUiRequest" | "onEvent">) {
+  public constructor(runtime?: Pick<VscodeRuntime, "claimExtensionUiRequest" | "onEvent">) {
     this.submitStatus.text = "$(check) Submit to Pi";
     this.submitStatus.command = extensionEditorSubmitCommand;
     this.submitStatus.tooltip = "Submit the full Pi extension editor text (Ctrl/Cmd+Enter). Save does not submit.";
@@ -82,7 +82,7 @@ export class ExtensionUiDialogs implements vscode.Disposable {
         }
       }),
     ];
-    this.addRuntime(runtime);
+    if (runtime) this.addRuntime(runtime);
   }
 
   /** Removing a runtime cancels only the requests claimed by this subscription. */

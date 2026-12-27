@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import type { Logger } from "../../logging";
+import { externalOwnershipKey } from "../../pi/runtime";
 import {
   type InteractiveSessionSlots,
   type PiSessionSummary,
@@ -10,11 +11,12 @@ import {
   type SessionWriters,
   verifySessionWorkspace,
 } from "../../pi/sessions";
-import { createVscodeRuntime, type VscodeRuntime } from "../../runtimeHost";
+import type { VscodeRuntime } from "../../runtimeHost";
 import { parseSidebarSlashCommand } from "../../slashCommands";
 import { requireTrustedFile } from "../../workspaceAccess";
 import type { WorkspaceChangeTracker } from "./changeTracker";
 import type { ExtensionUiDialogs } from "./extensionUiDialogs";
+import type { SessionWindow } from "./sessionWindow";
 import type { PiChatViewProvider } from "./sidebar";
 import { isRecord } from "./sidebarHelpers";
 import { patchRetainedTranscript } from "./sidebarTranscript";
@@ -54,8 +56,7 @@ interface Entry {
 
 export interface SidebarSessionServices {
   readonly context: vscode.ExtensionContext;
-  readonly primaryRuntime: VscodeRuntime;
-  readonly primary: PiChatViewProvider;
+  readonly window: SessionWindow;
   readonly dialogs: ExtensionUiDialogs;
   readonly writers: SessionWriters;
   readonly slots: InteractiveSessionSlots;
@@ -70,7 +71,6 @@ export class SidebarSessions
   implements vscode.Disposable
 {
   protected readonly entries = new Map<string, Entry>();
-  protected readonly primary: Entry;
   protected selected: Entry;
   protected displayed: Entry;
   protected launcher: Entry | undefined;
@@ -82,21 +82,29 @@ export class SidebarSessions
   private ready = false;
   protected disposed = false;
   private sequence = 0;
+  private readonly recent: Entry[] = [];
   private autoRefreshPending = false;
   private autoRefreshRunning = false;
   private listSignature = "";
 
   public constructor(private readonly services: SidebarSessionServices) {
     super();
-    this.primary = this.entry(services.primaryRuntime, services.primary);
-    this.selected = this.primary;
-    this.displayed = this.primary;
+    const { runtime, controller } = services.window.sidebar;
+    const admission = new SessionAdmission();
+    admission.reserve(services.slots);
+    this.selected = this.displayed = this.entry(runtime, controller, admission);
+    services.window.navigation = this;
+    this.selected.subscriptions.push(
+      services.dialogs.addRuntime(runtime, this.selected.label),
+      services.window.retain(this.selected),
+    );
+    this.recent.push(this.selected);
   }
 
   private entry(runtime: VscodeRuntime, controller: PiChatViewProvider, admission = new SessionAdmission()): Entry {
     const entry: Entry = {
       id: randomBytes(12).toString("hex"),
-      label: controller === this.services.primary ? "Primary session" : `Sidebar session ${++this.sequence}`,
+      label: `Sidebar session ${++this.sequence}`,
       runtime,
       controller,
       tracker: controller.changeTracker,
@@ -121,6 +129,7 @@ export class SidebarSessions
       updatedAt: Date.now(),
     };
     controller.setSidebarSessions(this);
+    controller.setSessionWindow(this.services.window);
     this.entries.set(entry.id, entry);
     entry.subscriptions.push(
       runtime.onDidChangeState(() => {
@@ -186,7 +195,7 @@ export class SidebarSessions
 
   private attach(entry: Entry, setHtml?: (html: string) => void): void {
     const view = this.view;
-    if (!view || entry.transport) return;
+    if (!view || entry.closing || entry.transport) return;
     entry.transport = new vscode.EventEmitter<unknown>();
     entry.disposeView = new vscode.EventEmitter<void>();
     const webview: vscode.Webview = {
@@ -308,8 +317,7 @@ export class SidebarSessions
       view: entry === this.launcher ? "sessions" : "session",
       resultRevision: entry.activity.resultRevision,
       composer: { ...entry.composer, contextBlocked: entry.contextBlocked },
-      primary: entry === this.primary,
-      canClose: entry !== this.primary && entry !== this.launcher,
+      canClose: entry !== this.launcher && !entry.runtime.ownsTerminal,
       canStart: !entry.attempted || entry === this.launcher,
     };
   }
@@ -327,7 +335,6 @@ export class SidebarSessions
         current: entry === this.selected,
         activity: entry.activity.status,
         unread: entry.activity.unread,
-        primary: entry === this.primary,
         sessionId: entry.runtime.currentState.sessionId ?? entry.id,
       })),
       ...this.summaries
@@ -339,7 +346,6 @@ export class SidebarSessions
           current: false,
           activity: "idle",
           unread: false,
-          primary: false,
           sessionId: summary.sessionId,
         })),
     ];
@@ -371,14 +377,24 @@ export class SidebarSessions
       this.displayed.controller.refreshView(true);
       this.displayed.controller.refreshSidebarDraft();
       this.flushPending(this.displayed);
-      if (initialize && !this.primary.runtime.currentState.connected && !this.primary.runtime.currentState.busy)
-        void this.connect(this.primary);
+      const entry = this.selected;
+      if (
+        initialize &&
+        entry !== this.launcher &&
+        !entry.runtime.currentState.connected &&
+        !entry.runtime.currentState.busy
+      )
+        void this.connect(entry);
       return;
     }
     const entry = this.displayed;
     if (input.entryId !== entry.id || input.bindingGeneration !== this.generation) return;
     const { entryId: _entryId, bindingGeneration: _generation, composerContext, ...message } = input;
     this.reconcileComposerContext(entry);
+    if (message.type === "focusSession") {
+      if (this.view.visible !== false) this.selectedInSidebar();
+      return;
+    }
     if (message.type === "sidebarViewState") {
       if (
         typeof composerContext !== "number" ||
@@ -576,11 +592,29 @@ export class SidebarSessions
     }
   }
 
+  protected override selectedInSidebar(): void {
+    super.selectedInSidebar();
+    this.services.window.selectSidebar(this.selected);
+  }
+
   protected display(entry: Entry): void {
     if (this.disposed || entry.closing) return;
     this.displayed = entry;
-    this.selectedInSidebar();
-    if (entry !== this.launcher) this.selected = entry;
+    super.selectedInSidebar();
+    if (entry !== this.launcher) {
+      const index = this.recent.indexOf(entry);
+      if (index >= 0) this.recent.splice(index, 1);
+      this.recent.push(entry);
+    }
+    const previous = this.selected;
+    if (entry !== this.launcher || previous.closing) this.selected = entry;
+    this.services.window.selectSidebar(this.selected);
+    if (this.selected !== previous || (entry === previous && entry.admission.admitted && !entry.attempted)) {
+      void this.selected.runtime
+        .saveRestoreReference()
+        .catch(() => this.services.logger.record("warn", "cache-save", { result: "failed", category: "storage" }));
+      void this.selected.controller.persistMessages();
+    }
     this.generation++;
     this.publish();
     // Other entries can evict this controller's images from the shared renderer cache.
@@ -590,7 +624,7 @@ export class SidebarSessions
   }
 
   protected async workspace() {
-    const cwd = this.services.primaryRuntime.currentCwd;
+    const cwd = this.selected.runtime.currentCwd;
     const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cwd));
     if (folder?.uri.scheme !== "file") throw new Error("A file-backed workspace is required.");
     requireTrustedFile(folder.uri);
@@ -598,7 +632,7 @@ export class SidebarSessions
       requireTrustedFile(folder.uri);
       if (
         this.disposed ||
-        this.services.primaryRuntime.currentCwd !== cwd ||
+        this.selected.runtime.currentCwd !== cwd ||
         vscode.workspace.getWorkspaceFolder(folder.uri)?.uri.toString() !== folder.uri.toString()
       )
         throw new Error("Pi workspace changed.");
@@ -613,8 +647,9 @@ export class SidebarSessions
     let warningSubscription: vscode.Disposable | undefined;
     try {
       const workspace = await this.workspace();
-      runtime = createVscodeRuntime(this.services.context, this.services.logger, {
+      runtime = this.services.window.createRuntime(this.services.context, this.services.logger, {
         sidebarSession: true,
+        isAdmitted: () => admission.admitted,
         editorWorkspace: workspace,
         sessionWriters: this.services.writers,
         ...(summary ? { initialSession: { file: summary.path, sessionId: summary.sessionId || undefined } } : {}),
@@ -624,11 +659,7 @@ export class SidebarSessions
       controller = this.services.createConversation(runtime, workspace.uri, "Sidebar session");
       entry = this.entry(runtime, controller, admission);
       entry.subscriptions.push(this.services.dialogs.addRuntime(runtime, entry.label));
-      entry.subscriptions.push(this.services.primary.addCheckpointTracker(entry.tracker));
-      if (admission.admitted) {
-        entry.tracker.enableConcurrentSafety(workspace.root);
-        this.primary.tracker.enableConcurrentSafety(workspace.root);
-      }
+      if (admission.admitted) entry.subscriptions.push(this.services.window.retain(entry, workspace.root));
       this.attach(entry);
       return entry;
     } catch (error) {
@@ -659,31 +690,72 @@ export class SidebarSessions
   private async admitLauncher(entry: Entry): Promise<void> {
     await entry.admission.admit(this.services.slots, () => this.workspace(), {
       generation: () => this.generation,
-      activate: () => {
-        if (this.launcher !== entry || this.disposed) throw new Error("The session composer changed.");
-        entry.tracker.enableConcurrentSafety(entry.runtime.currentCwd);
-        this.primary.tracker.enableConcurrentSafety(entry.runtime.currentCwd);
-        this.launcher = undefined;
-      },
+      activate: (workspace) => this.activateLauncher(entry, workspace.root),
     });
   }
 
-  public async showSessions(): Promise<void> {
+  private activateLauncher(entry: Entry, root: string): void {
+    if (this.launcher !== entry || this.disposed) throw new Error("The session composer changed.");
+    entry.subscriptions.push(this.services.window.retain(entry, root));
+    this.launcher = undefined;
+  }
+
+  public isLauncher(controller: PiChatViewProvider): boolean {
+    return this.launcher?.controller === controller;
+  }
+
+  public isSelected(controller: PiChatViewProvider): boolean {
+    return this.selected.controller === controller && !this.selected.closing;
+  }
+
+  /** After the last close, a command can use the empty composer without starting a spare process. */
+  public ensureSelection(): void {
+    if (this.disposed || this.selected.closing) throw new Error("The Pi session is closing.");
+    if (this.selected !== this.launcher) return;
+    const entry = this.selected;
+    const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(entry.runtime.currentCwd));
+    requireTrustedFile(folder?.uri);
+    if (!folder) throw new Error("A file-backed workspace is required.");
+    entry.admission.reserve(this.services.slots, () => this.activateLauncher(entry, entry.runtime.currentCwd));
+    entry.transport?.fire({ type: "draftSelect", scope: "session" });
+    this.display(entry);
+  }
+
+  public async recoverTerminal(): Promise<void> {
+    if (this.services.context.workspaceState.get(externalOwnershipKey) === undefined) return;
+    const entry = await this.openSession();
+    try {
+      await entry.runtime.initializeControlOwnership();
+      if (!entry.runtime.ownsTerminal) throw new Error("Wait for the terminal session to finish closing.");
+    } catch (error) {
+      await this.stop(entry);
+      throw error;
+    }
+    this.display(entry);
+    await entry.controller.returnFromTerminal();
+  }
+
+  private async ensureLauncher(): Promise<Entry> {
     if (!this.launcher) {
       this.launcherPromise ??= this.make();
       try {
         this.launcher = await this.launcherPromise;
+        this.launcher.transport?.fire({ type: "draftSelect", scope: "sessions" });
       } finally {
         this.launcherPromise = undefined;
       }
     }
-    this.display(this.launcher);
-    this.launcher.transport?.fire({ type: "draftSelect", scope: "sessions" });
+    return this.launcher;
+  }
+
+  public async showSessions(): Promise<void> {
+    const launcher = await this.ensureLauncher();
+    this.display(launcher);
     await this.refresh();
   }
 
-  protected async startPrimary(workspace: { uri: vscode.Uri }): Promise<void> {
-    await this.primary.runtime.ensureStarted(workspace.uri);
+  protected async startSelected(workspace: { uri: vscode.Uri }): Promise<void> {
+    await this.selected.runtime.ensureStarted(workspace.uri);
   }
 
   protected revealEditorSession(file: string): boolean {
@@ -703,7 +775,7 @@ export class SidebarSessions
     const choices = this.rows().map((row) => ({
       label: text(row.title),
       description: text(
-        `${row.current ? "Current · " : ""}${row.primary ? "Primary · " : ""}${row.activity}${row.unread ? " · Unread result" : ""} · ${row.sessionId}`,
+        `${row.current ? "Current · " : ""}${row.activity}${row.unread ? " · Unread result" : ""} · ${row.sessionId}`,
       ),
       id: row.id,
     }));
@@ -782,17 +854,30 @@ export class SidebarSessions
 
   private close(entry: Entry): Promise<void> {
     return entry.admission.requestClose({
-      isCurrent: () => !this.disposed && this.entries.get(entry.id) === entry,
+      isCurrent: () =>
+        !this.disposed &&
+        !entry.runtime.ownsTerminal &&
+        this.displayed === entry &&
+        this.entries.get(entry.id) === entry,
       hasRecovery: () => entry.controller.hasProtectedSidebarRecovery,
-      confirm: async () =>
-        (await vscode.window.showWarningMessage(
+      confirm: async () => {
+        const answer = await vscode.window.showWarningMessage(
           "Close this Sidebar session? Its work stops and unsent memory-only text and attachments are discarded. Saved Pi history remains. Inspect remaining processes if cleanup is uncertain.",
           { modal: true },
           "Close Session",
-        )) === "Close Session",
+        );
+        if (answer !== "Close Session") return false;
+        if (this.recent.length === 1) {
+          await this.ensureLauncher();
+          await this.refresh();
+        }
+        return true;
+      },
       stop: async () => {
         const closing = this.stop(entry);
-        if (this.displayed === entry) this.display(this.primary);
+        this.recent.splice(this.recent.indexOf(entry), 1);
+        const next = this.recent.at(-1) ?? this.launcher;
+        if (next) this.display(next);
         await closing;
         this.publish();
       },
@@ -837,11 +922,8 @@ export class SidebarSessions
   private async stopAll(): Promise<void> {
     this.disposed = true;
     await this.launcherPromise?.catch(() => {});
-    await Promise.allSettled(
-      [...this.entries.values()].filter((entry) => entry !== this.primary).map((entry) => this.stop(entry)),
-    );
+    await Promise.allSettled([...this.entries.values()].map((entry) => this.stop(entry)));
     for (const subscription of this.viewSubscriptions.splice(0)) subscription.dispose();
-    for (const subscription of this.primary.subscriptions) subscription.dispose();
   }
 
   public dispose(): void {

@@ -15,7 +15,7 @@ For a [focused edit](#focused-edit), the extension restricts tools during genera
 ## Components and boundaries
 
 [The manifest](../package.json) declares the views, commands, settings, and `@pi` chat participant.
-On activation, [src/extension.ts](../src/extension.ts) creates the Primary runtime for the window, checks terminal ownership, and starts the bridge.
+On activation, [src/extension.ts](../src/extension.ts) starts the terminal bridge, prepares a Sidebar conversation, and checks terminal ownership.
 The runtime starts the Pi child process on demand.
 
 ### Inside the Extension Host
@@ -172,7 +172,7 @@ If delivery is uncertain, the host retains recovery information instead of repla
 
 ### Git Review
 
-[Review commands](../src/vscode/commands/index.ts) bind a review to the selected workspace and the Primary Pi client.
+[Review commands](../src/vscode/commands/index.ts) bind a review to the selected workspace and the currently selected Pi client.
 The [Git Review workflow](../src/workflows/gitReview/index.ts) selects the scope, checks findings against the captured text, and decides whether a finding can lead to an edit.
 It receives operations for Git, Pi, and editor access instead of importing VS Code or the runtime.
 
@@ -189,7 +189,7 @@ The workflow cannot write the document.
 ### Focused edit
 
 **Pi: Modify Selection (Preview)** captures the selection and document version in [editorActions.ts](../src/vscode/commands/editorActions.ts).
-It prepares a request in the Primary Sidebar and waits for **Send**.
+It prepares a request in the current Pi conversation and waits for **Send**.
 The host checks that the document is still current and marks the prompt as read-only.
 Inside Pi, the [read-only gate](../resources/pi-read-only-gate.ts) restricts tools to an allowlist and blocks direct shell commands during generation.
 
@@ -233,7 +233,7 @@ An unavailable observation does not mean the errors are fixed.
 ## Data ownership
 
 - **Conversation history:** Pi owns the live session and saves its tree in a JSONL file.
-  The Primary Sidebar keeps a restore reference and a bounded [transcript cache](../src/vscode/views/sidebarState.ts) in VS Code `workspaceState`.
+  The selected Sidebar session keeps a restore reference and a bounded [transcript cache](../src/vscode/views/sidebarState.ts) in VS Code `workspaceState`.
   Other interactive sessions keep these copies in memory.
 - **Composer drafts:** The [draft store](../src/vscode/views/sessionDraftStore.ts) saves text in `workspaceState` only after the user opts in for that workspace.
   It excludes attachments and is separate from Pi history.
@@ -245,27 +245,22 @@ An unavailable observation does not mean the errors are fixed.
 
 ### Concurrent sessions
 
-The **Primary** Sidebar session handles editor actions, review, repair, and [terminal handoff](../src/pi/runtime/control.ts) for the window.
-Selecting another Sidebar conversation or focusing an [editor session](../src/vscode/views/concurrentSessions.ts) does not redirect those actions.
-Auxiliary Sidebar and editor sessions share a [pool of eight slots](../src/pi/sessions/interactiveSessionSlots.ts), but each has its own runtime and bridge.
-They share workspace files, Pi configuration, and credentials.
+[SessionWindow](../src/vscode/views/sessionWindow.ts) tracks the last selected Sidebar conversation or [editor tab](../src/vscode/views/concurrentSessions.ts).
+Each command captures the runtime and controller together before asynchronous work.
+Changing the selection does not move a request, proposal, or dialog to another conversation.
+[Terminal recovery](../src/pi/runtime/control.ts) uses the owner of the handoff.
 
-For example, **Send** in an auxiliary Sidebar conversation goes to its own runtime.
-**Pi: Modify Selection (Preview)** still goes to Primary.
+Sidebar conversations and editor tabs share [nine slots](../src/pi/sessions/interactiveSessionSlots.ts).
+Each has its own runtime and bridge.
+They share workspace files, Pi configuration, and credentials.
 
 ```mermaid
 flowchart TB
-    Commands[Editor actions, review and repair] -->|Always| Primary[Primary runtime]
-    Sidebar[SidebarSessions] -->|If selected| Primary
-    Sidebar -->|If selected| Aux[Auxiliary Sidebar runtime]
-    Panels[ConcurrentSessions] -->|One per panel| Editor[Editor runtime]
-    subgraph Pool[Eight shared slots]
-        Aux
-        Editor
-    end
-    Primary --> Writers[SessionWriters]
-    Aux --> Writers
-    Editor --> Writers
+    Sidebar[SidebarSessions] -->|Select| Window[SessionWindow]
+    Panels[ConcurrentSessions] -->|Focus| Window
+    Commands[Editor actions, review and repair] -->|Resolve once| Window
+    Window -->|Capture| Owner[Selected controller and runtime]
+    Owner --> Writers[SessionWriters]
     Writers -->|Path available| Reserve[Reserve file path]
     Writers -->|Different owner| Deny[Block second writer]
 ```
@@ -278,7 +273,7 @@ An uncertain switch disconnects the client instead of repeating the operation.
 Two checks protect different resources within one window:
 
 - [SessionWriters](../src/pi/sessions/sessionWriters.ts) allows only one interactive RPC writer per canonical session file path.
-  Terminal handoff records ownership and stops the Primary RPC writer before starting Pi in the terminal.
+  Terminal handoff records ownership and stops the selected RPC writer before starting Pi in the terminal.
   Closing the terminal does not return ownership automatically.
 - [Workspace operation locks](../src/workspace/operations/index.ts) allow ordinary requests to overlap but require exclusive access for actions such as **Apply** and checkpoint restore.
   Overlap prevents the host from reliably attributing changes to one request.

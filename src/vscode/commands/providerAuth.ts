@@ -10,7 +10,7 @@ const stores = new Set<string>();
 /** Native, user-initiated auth only. Settings and catalog browsing do not call this controller. */
 export function registerProviderAuthentication(
   context: vscode.ExtensionContext,
-  runtime: Pick<VscodeRuntime, "currentCwd" | "withWorkspaceOperation">,
+  currentRuntime: () => VscodeRuntime,
 ): void {
   const controllers = new Set<AbortController>();
   context.subscriptions.push({
@@ -23,6 +23,7 @@ export function registerProviderAuthentication(
     context.subscriptions.push(
       vscode.commands.registerCommand(operation === "login" ? "pi.signInProvider" : "pi.signOutProvider", async () => {
         try {
+          const runtime = currentRuntime();
           await runtime.withWorkspaceOperation(`provider ${operation}`, async (assertCurrent) => {
             const configuredDir = process.env.PI_CODING_AGENT_DIR;
             const agentDir = await canonicalStore(resolveNativeAgentDirectory(runtime.currentCwd));

@@ -25,7 +25,7 @@ interface Source {
   readonly version: number;
 }
 
-/** Operations bound to the selected editor, canonical workspace and Primary session. */
+/** Operations bound to the selected editor, canonical workspace and originating Pi session. */
 export interface TestRepairOperations {
   readonly cwd: string;
   readonly sourcePath: string;

@@ -118,7 +118,7 @@ function fixture(connected = true, busy = false, source = "alpha beta gamma\n", 
     extensionContext,
     runtime as unknown as VscodeRuntime,
   ) as unknown as ReferenceProvider;
-  registerEditorActions(extensionContext, provider);
+  registerEditorActions(extensionContext, () => ({ controller: provider }));
   provider.postState = () => {};
   provider.postMessage = (message) => posted.push(message);
   provider.refreshRecentSessions = async () => {};

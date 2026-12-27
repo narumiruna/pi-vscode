@@ -20,7 +20,8 @@ import type { PiRuntimeState } from "./state";
 
 export interface RuntimeControlHost<Resource = unknown> {
   readonly context: ControlPlatform<Resource>;
-  readonly editorSession?: boolean;
+  readonly managed?: boolean;
+  readonly boundWorkspace?: { readonly identity: string; readonly root: string };
   readonly cwd: string;
   readonly resource: Resource | undefined;
   readonly state: PiRuntimeState;
@@ -29,7 +30,12 @@ export interface RuntimeControlHost<Resource = unknown> {
   readonly queuePending: boolean;
   owned<T>(action: () => Promise<T>): Promise<T>;
   start(): Promise<void>;
-  startSession(sessionFile: string | undefined, allowUnsaved?: boolean, root?: string): Promise<void>;
+  startSession(
+    sessionFile: string | undefined,
+    allowUnsaved: boolean,
+    root: string,
+    assertOwnership: () => void,
+  ): Promise<void>;
   stop(): Promise<void>;
   refresh(): Promise<void>;
   emit(event: PiRpcEvent): void;
@@ -76,11 +82,14 @@ export interface PiSessionTransferSnapshot {
   readonly entriesHash: string;
 }
 
+// All runtimes in one Extension Host window share its workspaceState, even across workspace folders.
+const terminalOwners = new WeakMap<object, object>();
+
 /** Foreground control, origin validation, and terminal ownership share one lifecycle. */
 export class PiRuntimeControl<Resource = unknown> {
   private generation = 0;
   private launchPolicy: string | undefined;
-  private ownershipLoaded = false;
+  private invalidRoot = false;
   private persistedOwnership: ExternalOwnership | "invalid" | undefined;
   private disposed = false;
   private terminal: { readonly root: string; readonly release: () => void } | undefined;
@@ -94,28 +103,31 @@ export class PiRuntimeControl<Resource = unknown> {
     this.generation++;
     this.launchPolicy = this.policyFingerprint();
   }
+  public get ownsTerminal(): boolean {
+    return terminalOwners.get(this.host.context.workspaceState) === this;
+  }
+
+  private readOwnership(): ExternalOwnership | "invalid" | undefined {
+    const stored = this.host.context.workspaceState.get<unknown>(externalOwnershipKey);
+    return stored === undefined ? undefined : parseOwnership(stored);
+  }
+
   public async initializeOwnership(): Promise<void> {
-    if (this.disposed) return;
-    if (this.host.editorSession) {
-      this.assertSidebarOwnership();
-      return;
-    }
-    if (!this.ownershipLoaded) {
-      this.ownershipLoaded = true;
-      const stored = this.host.context.workspaceState.get<unknown>(externalOwnershipKey);
-      if (stored !== undefined) this.persistedOwnership = parseOwnership(stored);
-    }
-    if (!this.persistedOwnership || this.terminal) return;
+    const storage = this.host.context.workspaceState;
+    if (this.disposed || terminalOwners.has(storage)) return;
+    const marker = this.readOwnership();
+    if (!marker) return;
+    // Claim synchronously, before resolving the root or notifying workspace-operation observers.
+    terminalOwners.set(storage, this);
+    this.persistedOwnership = marker;
     try {
-      const root =
-        this.persistedOwnership === "invalid"
-          ? await this.workspaceRoot()
-          : await realpath(this.persistedOwnership.root);
-      if (this.persistedOwnership !== "invalid" && root !== this.persistedOwnership.root) {
-        this.persistedOwnership = "invalid";
+      const root = marker === "invalid" ? await this.workspaceRoot() : await realpath(marker.root);
+      if (this.disposed || this.persistedOwnership !== marker || this.terminal) return;
+      if (marker !== "invalid" && root !== marker.root) {
+        this.invalidRoot = true;
         return;
       }
-      if (!this.disposed) this.terminal = { root, release: acquireOperation(root, "external Pi ownership recovery") };
+      this.terminal = { root, release: acquireOperation(root, "external Pi ownership recovery") };
     } catch {
       // Missing paths, trust, and conflicting operations do not authorize a new foreground writer.
     }
@@ -123,18 +135,47 @@ export class PiRuntimeControl<Resource = unknown> {
 
   public assertSidebarOwnership(): void {
     if (this.disposed) throw new Error("Pi control is disposed.");
-    if (this.host.editorSession && this.host.context.workspaceState.get<unknown>(externalOwnershipKey) !== undefined)
-      throw new Error("Return Pi terminal ownership in the sidebar before using this editor session.");
-    if (this.terminal || this.persistedOwnership)
+    const storage = this.host.context.workspaceState;
+    if (
+      this.terminal ||
+      this.persistedOwnership ||
+      terminalOwners.has(storage) ||
+      (this.host.managed && storage.get<unknown>(externalOwnershipKey) !== undefined)
+    )
       throw new Error(
         "Pi is owned by the terminal or cleanup is uncertain. Use Return Pi from Terminal / Recover Ownership first.",
       );
   }
+
+  private assertTerminalOwnership(marker: ExternalOwnership | "invalid"): void {
+    if (
+      this.disposed ||
+      !this.ownsTerminal ||
+      this.persistedOwnership !== marker ||
+      JSON.stringify(this.readOwnership()) !== JSON.stringify(marker)
+    )
+      throw new Error("Terminal ownership changed. Recover ownership explicitly before retrying.");
+  }
+
+  private releaseOwnership(): void {
+    if (this.ownsTerminal) terminalOwners.delete(this.host.context.workspaceState);
+    this.persistedOwnership = undefined;
+    this.invalidRoot = false;
+    this.terminal?.release();
+    this.terminal = undefined;
+  }
+
+  private async clearOwnership(marker: ExternalOwnership | "invalid"): Promise<void> {
+    this.assertTerminalOwnership(marker);
+    await this.host.context.workspaceState.update(externalOwnershipKey, undefined);
+    this.releaseOwnership();
+  }
+
   private async persistOwnership(
     root: string,
-    assertCurrent: () => Promise<void>,
+    assertCurrent: (marker?: ExternalOwnership) => Promise<void>,
     expectedOrigin?: () => Promise<void>,
-  ): Promise<void> {
+  ): Promise<ExternalOwnership> {
     const sessionFile = this.host.state.sessionFile;
     let sessionId = this.host.state.sessionId;
     if (sessionFile) {
@@ -150,14 +191,22 @@ export class PiRuntimeControl<Resource = unknown> {
     }
     const marker = parseOwnership({ version: 1, root, sessionFile, sessionId });
     if (marker === "invalid") throw new Error("Pi ownership metadata exceeds its bounds.");
-    await this.host.context.workspaceState.update(externalOwnershipKey, marker);
+    this.assertSidebarOwnership();
+    const storage = this.host.context.workspaceState;
+    terminalOwners.set(storage, this);
     try {
-      await expectedOrigin?.();
-      await assertCurrent();
-    } finally {
-      this.persistedOwnership = marker;
-      if (!this.disposed) this.terminal = { root, release: () => {} };
+      await storage.update(externalOwnershipKey, marker);
+    } catch (error) {
+      this.releaseOwnership();
+      throw error;
     }
+    if (this.disposed) throw new Error("Pi control is disposed.");
+    this.persistedOwnership = marker;
+    // withOperation transfers its actual release callback when this operation settles.
+    this.terminal = { root, release: () => {} };
+    await expectedOrigin?.();
+    await assertCurrent(marker);
+    return marker;
   }
 
   private async assertSessionBinding(root: string, allowUnsaved = false): Promise<void> {
@@ -189,7 +238,8 @@ export class PiRuntimeControl<Resource = unknown> {
     if (!context.isTrusted()) throw new Error("Pi controls require a trusted workspace.");
     if (resource && !["file", "untitled"].includes(context.describe(resource).scheme))
       throw new Error("Pi controls require a file-backed workspace.");
-    const workspace = () => context.workspace(resource) ?? context.workspace();
+    const binding = this.host.boundWorkspace;
+    const workspace = () => context.workspace(resource) ?? (binding ? undefined : context.workspace());
     const folder = workspace();
     if (folder?.scheme !== "file") throw new Error("Pi controls require a file-backed workspace.");
     const root = await realpath(cwd);
@@ -197,6 +247,7 @@ export class PiRuntimeControl<Resource = unknown> {
       !context.isTrusted() ||
       this.host.resource !== resource ||
       cwd !== this.host.cwd ||
+      (binding && (folder.identity !== binding.identity || root !== binding.root)) ||
       workspace()?.identity !== folder.identity
     )
       throw new Error("Pi control workspace changed.");
@@ -227,7 +278,7 @@ export class PiRuntimeControl<Resource = unknown> {
     action: (client: PiRpcClient | undefined, assertCurrent: () => Promise<void>) => Promise<T>,
   ): Promise<T> {
     return this.host.owned(async () => {
-      await this.initializeOwnership();
+      if (!this.host.managed) await this.initializeOwnership();
       this.assertSidebarOwnership();
       const selectedRoot = await this.workspaceRoot();
       if (foreground) await this.host.start();
@@ -240,10 +291,12 @@ export class PiRuntimeControl<Resource = unknown> {
       const origin = JSON.stringify([this.host.state.sessionId, this.host.state.sessionFile]);
       const policy = this.policyFingerprint();
       const release = acquireOperation(root, label);
-      const assertOrigin = async () => {
-        this.assertSidebarOwnership();
+      const assertOrigin = async (marker?: ExternalOwnership) => {
+        const currentRoot = await this.workspaceRoot();
+        if (marker) this.assertTerminalOwnership(marker);
+        else this.assertSidebarOwnership();
         if (
-          root !== (await this.workspaceRoot()) ||
+          root !== currentRoot ||
           client !== this.host.client ||
           generation !== this.generation ||
           origin !== JSON.stringify([this.host.state.sessionId, this.host.state.sessionFile]) ||
@@ -258,8 +311,8 @@ export class PiRuntimeControl<Resource = unknown> {
             "Pi launch policy changed or Pi stopped. Restart Pi explicitly before applying these changes.",
           );
       };
-      const assertCurrent = async () => {
-        await assertOrigin();
+      const assertCurrent = async (marker?: ExternalOwnership) => {
+        await assertOrigin(marker);
         if (foreground && client) {
           // Pi assigns a path before an empty session is saved. The captured canonical
           // launch binding remains authoritative until a header exists; other I/O errors fail.
@@ -273,7 +326,7 @@ export class PiRuntimeControl<Resource = unknown> {
             actual.sessionFile !== this.host.state.sessionFile
           )
             throw new Error("Pi actual session is busy or changed. Refresh before this operation.");
-          await assertOrigin();
+          await assertOrigin(marker);
         }
       };
       try {
@@ -321,12 +374,26 @@ export class PiRuntimeControl<Resource = unknown> {
           throw new Error("Pi session changed before restart. Refresh before restarting.");
       }
       await assertCurrent();
+      if (this.host.managed && !client && !sessionFile) {
+        // A cold runtime still needs its normal restore and initial-session validation.
+        await this.host.start();
+        try {
+          await this.verifyStartedClient();
+          this.assertSidebarOwnership();
+        } catch (error) {
+          await this.host.stop();
+          throw error;
+        }
+        this.host.emit({ type: "resources_reloaded", action: "restart" });
+        return true;
+      }
       let uncertain = false;
       const subscription = client?.onEvent((event) => {
         if (event.type === "runtime_warning" && event.warningCode === "cleanup-unverified") uncertain = true;
       });
+      let marker: ExternalOwnership;
       try {
-        await this.persistOwnership(root, assertCurrent);
+        marker = await this.persistOwnership(root, assertCurrent);
         await this.host.stop();
       } finally {
         subscription?.dispose();
@@ -346,37 +413,12 @@ export class PiRuntimeControl<Resource = unknown> {
         this.host.client
       )
         throw new Error("Pi restart origin changed. Recover ownership explicitly before retrying.");
-      this.terminal = undefined;
       try {
-        await this.host.startSession(
-          sessionFile,
-          this.persistedOwnership !== undefined &&
-            this.persistedOwnership !== "invalid" &&
-            this.persistedOwnership.sessionId === undefined,
-          root,
-        );
-        await verifyPackagedCommands(
-          await this.requireActiveClient().getCommands(),
-          path.join(this.host.context.extensionRoot, "resources"),
-        );
-        const expectedId =
-          this.persistedOwnership && this.persistedOwnership !== "invalid"
-            ? this.persistedOwnership.sessionId
-            : sessionId;
-        if (
-          sessionFile &&
-          (this.host.state.sessionFile !== sessionFile ||
-            (expectedId !== undefined && this.host.state.sessionId !== expectedId))
-        )
-          throw new Error("Pi restart changed the persistent session identity. Inspect Sessions before continuing.");
-        await this.host.refresh();
-        if (this.disposed) throw new Error("Pi control disposed during restart.");
-        await this.host.context.workspaceState.update(externalOwnershipKey, undefined);
-        this.persistedOwnership = undefined;
+        await this.startOwnedSession(marker, root);
+        await this.clearOwnership(marker);
         this.host.emit({ type: "resources_reloaded", action: "restart" });
         return true;
       } catch (error) {
-        this.terminal = { root, release: () => {} };
         await this.host.stop();
         throw new Error(`Pi restart failed after stopping the old process. No replay or rollback. ${String(error)}`);
       }
@@ -662,7 +704,7 @@ export class PiRuntimeControl<Resource = unknown> {
   public async openInTerminal(expectedOrigin?: () => Promise<void>): Promise<void> {
     await this.withForegroundOperation("hand Pi to terminal", async (client, assertCurrent) => {
       const approval = await this.host.context.confirm(
-        "Hand this session to Pi in a terminal? The sidebar writer will stop. Return ownership explicitly before resuming here.",
+        "Hand this session to Pi in a terminal? The current writer will stop. Return ownership explicitly before resuming here.",
         "Hand Off to Terminal",
       );
       if (!approval) return;
@@ -678,8 +720,9 @@ export class PiRuntimeControl<Resource = unknown> {
         if (event.type === "runtime_warning" && event.warningCode === "cleanup-unverified") cleanupUnverified = true;
       });
       // Persist before stopping: integrated terminals can survive an Extension Host reload.
+      let marker: ExternalOwnership;
       try {
-        await this.persistOwnership(root, assertCurrent, expectedOrigin);
+        marker = await this.persistOwnership(root, assertCurrent, expectedOrigin);
         await this.host.stop();
       } finally {
         subscription.dispose();
@@ -699,6 +742,7 @@ export class PiRuntimeControl<Resource = unknown> {
         this.host.client
       )
         throw new Error("Terminal launch origin changed. Return ownership explicitly before retrying.");
+      this.assertTerminalOwnership(marker);
       const unsetEnv = [...(options.unsetEnv ?? []), vscodeAnnotationTokenEnvironmentKey];
       const env = buildPiProcessEnvironment(process.env, options.env, unsetEnv);
       const plan = planPiSpawn(
@@ -712,24 +756,49 @@ export class PiRuntimeControl<Resource = unknown> {
       this.host.context.openTerminal({ cwd: options.cwd, command: plan.command, args: plan.args, env: terminalEnv });
     });
   }
+  private async verifyStartedClient(): Promise<void> {
+    await verifyPackagedCommands(
+      await this.requireActiveClient().getCommands(),
+      path.join(this.host.context.extensionRoot, "resources"),
+    );
+    await this.host.refresh();
+  }
+
+  private async startOwnedSession(marker: ExternalOwnership, root: string): Promise<void> {
+    const assertOwnership = () => this.assertTerminalOwnership(marker);
+    const { sessionFile, sessionId } = marker;
+    assertOwnership();
+    await this.host.startSession(sessionFile, sessionId === undefined, root, assertOwnership);
+    await this.verifyStartedClient();
+    if (
+      sessionFile &&
+      (this.host.state.sessionFile !== sessionFile ||
+        (sessionId !== undefined && this.host.state.sessionId !== sessionId))
+    )
+      throw new Error("Pi session identity changed while returning ownership.");
+  }
+
   public async returnFromTerminal(): Promise<boolean> {
     if (this.disposed) throw new Error("Pi control is disposed.");
     return this.host.owned(async () => {
-      await this.initializeOwnership();
-      if (!this.terminal && !this.persistedOwnership) return false;
+      if (!this.host.managed) await this.initializeOwnership();
       const marker = this.persistedOwnership;
+      if (!marker) {
+        this.assertSidebarOwnership();
+        return false;
+      }
       const root = await this.workspaceRoot();
-      if (marker && marker !== "invalid" && marker.root !== root)
+      this.assertTerminalOwnership(marker);
+      const invalid = marker === "invalid" || this.invalidRoot;
+      if (!invalid && marker.root !== root)
         throw new Error("Open the original canonical workspace before returning Pi ownership.");
       const ownership = this.terminal ?? { root, release: acquireOperation(root, "Pi ownership recovery") };
       this.terminal = ownership;
       const policy = this.policyFingerprint();
-      const sessionFile = marker && marker !== "invalid" ? marker.sessionFile : this.host.state.sessionFile;
-      const sessionId = marker && marker !== "invalid" ? marker.sessionId : this.host.state.sessionId;
       const approval = await this.host.context.confirm(
-        marker === "invalid"
+        invalid
           ? "The saved Pi ownership record is invalid. Inspect and stop all Pi terminal processes and tools before clearing it. This does not resume an unverifiable session."
-          : "Confirm Pi and its tools stopped. Closure does not prove descendants stopped. Resume sidebar ownership with the current launch settings and project-resource approval despite this uncertainty?",
+          : "Confirm Pi and its tools stopped. Closure does not prove descendants stopped. Resume this session with the current launch settings and project-resource approval despite this uncertainty?",
         "Return Ownership",
       );
       if (!approval) return false;
@@ -740,6 +809,7 @@ export class PiRuntimeControl<Resource = unknown> {
         policy !== this.policyFingerprint()
       )
         throw new Error("Terminal ownership origin changed.");
+      this.assertTerminalOwnership(marker);
       const client = this.host.client;
       let cleanupUnverified = false;
       const subscription = client?.onEvent((event) => {
@@ -764,11 +834,8 @@ export class PiRuntimeControl<Resource = unknown> {
         this.host.client
       )
         throw new Error("Ownership recovery origin changed.");
-      if (marker === "invalid") {
-        await this.host.context.workspaceState.update(externalOwnershipKey, undefined);
-        this.persistedOwnership = undefined;
-        ownership.release();
-        this.terminal = undefined;
+      if (invalid) {
+        await this.clearOwnership(marker);
         this.host.emit({
           type: "runtime_warning",
           message: "Unverifiable ownership was explicitly cleared. Select a saved session before resuming.",
@@ -776,37 +843,17 @@ export class PiRuntimeControl<Resource = unknown> {
         return false;
       }
       try {
-        await this.host.startSession(sessionFile, marker !== undefined && marker.sessionId === undefined, root);
-        await verifyPackagedCommands(
-          await this.requireActiveClient().getCommands(),
-          path.join(this.host.context.extensionRoot, "resources"),
-        );
-        await this.host.refresh();
-        if (
-          sessionFile &&
-          (this.host.state.sessionFile !== sessionFile ||
-            (sessionId !== undefined && this.host.state.sessionId !== sessionId))
-        )
-          throw new Error("Pi session identity changed while returning ownership.");
-        if (this.disposed) throw new Error("Pi control disposed during ownership recovery.");
-        await this.host.context.workspaceState.update(externalOwnershipKey, undefined);
-        this.persistedOwnership = undefined;
-        this.terminal = undefined;
-        ownership.release();
+        await this.startOwnedSession(marker, root);
+        await this.clearOwnership(marker);
         return true;
       } catch (error) {
-        try {
-          await this.host.stop();
-        } finally {
-          this.terminal = ownership;
-        }
+        await this.host.stop();
         throw new Error(`Ownership recovery failed. No command was replayed. ${String(error)}`);
       }
     });
   }
   public dispose(): void {
     this.disposed = true;
-    this.terminal?.release();
-    this.terminal = undefined;
+    this.releaseOwnership();
   }
 }

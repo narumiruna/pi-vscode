@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { PiConversationController } from "../vscode/views";
 import { EditProposalWorkflow } from "../workflows/editProposals";
 import { hasOperation } from "../workspace/operations";
 import { installVscodeMock, MockUri } from "./vscodeMock";
@@ -156,7 +157,7 @@ test.each([
   });
   const { registerTestRepair } =
     require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
-  registerTestRepair(context, runtime, {
+  const controller: PiConversationController = {
     sendRequest: async (_request, _contexts, options) => {
       requests++;
       assert.equal(options?.policy, "read-only");
@@ -167,7 +168,8 @@ test.each([
       resolveProposal(id);
       return id;
     },
-  });
+  };
+  registerTestRepair(context, () => ({ runtime, controller }));
   let invocation: Promise<void> | undefined;
   try {
     await writeFile(source, original);

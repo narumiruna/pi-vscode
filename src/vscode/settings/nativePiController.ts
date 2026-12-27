@@ -13,6 +13,7 @@ import {
   validateNativeSetting,
   validMcpName,
 } from "../../nativePiModel";
+import type { VscodeRuntime } from "../../runtimeHost";
 import { piConfiguration } from "./configuration";
 import { readPiInvocationOptions } from "./launch";
 import { checkNativeMcp, type McpDiagnostic } from "./nativeMcpDiagnostics";
@@ -50,17 +51,20 @@ function scopeLabel(scope: NativeScope): string {
 }
 
 /** Native host dialogs only. No browser receives native file text, env, headers, OAuth or commands. */
-export function registerNativePiManagement(context: vscode.ExtensionContext, runtime: ManagementRuntime): void {
+export function registerNativePiManagement(
+  context: vscode.ExtensionContext,
+  currentRuntime: () => VscodeRuntime,
+): void {
   let disposed = false;
   let lastDiagnostic: McpDiagnostic | undefined;
   let lastDiagnosticOrigin: string | undefined;
   const controllers = new Set<AbortController>();
-  const register = (id: string, action: (scope?: unknown) => Promise<void>) =>
+  const register = (id: string, action: (runtime: ManagementRuntime, scope?: unknown) => Promise<void>) =>
     context.subscriptions.push(
       vscode.commands.registerCommand(id, async (scope?: unknown) => {
         if (disposed) return;
         try {
-          await action(scope);
+          await action(currentRuntime(), scope);
         } catch (error) {
           const { NativeRuntimeControlAppliedError } = require("../../pi/runtime") as typeof import("../../pi/runtime");
           if (error instanceof NativeRuntimeControlAppliedError) {
@@ -86,8 +90,6 @@ export function registerNativePiManagement(context: vscode.ExtensionContext, run
     },
   });
 
-  const access = new NativePiAccess(runtime, () => disposed);
-  const files = (kind: "settings" | "mcp") => access.files(kind);
   const selectScope = () =>
     choose(
       [
@@ -106,6 +108,7 @@ export function registerNativePiManagement(context: vscode.ExtensionContext, run
     ) as Promise<NativeScope | undefined>;
 
   const write = async (
+    access: NativePiAccess,
     state: NativeFilePair,
     snapshot: NativeFileSnapshot,
     keys: readonly string[],
@@ -138,10 +141,11 @@ export function registerNativePiManagement(context: vscode.ExtensionContext, run
     await vscode.window.showTextDocument(vscode.Uri.file(path.join(target.target.root, target.target.relative)));
   };
 
-  register("pi.openNativeSettings", async (input) => {
+  register("pi.openNativeSettings", async (runtime, input) => {
     const requestedScope = nativeScope(input);
+    const access = new NativePiAccess(runtime, () => disposed);
     await runtime.withWorkspaceOperation("editing native Pi settings", async (assertCurrent) => {
-      const state = await files("settings");
+      const state = await access.files("settings");
       const scope = requestedScope ?? (await selectScope());
       if (!scope) return;
       const target = state[scope];
@@ -199,15 +203,16 @@ export function registerNativePiManagement(context: vscode.ExtensionContext, run
       )
         return;
       await assertCurrent();
-      await write(state, target, control.path, value, assertCurrent);
+      await write(access, state, target, control.path, value, assertCurrent);
     });
   });
 
-  register("pi.openNativeMcp", async (input) => {
+  register("pi.openNativeMcp", async (runtime, input) => {
     const requestedScope = nativeScope(input);
+    const access = new NativePiAccess(runtime, () => disposed);
     let terminalOrigin: (() => Promise<void>) | undefined;
     await runtime.withWorkspaceOperation("managing native MCP configuration", async (assertCurrent) => {
-      const state = await files("mcp");
+      const state = await access.files("mcp");
       const diagnosticOrigin = JSON.stringify([
         state.root,
         state.agentDir,
@@ -460,12 +465,12 @@ export function registerNativePiManagement(context: vscode.ExtensionContext, run
       )
         return;
       await assertCurrent();
-      await write(state, target, ["mcpServers", name], value, assertCurrent);
+      await write(access, state, target, ["mcpServers", name], value, assertCurrent);
     });
     if (terminalOrigin) await runtime.openInTerminal(terminalOrigin);
   });
 
-  register("pi.applyNativeConfiguration", async () => {
+  register("pi.applyNativeConfiguration", async (runtime) => {
     try {
       // reloadResources owns its approval and generation guard. false means cancelled.
       if (!(await runtime.reloadResources())) return;
@@ -479,7 +484,7 @@ export function registerNativePiManagement(context: vscode.ExtensionContext, run
     }
   });
 
-  register("pi.nativeRuntimeControls", async () => {
+  register("pi.nativeRuntimeControls", async (runtime) => {
     if (!runtime.currentState.connected) {
       void vscode.window.showInformationMessage(
         "Start Pi explicitly before opening native runtime controls. Native file settings remain available without starting Pi.",

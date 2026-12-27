@@ -1,6 +1,6 @@
-/** Shared in-window capacity for editor and auxiliary Sidebar runtimes, including cleanup quarantine. */
+/** Shared in-window capacity for editor and Sidebar runtimes, including cleanup quarantine. */
 export class InteractiveSessionSlots {
-  public readonly capacity = 8;
+  public readonly capacity = 9;
   private used = 0;
 
   public get count(): number {

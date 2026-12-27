@@ -354,7 +354,15 @@ async function createHost() {
     },
   );
   const context = { extensionUri: MockUri.file(process.cwd()), subscriptions: [] } as any;
-  const controller = registerSettingsPanel(context, runtime as any);
+  let selected = runtime;
+  const controller = registerSettingsPanel(
+    context,
+    () => selected as unknown as import("../runtimeHost").VscodeRuntime,
+    async () => {
+      unexpected.push("restart");
+      return false;
+    },
+  );
   const panelIndex = mock.panels.length;
   controller.show();
   const panel = mock.panels.at(-1);
@@ -367,6 +375,9 @@ async function createHost() {
     config,
     runtime,
     controller,
+    select(next: typeof runtime) {
+      selected = next;
+    },
     readCanary(name: "auth.json" | "mcp-auth.json") {
       return originalReadFile(path.join(agent, name), "utf8");
     },
@@ -797,6 +808,25 @@ test("host rejects stale target and inheritance revisions across both scopes and
         }
       }
     }
+  });
+});
+
+test("native form requests capture the selected owner and cannot reuse file guards from another owner", async () => {
+  await withHost(async (host) => {
+    const first = await host.load("global");
+    const second = { ...host.runtime, withWorkspaceOperation: vi.fn(host.runtime.withWorkspaceOperation) };
+    host.select(second);
+    const stale = await host.edit(first, "defaultModel", "must-not-write");
+    assert.equal(stale.result.error, conflict);
+    await assert.rejects(lstat(host.agent), { code: "ENOENT" });
+
+    const loading = host.load("global");
+    host.select(host.runtime);
+    const fresh = await loading;
+    assert.equal(second.withWorkspaceOperation.mock.calls.length, 2);
+    host.select(second);
+    assert.equal((await host.edit(fresh, "defaultModel", "selected-model")).result.ok, true);
+    assert.equal(second.withWorkspaceOperation.mock.calls.length, 3);
   });
 });
 

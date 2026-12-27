@@ -428,6 +428,11 @@ export function getSidebarHtml(
         return vscodeApi.postMessage(envelope ? { ...message, ...envelope } : message);
       }
     };
+    function focusSidebarSession() {
+      if (sidebar || conversationOnly) vscodeApi.postMessage({ type: 'focusSession', ...captureSidebarEnvelope() });
+    }
+    window.addEventListener('focus', focusSidebarSession);
+    document.addEventListener('pointerdown', focusSidebarSession, true);
     const $ = id => document.getElementById(id);
     const appElement = $('app');
     const conversationElement = $('conversation');

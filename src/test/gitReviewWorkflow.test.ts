@@ -4,7 +4,7 @@ import { GitReviewWorkflow, type ReviewOperations, type ReviewRecord } from "../
 
 // Deliberately no VS Code mock: the whole workflow must load and run without an Extension Host.
 function fixture() {
-  const target = { workspace: "/repo", root: "/repo", sessionId: "primary", generation: 1 };
+  const target = { workspace: "/repo", root: "/repo", sessionId: "session", generation: 1 };
   const snapshot: GitReviewSnapshot = {
     repository: { root: target.root, gitDir: "/repo/.git", commonDir: "/repo/.git" },
     revision: { head: null, index: "index" },
@@ -25,7 +25,7 @@ function fixture() {
   const events: string[] = [];
   const proposeFix = vi.fn();
   const host: ReviewOperations = {
-    bindPrimarySession: async () => target,
+    checkSelection: (current) => assert.equal(current, target),
     checkTarget: (current) => assert.equal(current, target),
     pickScope: async () => assert.fail("The staged shortcut does not prompt for scope"),
     async capture(workspace, scope) {
@@ -62,7 +62,7 @@ function fixture() {
       state.writable ? { text: state.text, version: 1, assertCurrent() {}, proposeFix } : undefined,
   };
   const workflow = new GitReviewWorkflow(host);
-  return { workflow, events, state, proposeFix, finding, review: () => workflow.review(target.workspace, true) };
+  return { workflow, events, state, proposeFix, finding, review: () => workflow.review(target, true) };
 }
 
 test("staged review inspects before sending and validates before publication and proposal", async () => {

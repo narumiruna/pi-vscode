@@ -256,7 +256,7 @@ test("annotation tool fails clearly without its launch credential even if termin
   const f = await fixture(() => assert.fail("Terminal must not request a scope"), null);
   try {
     process.env.PI_VSCODE_ANNOTATION_TOKEN = credential;
-    await assert.rejects(f.execute(), /foreground sidebar session; terminal calls are unavailable/);
+    await assert.rejects(f.execute(), /current Pi session; terminal calls are unavailable/);
     assert.equal(f.requests.length, 0, "A later environment change cannot grant a launch credential");
   } finally {
     await f.dispose();

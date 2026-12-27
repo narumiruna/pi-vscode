@@ -9,12 +9,12 @@ import { installVscodeMock, MockUri } from "./vscodeMock";
 
 const mock = installVscodeMock();
 mock.QuickPickItemKind = { Separator: -1 };
+const { SessionWindow } = require("../vscode/views/sessionWindow") as typeof import("../vscode/views/sessionWindow");
 const { SidebarSessions } =
   require("../vscode/views/sidebarSessions") as typeof import("../vscode/views/sidebarSessions");
 const { ConcurrentSessions } =
   require("../vscode/views/concurrentSessions") as typeof import("../vscode/views/concurrentSessions");
 const { InteractiveSessionSlots } = require("../pi/sessions") as typeof import("../pi/sessions");
-const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
 const { Runtime } = require("../pi/runtime/manager") as typeof import("../pi/runtime/manager");
 const { PiChatViewProvider, registerPiSidebar } =
   require("../vscode/views/sidebar") as typeof import("../vscode/views/sidebar");
@@ -62,7 +62,7 @@ async function fixture(
   mock.window.showQuickPick = async () => undefined;
   mock.window.showInputBox = async () => undefined;
   const state = new Map<string, unknown>([
-    ["pi.sidebar.messages.v1", [{ id: "cached", role: "user", content: "Primary cached text" }]],
+    ["pi.sidebar.messages.v1", [{ id: "cached", role: "user", content: "First cached text" }]],
   ]);
   const environment = { replace: vi.fn(), clear: vi.fn() };
   const context: any = {
@@ -170,14 +170,18 @@ async function fixture(
       this.fixtureStarting = undefined;
     }
   });
-  const runtime = createVscodeRuntime(context, nullLogger, { sessionWriters: writers });
-  const primary = registerPiSidebar(context, runtime, nullLogger);
-  const dialogs = registerExtensionUiDialogs(context, runtime);
-  const editors = new ConcurrentSessions(context, runtime, primary, dialogs, writers, nullLogger, slots);
+  const window = new SessionWindow();
+  const runtime = window.createRuntime(context, nullLogger, {
+    sidebarSession: true,
+    restoreOnStartup: true,
+    sessionWriters: writers,
+  });
+  const first = registerPiSidebar(context, runtime, nullLogger, window);
+  const dialogs = registerExtensionUiDialogs(context);
+  const editors = new ConcurrentSessions(context, window, dialogs, writers, nullLogger, slots);
   const manager = new SidebarSessions({
     context,
-    primaryRuntime: runtime,
-    primary,
+    window,
     dialogs,
     writers,
     slots,
@@ -188,10 +192,10 @@ async function fixture(
         context,
         ownedRuntime,
         new WorkspaceChangeTracker(),
-        primary.backgroundAgents,
+        window.sidebar.controller.backgroundAgents,
         nullLogger,
         { resource, label, reveal: () => {} },
-        primary.draftStore,
+        window.sidebar.controller.draftStore,
       ),
   });
   const events = new EventEmitter();
@@ -254,9 +258,9 @@ async function fixture(
     await vi.waitFor(() => assert.equal(row(entry)?.activity, "completed"));
   };
   const resolveView = async (waitForHistory = true) => {
-    primary.resolveWebviewView(view as any);
+    manager.resolveWebviewView(view as any);
     view.receive({ type: "ready" });
-    if (waitForHistory) await vi.waitFor(() => assert.equal((primary as any).historyAvailable, true));
+    if (waitForHistory) await vi.waitFor(() => assert.equal(displayed().controller.historyAvailable, true));
   };
   try {
     if (options.resolveView !== false) await resolveView();
@@ -266,7 +270,8 @@ async function fixture(
       state,
       environment,
       runtime,
-      primary,
+      first,
+      window,
       manager,
       editors,
       slots,
@@ -302,7 +307,118 @@ async function fixture(
   }
 }
 
-test("staged review uses Primary and rejects index changes during request preparation", async () => {
+function selectCode(root: string, text: string) {
+  mock.window.activeTextEditor = {
+    document: {
+      uri: MockUri.file(path.join(root, "selection.ts")),
+      languageId: "typescript",
+      version: 1,
+      getText: () => text,
+    },
+    selection: { isEmpty: false, start: { line: 0, character: 0 }, end: { line: 0, character: text.length } },
+  };
+}
+
+test("Ask Pi follows the last selected conversation across Sidebar, source editor and Pi tabs", async () => {
+  await fixture(async (f) => {
+    const ask = mock.registrations.get("pi.askSelection");
+    f.compose("draft A");
+    const b = await f.open();
+    f.compose("draft B");
+    selectCode(f.root, "code for B");
+    await ask();
+    assert.equal(f.displayed(), b);
+    assert.equal(b.controller.attachments.textContexts[0].content, "code for B");
+    assert.equal(f.latest().sidebar.composer.text, "draft B");
+    assert.deepEqual(f.first.attachments.textContexts, []);
+    const stale = f.binding();
+    await f.manager.select(f.a.id);
+    assert.equal(f.latest().sidebar.composer.text, "draft A");
+    await f.editors.open();
+    const tab = [...f.editors.sessions][0];
+    tab.panel.hide();
+    f.dispatch({ type: "focusSession" }, stale);
+    selectCode(f.root, "code for tab");
+    await ask();
+    assert.equal(tab.provider.attachments.textContexts[0].content, "code for tab");
+    assert.equal(tab.panel.reveals, 1);
+    f.dispatch({ type: "focusSession" });
+    selectCode(f.root, "code for A");
+    await ask();
+    assert.equal(f.first.attachments.textContexts[0].content, "code for A");
+    assert.equal(b.controller.attachments.textContexts[0].content, "code for B");
+    assert.equal(f.latest().sidebar.composer.text, "draft A");
+    for (const client of f.clients.values()) assert.deepEqual(client.prompts, []);
+  });
+});
+
+test("close any conversation, including the first and last, then ask without a spare writer", async () => {
+  await fixture(async (f) => {
+    assert.equal(f.latest().sidebar.canClose, true);
+    const b = await f.open();
+    await f.manager.select(f.a.id);
+    f.dispatch({ type: "closeSidebarSession" });
+    await vi.waitFor(() => assert.equal(f.slots.count, 1));
+    assert.equal(f.displayed(), b);
+    assert.equal(f.clients.get(f.runtime).stops, 1);
+    assert.equal(f.window.current.runtime, b.runtime);
+    assert.equal(
+      f.rows().some((row: any) => row.primary || row.title.includes("Primary session")),
+      false,
+    );
+    f.view.dispose();
+    await f.resolveView();
+    assert.ok(f.view.webview.html.includes("const conversationOnly = false"));
+    f.dispatch({ type: "closeSidebarSession" });
+    await vi.waitFor(() => assert.equal(f.slots.count, 0));
+    assert.equal(f.latest().sidebar.view, "sessions");
+    assert.equal(f.latest().sidebar.canClose, false);
+    assert.equal(f.displayed().controller.drafts.scope, "sessions");
+    assert.equal(
+      f.rows().some((row: any) => row.current),
+      false,
+    );
+    assert.equal(f.starts.length, 2);
+    assert.equal(f.state.has("pi.rpc.sessionPath.v1"), false);
+    selectCode(f.root, "new context");
+    await mock.registrations.get("pi.askSelection")();
+    assert.equal(f.slots.count, 1);
+    assert.equal(f.latest().sidebar.view, "session");
+    assert.equal(f.displayed().controller.attachments.textContexts[0].content, "new context");
+    assert.equal(f.displayed().controller.drafts.scope, "session");
+    assert.equal(f.starts.length, 2);
+    const c = f.displayed();
+    await f.send(c, "send once");
+    assert.match(f.clients.get(c.runtime).prompts[0], /new context/);
+    await f.complete(c, "ready");
+  });
+});
+
+test("session controls follow selection but terminal return follows its original owner", async () => {
+  await fixture(async (f) => {
+    const b = await f.open();
+    for (const [command, method] of [
+      ["pi.reloadResources", "reloadResources"],
+      ["pi.restartResources", "restartSessionProcess"],
+      ["pi.browseSessionTree", "browseSessionTree"],
+    ] as const) {
+      const action = vi.spyOn(b.controller, method).mockResolvedValue(true);
+      await mock.registrations.get(command)();
+      assert.equal(action.mock.calls.length, 1);
+    }
+    Object.defineProperty(b.runtime, "ownsTerminal", { get: () => true });
+    const restore = vi.spyOn(b.controller, "returnFromTerminal").mockResolvedValue(undefined);
+    f.dispatch({ type: "closeSidebarSession" });
+    await nextTurn();
+    assert.equal(b.closing, undefined);
+    await f.manager.select(f.a.id);
+    await mock.registrations.get("pi.returnFromTerminal")();
+    assert.equal(restore.mock.calls.length, 1);
+    assert.equal(f.displayed(), f.a);
+  });
+});
+
+test("staged review uses the selected session and rejects index changes during request preparation", async () => {
   await fixture(async (f) => {
     const { registerGitReview } = require("../vscode/commands") as typeof import("../vscode/commands");
     const git = (...args: string[]) => execFileSync("git", args, { cwd: f.root, env: gitEnvironment() });
@@ -313,30 +429,30 @@ test("staged review uses Primary and rejects index changes during request prepar
     await writeFile(file, "worktree-only\n");
     const aux = await f.open();
     assert.equal(f.displayed(), aux);
-    const primary = f.clients.get(f.runtime);
+    const client = f.clients.get(aux.runtime);
     const errors = vi.spyOn(mock.window, "showErrorMessage");
     const open = mock.workspace.openTextDocument;
     const show = mock.window.showTextDocument;
     mock.workspace.openTextDocument = async (uri: MockUri) => ({ uri });
     mock.window.showTextDocument = async () => {};
     try {
-      registerGitReview(f.context, f.runtime, f.primary);
+      registerGitReview(f.context, () => f.window.forCommand());
       const review = mock.registrations.get("pi.reviewStagedChanges");
       const pending = review();
-      await vi.waitFor(() => assert.equal(primary.active, true), { timeout: 5000 });
-      primary.complete('{"findings":[],"incomplete":false}');
+      await vi.waitFor(() => assert.equal(client.active, true), { timeout: 5000 });
+      client.complete('{"findings":[],"incomplete":false}');
       await pending;
-      assert.equal(primary.prompts.length, 1);
-      assert.match(primary.prompts[0], /PI_VSCODE_POLICY: read-only/);
-      assert.match(primary.prompts[0], /index-only/);
-      assert.doesNotMatch(primary.prompts[0], /worktree-only/);
-      assert.deepEqual(f.clients.get(aux.runtime).prompts, []);
+      assert.equal(client.prompts.length, 1);
+      assert.match(client.prompts[0], /PI_VSCODE_POLICY: read-only/);
+      assert.match(client.prompts[0], /index-only/);
+      assert.doesNotMatch(client.prompts[0], /worktree-only/);
+      assert.deepEqual(f.clients.get(f.runtime).prompts, []);
       assert.equal(errors.mock.calls.length, 0);
 
-      const original = f.runtime.prompt.bind(f.runtime);
+      const original = aux.runtime.prompt.bind(aux.runtime);
       const preparing = deferred<void>();
       const resume = deferred<void>();
-      vi.spyOn(f.runtime, "prompt").mockImplementationOnce(async (...args: unknown[]) => {
+      vi.spyOn(aux.runtime, "prompt").mockImplementationOnce(async (...args: unknown[]) => {
         preparing.resolve();
         await resume.promise;
         return original(...args);
@@ -345,10 +461,10 @@ test("staged review uses Primary and rejects index changes during request prepar
       await preparing.promise;
       git("add", "example.ts");
       resume.resolve();
-      await vi.waitFor(() => assert.ok(primary.active || errors.mock.calls.length), { timeout: 5000 });
-      if (primary.active) primary.complete('{"findings":[],"incomplete":false}');
+      await vi.waitFor(() => assert.ok(client.active || errors.mock.calls.length), { timeout: 5000 });
+      if (client.active) client.complete('{"findings":[],"incomplete":false}');
       await changed;
-      assert.equal(primary.prompts.length, 1, "do not dispatch a confirmed but stale review");
+      assert.equal(client.prompts.length, 1, "do not dispatch a confirmed but stale review");
       assert.match(String(errors.mock.calls[0]?.[0]), /stale/);
     } finally {
       errors.mockRestore();
@@ -377,7 +493,7 @@ test("one Sidebar view runs A/B concurrently and opens fresh C while both remain
     assert.notEqual(c, f.a);
     assert.notEqual(c, b);
     assert.deepEqual(f.latest().messages, []);
-    assert.equal(f.latest().sidebar.primary, false);
+    assert.equal(f.latest().sidebar.canClose, true);
     assert.equal(f.clients.has(c.runtime), false, "fresh C must not start or reuse a process before Send");
     assert.equal(mock.panels.length, panelsBefore, "Sidebar switching must not allocate native editor panels");
     for (const entry of [f.a, b]) {
@@ -409,7 +525,7 @@ test.each(["stop", "client replacement", "worker failure", "disposal"])(
       const entered = deferred<AbortSignal>();
       const failed = deferred<void>();
       const capture = vi
-        .spyOn(f.primary.changeTracker as InstanceType<typeof WorkspaceChangeTracker>, "prepareRequest")
+        .spyOn(f.first.changeTracker as InstanceType<typeof WorkspaceChangeTracker>, "prepareRequest")
         .mockImplementation(async (_root: string, _session: string, signal: AbortSignal) => {
           entered.resolve(signal);
           await new Promise<void>((_resolve, reject) => {
@@ -427,7 +543,7 @@ test.each(["stop", "client replacement", "worker failure", "disposal"])(
         if (mode === "stop") f.dispatch({ type: "cancel" });
         if (mode === "client replacement") client.emit({ type: "process_exit", expected: true });
         if (mode === "worker failure") failed.resolve();
-        if (mode === "disposal") f.primary.dispose();
+        if (mode === "disposal") f.first.dispose();
         await vi.waitFor(() => assert.equal(hasOperation(f.root), false));
         assert.equal(signal.aborted, mode !== "worker failure");
         assert.deepEqual(client.prompts, []);
@@ -477,7 +593,7 @@ test("a workspace exchanged at the same path cannot dispatch a prepared capture"
     const moved = `${f.root}-old`;
     const commit = vi.fn();
     const capture = vi
-      .spyOn(f.primary.changeTracker as InstanceType<typeof WorkspaceChangeTracker>, "prepareRequest")
+      .spyOn(f.first.changeTracker as InstanceType<typeof WorkspaceChangeTracker>, "prepareRequest")
       .mockImplementation(async () => {
         await rename(f.root, moved);
         await mkdir(f.root);
@@ -504,7 +620,7 @@ test("a sibling admitted during capture invalidates the new checkpoint before di
     const resume = deferred<void>();
     const commit = vi.fn();
     const capture = vi
-      .spyOn(f.primary.changeTracker as InstanceType<typeof WorkspaceChangeTracker>, "prepareRequest")
+      .spyOn(f.first.changeTracker as InstanceType<typeof WorkspaceChangeTracker>, "prepareRequest")
       .mockImplementation(async () => {
         entered.resolve();
         await resume.promise;
@@ -531,7 +647,7 @@ test("request ownership and Ready wait for one asynchronous checkpoint settlemen
   await fixture(async (f) => {
     const { hasOperation } = require("../workspace/operations") as typeof import("../workspace/operations");
     const held = deferred<Awaited<ReturnType<InstanceType<typeof WorkspaceChangeTracker>["finishRequest"]>>>();
-    const tracker = f.primary.changeTracker as InstanceType<typeof WorkspaceChangeTracker>;
+    const tracker = f.first.changeTracker as InstanceType<typeof WorkspaceChangeTracker>;
     const settle = vi.spyOn(tracker, "finishRequest").mockReturnValue(held.promise);
     const client = f.clients.get(f.a.runtime);
     try {
@@ -593,7 +709,7 @@ test("a delayed automatic scan cannot replace a newer explicit Sessions refresh"
       .mockReturnValueOnce(delayed.promise)
       .mockResolvedValueOnce([{ key: "new", path: "/fixture-new", sessionId: "new", title: "New", updatedAt: 2 }]);
     try {
-      f.manager.requestFinished(f.primary, "request", "completed", true);
+      f.manager.requestFinished(f.first, "request", "completed", true);
       await vi.waitFor(() => assert.equal(list.mock.calls.length, 1));
       await f.manager.refresh();
       assert.ok(f.rows().some((row: { id: string }) => row.id === "new"));
@@ -621,7 +737,7 @@ test("automatic saved-session scans coalesce concurrent completions and retain t
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise)
       .mockResolvedValue([]);
-    const done = (id: string) => f.manager.requestFinished(f.primary, id, "completed", true);
+    const done = (id: string) => f.manager.requestFinished(f.first, id, "completed", true);
     try {
       done("one");
       done("two");
@@ -650,11 +766,11 @@ test("automatic saved-session scans coalesce concurrent completions and retain t
 test("streaming renders and sends only the assistant tail and retains inactive updates", async () => {
   await fixture(async (f) => {
     await f.send(f.a, "request A");
-    const renderer = vi.spyOn(f.primary.markdownRenderer, "renderBatch");
+    const renderer = vi.spyOn(f.first.markdownRenderer, "renderBatch");
     const client = f.clients.get(f.a.runtime);
     const history = vi.spyOn(client, "getMessages");
     const formula = "$\\frac{1}{2}+\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}$";
-    f.primary.messages = Array.from({ length: 99 }, (_, index) => ({
+    f.first.messages = Array.from({ length: 99 }, (_, index) => ({
       id: `old-${index}`,
       role: "assistant",
       content: `Derivation ${index}. ${`${formula} then `.repeat(8)}`,
@@ -753,9 +869,9 @@ test("source envelopes reject stale sends and Stop; a late A acceptance cannot c
   });
 });
 
-test.each(["primary", "auxiliary"])("R10 accepted %s text is cleared while its renderer is disposed", async (owner) => {
+test.each(["first", "second"])("R10 accepted %s text is cleared while its renderer is disposed", async (owner) => {
   await fixture(async (f) => {
-    const entry = owner === "primary" ? f.a : await f.open();
+    const entry = owner === "first" ? f.a : await f.open();
     const acceptance = deferred<string>();
     f.acceptances.set(entry.runtime, acceptance);
     await f.send(entry, "accepted while detached", 4);
@@ -980,14 +1096,14 @@ test("a late row selection completion cannot unlock a newer binding of the same 
     try {
       f.dispatch({ type: "switchRecentSession", id: row.id });
       await vi.waitFor(() => assert.equal(paused, true));
-      f.manager.revealConversation(f.primary);
+      f.manager.revealConversation(f.first);
       await f.manager.showSessions();
       assert.equal(f.displayed(), launcher);
       const mark = f.view.webview.messages.length;
       validation.resolve(root);
       await vi.waitFor(() => assert.equal(manager.navigating, false));
       assert.equal(f.displayed(), launcher);
-      assert.equal(f.slots.count, 0);
+      assert.equal(f.slots.count, 1);
       assert.ok(!f.view.webview.messages.slice(mark).some((message: any) => message.type === "sessionSwitchRejected"));
     } finally {
       validation.resolve(root);
@@ -1102,7 +1218,7 @@ test("saved unloaded B gets an independent owner while A is busy and reuses it o
     assert.equal(b.runtime.currentState.sessionFile, saved);
     assert.equal(f.clients.get(f.a.runtime).active, true);
     assert.equal(f.clients.get(f.a.runtime).aborts, 0);
-    assert.equal(f.slots.count, 1, "the Sessions launcher itself must not consume an interactive slot");
+    assert.equal(f.slots.count, 2, "the Sessions launcher itself must not consume an interactive slot");
     const count = f.starts.length;
     await f.manager.select(f.a.id);
     await f.manager.select(savedRow.id);
@@ -1113,27 +1229,48 @@ test("saved unloaded B gets an independent owner while A is busy and reuses it o
   });
 });
 
-test("auxiliary Sidebar prompts and close leave Primary persistence and terminal environment untouched", async () => {
+test("reselecting a conversation on an earlier page caches only the latest messages", async () => {
+  await fixture(async (f) => {
+    const b = await f.open();
+    f.clients.get(b.runtime).getMessages = async () =>
+      Array.from({ length: 150 }, (_, index) => ({ role: "user", content: `Line ${index}.` }));
+    await b.controller.syncMessagesFromPi();
+    await b.controller.handleMessage({
+      type: "historyWindow",
+      direction: "earlier",
+      generation: b.controller.historySyncRevision,
+    });
+    assert.equal(b.controller.historyWindow.mode, "earlier");
+    await f.manager.select(f.a.id);
+    await f.manager.select(b.id);
+    assert.equal(b.controller.messages[0].content, "Line 0.");
+    const cache = JSON.stringify(f.state.get("pi.sidebar.messages.v1"));
+    assert.match(cache, /Line 149\./);
+    assert.doesNotMatch(cache, /Line 0\./);
+  });
+});
+
+test("the selected Sidebar owns the transcript cache; closing it restores the previous cache without touching terminal variables", async () => {
   await fixture(async (f) => {
     const before = new Map(f.state);
-    const primaryFile = f.runtime.currentState.sessionFile;
+    const firstFile = f.runtime.currentState.sessionFile;
     const b = await f.open();
-    assert.equal(b.controller.draftStore, f.primary.draftStore);
-    assert.equal(b.controller.backgroundAgents, f.primary.backgroundAgents);
+    assert.equal(b.controller.draftStore, f.first.draftStore);
+    assert.equal(b.controller.backgroundAgents, f.first.backgroundAgents);
     assert.deepEqual(b.controller.messages, []);
     await b.runtime.initializeBridge();
-    await f.send(b, "memory-only auxiliary transcript");
-    await f.complete(b, "memory-only auxiliary answer");
+    await f.send(b, "memory-only second transcript");
+    await f.complete(b, "memory-only second answer");
+    assert.match(JSON.stringify(f.state.get("pi.sidebar.messages.v1")), /memory-only second answer/);
     f.dispatch({ type: "closeSidebarSession" });
     await vi.waitFor(() => assert.ok(!f.entries().includes(b)));
     assert.deepEqual(f.state, before);
-    assert.equal(f.runtime.currentState.sessionFile, primaryFile);
+    assert.equal(f.runtime.currentState.sessionFile, firstFile);
     assert.equal(f.clients.get(f.runtime).stops, 0);
     assert.equal(f.environment.replace.mock.calls.length, 0);
     assert.equal(f.environment.clear.mock.calls.length, 0);
-    assert.equal(f.slots.count, 0);
-    assert.equal(f.latest().sidebar.primary, true);
-    assert.equal(f.latest().sidebar.canClose, false);
+    assert.equal(f.slots.count, 1);
+    assert.equal(f.latest().sidebar.canClose, true);
   });
 });
 
@@ -1144,7 +1281,7 @@ test("shared editor/Sidebar capacity retains an unverified Sidebar slot and writ
     await vi.waitFor(() => assert.ok(f.clients.has(editor.runtime)));
     const sidebar = [];
     for (let index = 0; index < 7; index++) sidebar.push(await f.open());
-    assert.equal(f.slots.count, 8);
+    assert.equal(f.slots.count, 9);
     await assert.rejects(f.manager.create(), /session slot/);
     await assert.rejects(f.editors.open(), /session slot/);
     const quarantined = sidebar[0];
@@ -1154,7 +1291,7 @@ test("shared editor/Sidebar capacity retains an unverified Sidebar slot and writ
     f.dispatch({ type: "closeSidebarSession" });
     await vi.waitFor(() => assert.ok(quarantined.closing));
     await quarantined.closing;
-    assert.equal(f.slots.count, 8);
+    assert.equal(f.slots.count, 9);
     assert.ok(f.entries().includes(quarantined));
     assert.ok(!f.rows().some((row: any) => row.id === quarantined.id), "closed quarantine is not selectable live work");
     await assert.rejects(f.writers.reserve({}, file), /already open|not stopped safely/);
@@ -1162,11 +1299,11 @@ test("shared editor/Sidebar capacity retains an unverified Sidebar slot and writ
     const clean = sidebar[1];
     await f.manager.select(clean.id);
     f.dispatch({ type: "closeSidebarSession" });
-    await vi.waitFor(() => assert.equal(f.slots.count, 7));
+    await vi.waitFor(() => assert.equal(f.slots.count, 8));
     assert.equal(f.clients.get(editor.runtime).stops, 0);
     assert.equal(f.clients.get(f.runtime).stops, 0);
     await f.editors.open();
-    assert.equal(f.slots.count, 8, "verified Sidebar cleanup frees capacity for an editor session");
+    assert.equal(f.slots.count, 9, "verified Sidebar cleanup frees capacity for an editor session");
   });
 });
 
@@ -1224,7 +1361,7 @@ for (const action of ["create", "select", "showSessions"] as const) {
         assert.equal(failedRuntime.disposed, true);
         assert.equal(f.entries().length, 1);
         assert.equal(f.displayed(), f.a);
-        assert.equal(f.slots.count, 0, "verified factory cleanup must release any acquired slot");
+        assert.equal(f.slots.count, 1, "verified factory cleanup must release any acquired slot");
       } finally {
         factory.mockRestore();
         shutdown?.mockRestore();
@@ -1255,13 +1392,13 @@ test("post-entry setup failure retains admission until cleanup and disposes part
       trackerDispose = vi.spyOn(controller.changeTracker, "dispose");
       return controller;
     });
-    const checkpoint = vi.spyOn(f.primary, "addCheckpointTracker").mockImplementationOnce(() => {
+    const checkpoint = vi.spyOn(f.window, "retain").mockImplementationOnce(() => {
       throw new Error("injected checkpoint registration failure");
     });
     try {
       const creation = assert.rejects(f.manager.create(), /injected checkpoint registration failure/);
       await vi.waitFor(() => assert.ok(f.entries().find((entry: any) => entry !== f.a)?.closing));
-      assert.equal(f.slots.count, 1);
+      assert.equal(f.slots.count, 2);
       assert.equal(f.entries().length, 2, "a partial entry remains owned until shutdown settles");
       assert.equal(dialogs.runtimeSubscriptions.size, initialDialogs + 1);
       cleanup.resolve();
@@ -1271,7 +1408,7 @@ test("post-entry setup failure retains admission until cleanup and disposes part
       assert.equal(trackerDispose.mock.calls.length, 1);
       assert.equal(dialogs.runtimeSubscriptions.size, initialDialogs);
       assert.equal(f.entries().length, 1);
-      assert.equal(f.slots.count, 0);
+      assert.equal(f.slots.count, 1);
       assert.equal(f.displayed(), f.a);
     } finally {
       cleanup.resolve();
@@ -1319,7 +1456,7 @@ test("failed post-entry setup keeps slot, writer, and root quarantine for late c
       const partial = f.entries().find((entry: any) => entry.runtime === failedRuntime);
       assert.ok(partial?.closing);
       assert.equal(partial.cleanupUnverified, true);
-      assert.equal(f.slots.count, 1, "uncertain cleanup must not return the transferred reservation");
+      assert.equal(f.slots.count, 2, "uncertain cleanup must not return the transferred reservation");
       assert.equal(failedRuntime.disposed, true);
       assert.equal(failedClient.stops, 1);
       assert.equal(controllerDispose.mock.calls.length, 1);
@@ -1437,7 +1574,7 @@ test("launcher submissions rejected at capacity settle without losing their orig
       );
       assert.equal(f.displayed(), launcher);
       assert.equal(launcher.composer.text, text);
-      assert.equal(f.slots.count, 8);
+      assert.equal(f.slots.count, 9);
     } finally {
       for (const release of releases) release();
     }
@@ -1469,7 +1606,7 @@ test("cancelling the /resume picker settles the captured submission and preserve
 
 test("promoted launcher retains acceptance ownership then saves later drafts under its session", async () => {
   await fixture(async (f) => {
-    f.primary.draftStore.enable();
+    f.first.draftStore.enable();
     await f.manager.showSessions();
     const entry = f.displayed();
     f.compose("launcher request", 2, true, false);
@@ -1477,21 +1614,21 @@ test("promoted launcher retains acceptance ownership then saves later drafts und
     assert.equal(drafts.scope, "sessions");
     f.dispatch({ type: "draftChanged", binding: drafts.binding.id, revision: 2, text: "launcher request" });
     await nextTurn();
-    assert.equal(f.primary.draftStore.get("sessions")?.text, "launcher request");
+    assert.equal(f.first.draftStore.get("sessions")?.text, "launcher request");
     f.dispatch({ type: "sendNewSession", text: "launcher request", revision: 2 });
     await vi.waitFor(() => assert.equal(f.clients.get(entry.runtime)?.active, true));
     assert.deepEqual(f.warning.mock.calls, [], "sending from Sessions must not show a warning dialog");
     await vi.waitFor(() => assert.equal(entry.composer.text, ""));
     assert.equal(drafts.scope, "session");
     assert.notEqual(drafts.binding.owner, "sessions");
-    assert.equal(f.primary.draftStore.get("sessions"), undefined, "acceptance clears only the captured launcher draft");
+    assert.equal(f.first.draftStore.get("sessions"), undefined, "acceptance clears only the captured launcher draft");
     f.compose("later session-only draft", 7);
     f.dispatch({ type: "draftChanged", binding: drafts.binding.id, revision: 7, text: "later session-only draft" });
     await nextTurn();
-    assert.equal(f.primary.draftStore.get(drafts.binding.owner)?.text, "later session-only draft");
+    assert.equal(f.first.draftStore.get(drafts.binding.owner)?.text, "later session-only draft");
     await f.manager.showSessions();
     assert.notEqual(f.displayed(), entry);
-    assert.equal(f.primary.draftStore.get("sessions"), undefined);
+    assert.equal(f.first.draftStore.get("sessions"), undefined);
     assert.equal(f.displayed().composer.text, "");
     await f.complete(entry, "result after draft handoff");
     const controlled = f.displayed();
@@ -1510,8 +1647,8 @@ test("promoted launcher retains acceptance ownership then saves later drafts und
       text: "control-promoted session draft",
     });
     await nextTurn();
-    assert.equal(f.primary.draftStore.get(controlledDrafts.binding.owner)?.text, "control-promoted session draft");
-    assert.equal(f.primary.draftStore.get("sessions"), undefined);
+    assert.equal(f.first.draftStore.get(controlledDrafts.binding.owner)?.text, "control-promoted session draft");
+    assert.equal(f.first.draftStore.get("sessions"), undefined);
   });
 });
 
@@ -1548,7 +1685,7 @@ test("factory failure before entry creation still retains admission on uncertain
     try {
       await assert.rejects(f.manager.create(), /injected factory failure with uncertain cleanup/);
       assert.equal(failedRuntime.disposed, true);
-      assert.equal(f.slots.count, 1);
+      assert.equal(f.slots.count, 2);
       assert.equal(f.entries().length, 1, "a controller-less failure must not fabricate a selectable entry");
       assert.equal(f.displayed(), f.a);
     } finally {
@@ -1561,7 +1698,7 @@ test.each(["same-owner", "cross-owner"] as const)(
   "out-of-order %s refreshes keep the newest saved index",
   async (mode) => {
     await fixture(async (f) => {
-      await vi.waitFor(() => assert.equal(f.primary.status, "Ready"));
+      await vi.waitFor(() => assert.equal(f.first.status, "Ready"));
       const latestOwner = mode === "cross-owner" ? await f.open() : f.a;
       await f.manager.select(f.a.id);
       const [olderIndex, newerIndex] = ["older-index", "newer-index"].map((id) => [
@@ -1604,7 +1741,7 @@ test.each(["same-owner", "cross-owner"] as const)(
 
 test("selection changes without a newer scan preserve the saved index on stale refresh completion", async () => {
   await fixture(async (f) => {
-    await vi.waitFor(() => assert.equal(f.primary.status, "Ready"));
+    await vi.waitFor(() => assert.equal(f.first.status, "Ready"));
     const b = await f.open();
     await f.manager.select(f.a.id);
     const [retainedIndex, staleIndex] = ["retained-index", "stale-index"].map((id) => [
@@ -1639,16 +1776,16 @@ test("selection changes without a newer scan preserve the saved index on stale r
 });
 
 test.each([
-  { owner: "primary", readiness: "reconstructed" },
-  { owner: "primary", readiness: "repeated" },
-  { owner: "auxiliary", readiness: "reconstructed" },
-  { owner: "auxiliary", readiness: "repeated" },
+  { owner: "first", readiness: "reconstructed" },
+  { owner: "first", readiness: "repeated" },
+  { owner: "second", readiness: "reconstructed" },
+  { owner: "second", readiness: "repeated" },
 ])("R6 $readiness renderer readiness restores only the selected $owner images", async ({ owner, readiness }) => {
   await fixture(async (f) => {
-    await vi.waitFor(() => assert.equal(f.primary.status, "Ready"));
+    await vi.waitFor(() => assert.equal(f.first.status, "Ready"));
     const b = await f.open();
-    const selected = owner === "primary" ? f.a : b;
-    const inactive = owner === "primary" ? b : f.a;
+    const selected = owner === "first" ? f.a : b;
+    const inactive = owner === "first" ? b : f.a;
     await f.manager.select(selected.id);
     f.compose("retained selected draft", 7);
     const png = Buffer.from(
@@ -1696,13 +1833,13 @@ test.each([
     });
     await nextTurn();
     const starts = f.starts.length;
-    const primaryConnect = vi.spyOn(f.primary, "connectSidebarSession");
+    const firstConnect = vi.spyOn(f.first, "connectSidebarSession");
     const selectedRefresh = vi.spyOn(selected.controller, "refreshView");
     const inactiveRefresh = vi.spyOn(inactive.controller, "refreshView");
     try {
       f.view.webview.messages.length = 0;
       if (readiness === "reconstructed") {
-        f.primary.resolveWebviewView(f.view);
+        f.first.resolveWebviewView(f.view);
         await nextTurn();
         assert.ok(!f.view.webview.messages.some((message: any) => message.type === "imageAsset"));
       }
@@ -1734,10 +1871,10 @@ test.each([
         2,
         "ordinary state updates must not repeat image payloads",
       );
-      assert.equal(primaryConnect.mock.calls.length, 0, "readiness must not reconnect an already-connected Primary");
+      assert.equal(firstConnect.mock.calls.length, 0, "readiness must not reconnect an already-connected First");
       assert.equal(f.starts.length, starts);
     } finally {
-      primaryConnect.mockRestore();
+      firstConnect.mockRestore();
       selectedRefresh.mockRestore();
       inactiveRefresh.mockRestore();
     }
@@ -1773,7 +1910,7 @@ test.each(["pi.switchSession", "pi.previousSession", "pi.nextSession"])(
           const selected = f.displayed();
           assert.notEqual(selected, f.a);
           assert.equal(selected.runtime.currentState.sessionFile, saved);
-          assert.equal(f.starts.length, 2, "only Primary and the selected saved owner may start");
+          assert.equal(f.starts.length, 2, "only First and the selected saved owner may start");
           assert.equal(f.starts.filter((start: any) => start.runtime === f.runtime).length, 1);
           assert.deepEqual(f.starts.find((start: any) => start.runtime === selected.runtime).initial, {
             file: saved,
@@ -1824,7 +1961,7 @@ test.each(["repeated Previous", "direction reversal"])(
         assert.equal(c.runtime.currentState.sessionId, "cycle-C");
         if (route === "direction reversal") {
           await mock.registrations.get("pi.nextSession")();
-          assert.equal(f.displayed().id, f.a.id, "Next from lazily opened C must return to Primary");
+          assert.equal(f.displayed().id, f.a.id, "Next from lazily opened C must return to First");
           await mock.registrations.get("pi.previousSession")();
           assert.equal(f.displayed(), c, "reversing again must reuse the retained C owner");
         } else {
@@ -1838,7 +1975,7 @@ test.each(["repeated Previous", "direction reversal"])(
         }
         assert.equal(switchSession.mock.calls.length, 0, "navigation must not mutate an existing RPC session");
         assert.equal(f.starts.length, route === "direction reversal" ? 2 : 4);
-        assert.equal(f.slots.count, route === "direction reversal" ? 1 : 3);
+        assert.equal(f.slots.count, route === "direction reversal" ? 2 : 4);
         for (const entry of f.entries()) assert.deepEqual(f.clients.get(entry.runtime)?.prompts ?? [], []);
         for (const [file, text] of originals) assert.equal(await readFile(file, "utf8"), text);
       } finally {
@@ -1898,7 +2035,7 @@ test("native switching does not focus the Sidebar after picker cancellation or c
       assert.deepEqual(focus.mock.calls, []);
       assert.equal(f.displayed(), f.a);
       assert.equal(f.view.visible, false);
-      assert.equal(f.slots.count, 0);
+      assert.equal(f.slots.count, 1);
     } finally {
       focus.mockRestore();
     }
@@ -1946,7 +2083,7 @@ test("native cycling advances past an editor-owned session in either direction w
       assert.equal(f.displayed(), f.a);
       assert.equal(editor.panel.reveals, 2);
       assert.equal(f.starts.length, 3);
-      assert.equal(f.slots.count, 2);
+      assert.equal(f.slots.count, 3);
       assert.deepEqual(focus.mock.calls, [["pi.chatView.focus"], ["pi.chatView.focus"]]);
     } finally {
       focus.mockRestore();
@@ -1954,11 +2091,11 @@ test("native cycling advances past an editor-owned session in either direction w
   });
 });
 
-test("R13 browsing Sessions preserves Primary's restorable checkpoint without enabling concurrent safety", async () => {
+test("R13 browsing Sessions preserves First's restorable checkpoint without enabling concurrent safety", async () => {
   await fixture(async (f) => {
     const file = path.join(f.root, "checkpoint.txt");
     await writeFile(file, "before browsing\n");
-    const tracker = f.primary.changeTracker;
+    const tracker = f.first.changeTracker;
     await tracker.startRequest(f.root, f.runtime.currentState.sessionId);
     tracker.captureToolEvent({
       type: "tool_execution_start",
@@ -1982,7 +2119,7 @@ test("R13 browsing Sessions preserves Primary's restorable checkpoint without en
       }
       assert.equal(safety.mock.calls.length, 0, "a display-only launcher is not a competing writer");
       assert.equal(invalidate.mock.calls.length, 0);
-      assert.equal(f.slots.count, 0);
+      assert.equal(f.slots.count, 1);
       assert.equal(f.starts.length, starts);
       assert.equal(tracker.changes[0].canRevert, true);
       tracker.revert(change.id);
@@ -1994,12 +2131,12 @@ test("R13 browsing Sessions preserves Primary's restorable checkpoint without en
   });
 });
 
-test.each(["captured launcher send", "admitted auxiliary"])(
+test.each(["captured launcher send", "admitted second"])(
   "R13 %s enables concurrent safety before the competing prompt",
   async (route) => {
     await fixture(async (f) => {
       const safety = vi.spyOn(WorkspaceChangeTracker.prototype, "enableConcurrentSafety");
-      const invalidate = vi.spyOn(f.primary.changeTracker, "invalidateCheckpoints");
+      const invalidate = vi.spyOn(f.first.changeTracker, "invalidateCheckpoints");
       const prompt = vi.spyOn(Runtime.prototype, "prompt");
       try {
         await f.manager.showSessions();
@@ -2022,9 +2159,9 @@ test.each(["captured launcher send", "admitted auxiliary"])(
           assert.equal(f.clients.has(entry.runtime), false);
           await f.send(entry, "captured competing request", 4);
         }
-        assert.equal(f.slots.count, 1);
+        assert.equal(f.slots.count, 2);
         const targets = safety.mock.contexts;
-        for (const tracker of [f.primary.changeTracker, entry.tracker]) {
+        for (const tracker of [f.first.changeTracker, entry.tracker]) {
           const index = targets.indexOf(tracker);
           assert.notEqual(index, -1, "both admitted writer trackers need concurrent safety");
           assert.deepEqual(safety.mock.calls[index], [f.root]);
@@ -2094,7 +2231,7 @@ for (const [text, command] of [
         } else assert.deepEqual(launcher.composer, { text: rawText, revision: 4 });
         assert.equal(warning.mock.calls.length, 0, "local settings must not ask to Open Session");
         assert.equal(acquire.mock.calls.length, 0, "local settings must not even attempt slot admission");
-        assert.equal(f.slots.count, used);
+        assert.equal(f.slots.count, used + 1);
         assert.equal(f.starts.length, starts);
         assert.equal(f.clients.has(launcher.runtime), false);
         assert.equal(f.displayed(), launcher);
@@ -2109,9 +2246,9 @@ for (const [text, command] of [
     });
   });
 
-  test(`R14 delayed local ${text} acceptance cannot clear a newer or selected Primary draft`, async () => {
+  test(`R14 delayed local ${text} acceptance cannot clear a newer or selected First draft`, async () => {
     await fixture(async (f) => {
-      f.compose("keep Primary input", 3);
+      f.compose("keep First input", 3);
       await f.manager.showSessions();
       const launcher = f.displayed();
       const result = deferred<void>();
@@ -2130,11 +2267,11 @@ for (const [text, command] of [
         await nextTurn();
         await nextTurn();
         assert.equal(f.displayed(), f.a);
-        assert.deepEqual(f.a.composer, { text: "keep Primary input", revision: 3 });
+        assert.deepEqual(f.a.composer, { text: "keep First input", revision: 3 });
         assert.deepEqual(launcher.composer, { text: "keep newer Sessions input", revision: 5 });
         assert.ok(!f.view.webview.messages.slice(mark).some((message: any) => message.type === "clearInput"));
         assert.equal(warning.mock.calls.length, 0);
-        assert.equal(f.slots.count, 0);
+        assert.equal(f.slots.count, 1);
         assert.equal(f.starts.length, starts);
         assert.equal(f.clients.has(launcher.runtime), false);
       } finally {
@@ -2172,7 +2309,7 @@ test.each(["/session", "/settings unexpected", "/extension-settings unexpected"]
         assert.equal(acquire.mock.calls.length, 0);
         assert.equal(warning.mock.calls.length, 0);
         assert.equal(execute.mock.calls.length, 0);
-        assert.equal(f.slots.count, 8);
+        assert.equal(f.slots.count, 9);
         assert.equal(f.starts.length, starts);
         assert.equal(f.displayed(), launcher);
       } finally {
@@ -2189,7 +2326,7 @@ test("R13 failed launcher safety activation releases admission before any prompt
   await fixture(async (f) => {
     await f.manager.showSessions();
     const launcher = f.displayed();
-    const safety = vi.spyOn(f.primary.changeTracker, "enableConcurrentSafety").mockImplementation(() => {
+    const safety = vi.spyOn(f.first.changeTracker, "enableConcurrentSafety").mockImplementation(() => {
       throw new Error("concurrent safety setup failed");
     });
     const starts = f.starts.length;
@@ -2201,7 +2338,7 @@ test("R13 failed launcher safety activation releases admission before any prompt
         assert.ok(f.view.webview.messages.slice(mark).some((message: any) => message.type === "sendRejected")),
       );
       assert.equal(safety.mock.calls.length, 1);
-      assert.equal(f.slots.count, 0);
+      assert.equal(f.slots.count, 1);
       assert.equal(f.starts.length, starts);
       assert.equal(f.clients.has(launcher.runtime), false);
       assert.equal(f.displayed(), launcher);
@@ -2213,7 +2350,7 @@ test("R13 failed launcher safety activation releases admission before any prompt
   });
 });
 
-test("R8 cold native selection starts Primary without starting another retained cold entry", async () => {
+test("R8 cold native discovery starts the selected peer, not the first conversation", async () => {
   await fixture(
     async (f) => {
       await f.manager.create();
@@ -2223,13 +2360,13 @@ test("R8 cold native selection starts Primary without starting another retained 
       await mock.registrations.get("pi.switchSession")();
       assert.equal(f.displayed(), f.a);
       assert.equal(f.starts.length, 1);
-      assert.equal(f.starts[0].runtime, f.runtime);
+      assert.equal(f.starts[0].runtime, cold.runtime);
       assert.equal(f.starts[0].resource.fsPath, f.root, "cold startup must use the validated workspace resource");
-      assert.equal(f.clients.has(cold.runtime), false);
+      assert.equal(f.clients.has(f.runtime), false);
       await f.resolveView();
       assert.equal(f.latest().sidebar.entryId, f.a.id);
-      assert.equal(f.starts.length, 1, "first renderer readiness must not restart the connected Primary");
-      assert.equal(f.clients.has(cold.runtime), false);
+      assert.equal(f.starts.length, 2, "first renderer readiness starts the newly selected conversation");
+      assert.equal(f.clients.has(cold.runtime), true);
     },
     { resolveView: false },
   );

@@ -52,6 +52,7 @@ import {
 } from "./conversationHistory";
 import { isSessionDraftMessage, SessionDraftController } from "./sessionDraftController";
 import { SessionDraftStore } from "./sessionDraftStore";
+import { SessionWindow } from "./sessionWindow";
 import { SidebarAssistantStream } from "./sidebarAssistantStream";
 import {
   resolveSidebarQueueSubmission,
@@ -107,24 +108,6 @@ const maxImageAttachments = 5;
 const maxImageBytes = 5 * 1024 * 1024;
 const maxImageAssetCacheBytes = 25 * 1024 * 1024;
 const maxImageAssets = 100;
-const sidebarOnlyActions = new Set([
-  "terminal",
-  "returnTerminal",
-  "restart",
-  "export",
-  "import",
-  "share",
-  "login",
-  "logout",
-  "review",
-  "findings",
-  "diagnostics",
-  "staged",
-  "repair",
-  "debug",
-  "compatibility",
-]);
-
 interface ConversationView {
   readonly webview: vscode.Webview;
   title?: string;
@@ -146,29 +129,39 @@ export function registerPiSidebar(
   context: vscode.ExtensionContext,
   runtime: VscodeRuntime,
   logger: Logger = nullLogger,
+  sessions?: SessionWindow,
 ): PiChatViewProvider {
+  const window = sessions ?? new SessionWindow();
   const backgroundAgents = new BackgroundAgentManager(context);
   const changeTracker = new WorkspaceChangeTracker();
-  const provider = new PiChatViewProvider(context, runtime, changeTracker, backgroundAgents, logger);
+  const drafts = new SessionDraftStore(context.workspaceState, () => window.current.controller.reportDraftFailure());
+  const provider = new PiChatViewProvider(context, runtime, changeTracker, backgroundAgents, logger, undefined, drafts);
+  window.selectSidebar({ runtime, controller: provider });
+  if (!sessions) context.subscriptions.push(changeTracker, provider, window.retain(window.sidebar));
+  const current = () => window.forCommand().controller;
   context.subscriptions.push(
     backgroundAgents,
-    changeTracker,
-    provider,
     vscode.workspace.registerTextDocumentContentProvider("pi-checkpoint", {
-      provideTextDocumentContent: (uri) => provider.checkpointContent(uri),
+      provideTextDocumentContent: (uri) => window.checkpointContent(uri),
     }),
-    vscode.window.registerWebviewViewProvider(viewId, provider, {
-      webviewOptions: { retainContextWhenHidden: true },
-    }),
-    vscode.commands.registerCommand("pi.openChat", () => provider.showSessions()),
-    vscode.commands.registerCommand("pi.askSelection", () => provider.attachSelection()),
-    vscode.commands.registerCommand("pi.switchSession", () => provider.quickSwitchSession()),
-    vscode.commands.registerCommand("pi.previousSession", () => provider.cycleSession(-1)),
-    vscode.commands.registerCommand("pi.nextSession", () => provider.cycleSession(1)),
-    vscode.commands.registerCommand("pi.reloadResources", () => provider.reloadResources()),
-    vscode.commands.registerCommand("pi.restartResources", () => provider.restartSessionProcess()),
-    vscode.commands.registerCommand("pi.browseSessionTree", () => provider.browseSessionTree()),
-    vscode.commands.registerCommand("pi.returnFromTerminal", () => provider.returnFromTerminal()),
+    vscode.window.registerWebviewViewProvider(
+      viewId,
+      {
+        resolveWebviewView: (view) => window.sidebar.controller.resolveWebviewView(view),
+      },
+      {
+        webviewOptions: { retainContextWhenHidden: true },
+      },
+    ),
+    vscode.commands.registerCommand("pi.openChat", () => window.sidebar.controller.showSessions()),
+    vscode.commands.registerCommand("pi.askSelection", () => current().attachSelection()),
+    vscode.commands.registerCommand("pi.switchSession", () => window.sidebar.controller.quickSwitchSession()),
+    vscode.commands.registerCommand("pi.previousSession", () => window.sidebar.controller.cycleSession(-1)),
+    vscode.commands.registerCommand("pi.nextSession", () => window.sidebar.controller.cycleSession(1)),
+    vscode.commands.registerCommand("pi.reloadResources", () => current().reloadResources()),
+    vscode.commands.registerCommand("pi.restartResources", () => current().restartSessionProcess()),
+    vscode.commands.registerCommand("pi.browseSessionTree", () => current().browseSessionTree()),
+    vscode.commands.registerCommand("pi.returnFromTerminal", () => window.returnFromTerminal()),
   );
   return provider;
 }
@@ -180,7 +173,7 @@ export class PiChatViewProvider
   private readonly markdownRenderer = new MarkdownRenderer();
   private view: ConversationView | undefined;
   public readonly draftStore: SessionDraftStore;
-  private readonly checkpointTrackers = new Set<WorkspaceChangeTracker>();
+  private sessionWindow?: SessionWindow;
   private webviewReady = false;
   private disposed = false;
   private pendingNavigation: "showSessionDetail" | "showSessionsLayer" | undefined;
@@ -267,7 +260,6 @@ export class PiChatViewProvider
     private readonly surface?: ConversationSurface,
     draftStore?: SessionDraftStore,
   ) {
-    this.checkpointTrackers.add(changeTracker);
     this.proposals = new EditProposalWorkflow(
       () => this.postState(),
       (message, level) => this.postNotice(message, level),
@@ -294,16 +286,7 @@ export class PiChatViewProvider
       post: (message) => this.postMessage(message),
       onSupportChange: () => this.postState(),
     });
-    this.draftStore =
-      draftStore ??
-      new SessionDraftStore(context.workspaceState, () => {
-        this.logger.record("warn", "cache-save", { result: "failed", category: "storage" });
-        this.postNotice(
-          "Draft storage failed. Recent text or discard actions may not survive reload. Do not rely on recovery.",
-          "warning",
-          true,
-        );
-      });
+    this.draftStore = draftStore ?? new SessionDraftStore(context.workspaceState, () => this.reportDraftFailure());
     this.drafts = new SessionDraftController(
       this.draftStore,
       () => this.runtime.currentState.sessionFile,
@@ -400,9 +383,9 @@ export class PiChatViewProvider
         mermaidScript: webviewView.webview.asWebviewUri(vscode.Uri.joinPath(assets, "mermaid.js")).toString(),
         style: webviewView.webview.asWebviewUri(vscode.Uri.joinPath(assets, "rich-content.css")).toString(),
       },
-      Boolean(this.surface),
+      Boolean(this.surface && !this.sidebarSessions),
     );
-    if (this.surface) this.pendingNavigation = "showSessionDetail";
+    if (this.surface && !this.sidebarSessions) this.pendingNavigation = "showSessionDetail";
 
     const messageListener = webviewView.webview.onDidReceiveMessage((message) => {
       if (this.view === webviewView) void this.drafts.runMessage(message, () => this.handleMessage(message));
@@ -458,24 +441,21 @@ export class PiChatViewProvider
     this.postState();
   }
 
-  public checkpointContent(uri: vscode.Uri): string {
-    for (const tracker of this.checkpointTrackers) {
-      const content = tracker.lookupPreview(uri);
-      if (content !== undefined) return content;
-    }
-    return "Checkpoint preview expired.";
+  public setSessionWindow(window: SessionWindow): void {
+    this.sessionWindow = window;
   }
 
-  public addCheckpointTracker(tracker: WorkspaceChangeTracker): vscode.Disposable {
-    this.checkpointTrackers.add(tracker);
-    return {
-      dispose: () => {
-        this.checkpointTrackers.delete(tracker);
-      },
-    };
+  public reportDraftFailure(): void {
+    this.logger.record("warn", "cache-save", { result: "failed", category: "storage" });
+    this.postNotice(
+      "Draft storage failed. Recent text or discard actions may not survive reload. Do not rely on recovery.",
+      "warning",
+      true,
+    );
   }
 
   private async reveal(): Promise<void> {
+    if (this.sessionWindow && this.sessionWindow.current.controller !== this) return;
     this.sidebarSessions?.revealConversation(this);
     if (this.surface) await this.surface.reveal();
     else await vscode.commands.executeCommand(`${viewId}.focus`);
@@ -629,8 +609,7 @@ export class PiChatViewProvider
     if (!["showMoreActions", "pickComposerSettings", "pickModel"].includes(message.type)) this.fileCompletion.cancel();
     const noticeRevision = this.noticeRevision;
     try {
-      if (this.surface && ["exportSession", "openTerminal", "sendNewSession"].includes(message.type))
-        throw new Error("Use the Pi sidebar for this action.");
+      if (this.surface && message.type === "sendNewSession") throw new Error("Use the Pi sidebar for this action.");
       switch (message.type) {
         case "ready":
           this.webviewReady = true;
@@ -832,6 +811,8 @@ export class PiChatViewProvider
           await this.resumeSession();
           break;
         case "openTerminal":
+          if (this.sessionWindow && this.sessionWindow.current.controller !== this)
+            throw new Error("Select this session before handing it off to the terminal.");
           await this.runtime.openInTerminal();
           break;
         case "reviewChange":
@@ -1045,8 +1026,8 @@ export class PiChatViewProvider
         action: "logout",
       },
     ];
-    const availableItems = this.surface
-      ? items.filter((item) => !item.action || !sidebarOnlyActions.has(item.action))
+    const availableItems = this.sidebarSessions?.isLauncher(this)
+      ? items.filter((item) => item.action && ["resume", "returnTerminal", "details", "wordWrap"].includes(item.action))
       : items;
     const selected = await this.chooseCurrent(
       () =>
@@ -1064,6 +1045,8 @@ export class PiChatViewProvider
       !selected.action
     )
       return;
+    if (this.sessionWindow && !this.sidebarSessions?.isLauncher(this) && this.sessionWindow.current.controller !== this)
+      throw new Error("Pi session changed while choosing an action. Open the picker again.");
     // More stays available for read-only display and terminal recovery, not for locked mutations.
     if (
       !["details", "wordWrap", "returnTerminal"].includes(selected.action) &&
@@ -1102,8 +1085,10 @@ export class PiChatViewProvider
     else if (selected.action === "restart") await this.restartSessionProcess();
     else if (selected.action === "branches") await this.browseSessionTree(composerRevision);
     else if (selected.action === "compatibility") await vscode.commands.executeCommand("pi.extensionUiCompatibility");
-    else if (selected.action === "returnTerminal") await this.returnFromTerminal();
-    else if (selected.action === "export") await this.exportSession();
+    else if (selected.action === "returnTerminal") {
+      if (this.sessionWindow) await this.sessionWindow.returnFromTerminal();
+      else await this.returnFromTerminal();
+    } else if (selected.action === "export") await this.exportSession();
     else if (selected.action === "import") await vscode.commands.executeCommand("pi.importSession");
     else if (selected.action === "share") await vscode.commands.executeCommand("pi.shareSession");
     else if (selected.action === "login") await vscode.commands.executeCommand("pi.signInProvider");
@@ -2418,6 +2403,8 @@ export class PiChatViewProvider
   }
 
   private async exportSession(): Promise<void> {
+    if (this.sessionWindow && this.sessionWindow.current.controller !== this)
+      throw new Error("Select this session before exporting.");
     await vscode.commands.executeCommand("pi.exportSession");
   }
 
@@ -2908,10 +2895,15 @@ export class PiChatViewProvider
     if (post) this.postState();
   }
 
-  private async persistMessages(correlation?: Pick<LogMetadata, "operationId" | "generation">): Promise<void> {
-    if (this.surface || this.disposed) return;
+  public async persistMessages(correlation?: Pick<LogMetadata, "operationId" | "generation">): Promise<void> {
+    if (this.disposed || (this.sidebarSessions ? !this.sidebarSessions.isSelected(this) : this.surface)) return;
     try {
-      await this.context.workspaceState.update(storageKey, persistableSidebarMessages(this.messages));
+      // Reselecting a conversation while browsing older pages must not restore an old page on reload.
+      const latest =
+        this.historyWindow.mode === "latest"
+          ? this.messages
+          : (this.historyPages.get(undefined, (id) => this.imageAssets.has(id))?.messages ?? []);
+      await this.context.workspaceState.update(storageKey, persistableSidebarMessages(latest));
     } catch (error) {
       this.logFailure("cache-save", error, undefined, correlation);
       this.postNotice("The conversation could not be saved in workspace storage.", "warning", true);

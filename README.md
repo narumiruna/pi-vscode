@@ -18,7 +18,8 @@ Without a permission policy, actions can run without confirmation.
 
 Choose **Attach** and inspect the captured context before sending your question.
 To add multiple code selections, run **Pi: Ask About Selection** for each one.
-Focus returns to the composer without sending or replacing your draft.
+The selection goes to the last Pi conversation you selected in the Sidebar or an editor tab.
+Focus returns to its composer without sending or replacing your draft.
 
 ### Review a focused edit
 
@@ -81,13 +82,16 @@ For shortcuts, see [slash commands](docs/user-guide.md#focused-workflows), [edit
 ### Concurrent Sidebar sessions
 
 Use **Pi: Switch Session** to work in another conversation while a request runs.
-Editor actions, review, repair, and terminal handoff still target the **Primary** Sidebar session, not the selected conversation.
+Editor actions, review, repair, debugging, and terminal handoff use the current conversation.
+Switching sessions does not move work already in progress.
+You can close any Sidebar conversation, including the first one.
+Closing the last one returns to **Sessions** without starting a replacement process.
 If the active request changes while Pi checks a queued instruction, Pi does not send it to the new request.
 If Pi blocks a draft after replacing the session, verify the session and clear the retained text before sending.
 
 See the [status icon legend](docs/user-guide.md#concurrent-sidebar-sessions) or use a screen reader to hear a session's status.
 **Completed** means the request finished, not that the answer or file changes are correct.
-[Sidebar validation](docs/feature-matrix.md#concurrent-sidebar-sessions) records passing offline unit, browser, and VS Code 1.146.0 native checks, with platform, remote, and screen-reader limits.
+See [Sidebar validation](docs/feature-matrix.md#concurrent-sidebar-sessions) for earlier checks and limits.
 
 ### Concurrent editor sessions
 
@@ -110,7 +114,7 @@ Other platforms, remote hosts, reload, and live providers require separate check
 | Task | Entry point |
 | --- | --- |
 | Review Git changes | **Pi: Review Changes**, then **Pi: Show Review Findings**. |
-| Review staged changes | **Pi: Review Staged Changes**, then **Pi: Show Staged Findings**. [Review again](docs/user-guide.md#review-changes) if Primary restarts. |
+| Review staged changes | **Pi: Review Staged Changes**, then **Pi: Show Staged Findings**. [Review again](docs/user-guide.md#review-changes) if the review session restarts. |
 | Repair diagnostics | **Pi: Fix Workspace Diagnostics (Preview)**. |
 | Repair a failed test | **Pi: Repair Failed Test (Preview)**. |
 | Ask about paused Node.js values | **Pi: Ask Debug Context**. |
@@ -132,7 +136,7 @@ VS Code may open the Comments panel and change the editor layout or scroll posit
 
 **Save** changes Pi files, not running sessions.
 It does not approve project resources or connect MCP servers.
-Use **Restart Pi…** to load saved settings in the **Primary** session.
+Use **Restart Pi…** to load saved settings in the current session.
 Resumed-session values and VS Code launch overrides can still take precedence.
 
 ## Security and limits
@@ -170,7 +174,7 @@ Persistent Pi session files remain separate from VS Code extension state.
 ## Documentation
 
 1. [User guide](docs/user-guide.md): conversation controls, session transfer, authentication, rendering, and operational limits.
-2. [Extension bridge](docs/user-guide.md#extension-bridge): editor tools in sidebar sessions, concurrent editor sessions, and sidebar terminal handoffs.
+2. [Extension bridge](docs/user-guide.md#extension-bridge): editor tools in sidebar sessions, concurrent editor sessions, and terminal handoffs.
 3. [Pi terminology](docs/pi-terminology.md): Pi core and extension naming boundaries.
 4. [Development and release](docs/development.md): builds, tests, screenshot capture, validation limits, and publishing.
    You can run the offline tests without installing or publishing the extension.

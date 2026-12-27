@@ -124,7 +124,8 @@ test("selection actions stage captured read-only requests; explicit Send creates
       prepared.options,
     );
   };
-  registerEditorActions(context, conversation);
+  let selected = conversation;
+  registerEditorActions(context, () => ({ controller: selected }));
   try {
     let inputOptions: { title?: string; prompt?: string } | undefined;
     vscode.window.showInputBox = async (options: typeof inputOptions) => {
@@ -270,8 +271,19 @@ test("selection actions stage captured read-only requests; explicit Send creates
     // The separate inline-edit command retains its immediate InputBox flow.
     const lastPrepared = prepared;
     vscode.window.activeTextEditor = editor;
-    vscode.window.showInputBox = async () => "Capitalize the first line";
+    const other = {
+      ...conversation,
+      sendRequest: vi.fn(conversation.sendRequest),
+      addEditProposal: vi.fn(conversation.addEditProposal),
+    };
+    selected = other;
+    vscode.window.showInputBox = async () => {
+      selected = conversation;
+      return "Capitalize the first line";
+    };
     await vscode.registrations.get("pi.inlineEdit")();
+    assert.equal(other.sendRequest.mock.calls.length, 1, "Use the session selected before the input box opened");
+    assert.equal(other.addEditProposal.mock.calls.length, 1, "Keep the proposal with the request");
     assert.equal(sends, 3);
     assert.equal(prepared, lastPrepared);
     assert.equal(applications, 1);

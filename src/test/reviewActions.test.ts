@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rename, rm, symlink, unlink, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gitEnvironment } from "../gitSnapshots";
+import type { PiConversationController } from "../vscode/views";
 import type { EditProposalInput } from "../workflows/editProposals";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
@@ -24,7 +25,11 @@ test.each([
     if (alias) await symlink(selected, workspace, "junction");
     const context: any = { subscriptions: [] };
     const folder = { uri: MockUri.file(workspace), name: "Fixture" };
-    const runtime: any = { currentCwd: workspace, currentState: { connected: true, sessionId: "s", busy: false } };
+    const runtime: any = {
+      currentCwd: workspace,
+      clientGeneration: 1,
+      currentState: { connected: true, sessionId: "s", busy: false },
+    };
     const git = (...args: string[]) => execFileSync("git", args, { cwd: root, env: gitEnvironment() });
     const providers = new Map<string, any>();
     const diagnostics = new Map<any, any[]>();
@@ -90,7 +95,7 @@ test.each([
     };
     vscode.workspace.applyEdit = async () => assert.fail("A stale finding must never apply");
     const { registerGitReview } = require("../vscode/commands") as typeof import("../vscode/commands");
-    registerGitReview(context, runtime, {
+    const controller: PiConversationController = {
       sendRequest: async (request, _contexts, options) => {
         requests++;
         assert.equal(options?.policy, "read-only");
@@ -111,17 +116,35 @@ test.each([
         proposal = input;
         return "p";
       },
-    });
+    };
+    const owner = { runtime, controller };
+    const other = {
+      runtime: { ...runtime, currentState: { ...runtime.currentState } },
+      controller: {
+        sendRequest: async () => assert.fail("Do not redirect a review request"),
+        addEditProposal: () => assert.fail("Do not redirect a review proposal"),
+      },
+    };
+    let selectedSession: typeof owner = other;
+    registerGitReview(context, () => selectedSession);
+    const askFinding = vscode.registrations.get("pi.askReviewFinding");
     const fixFinding = vscode.registrations.get("pi.fixReviewFinding");
     assert.equal(typeof fixFinding, "function");
     try {
       git("init", "-q");
       await writeFile(document.uri.fsPath, document.text);
       git("add", filePath);
-      await vscode.registrations.get("pi.reviewStagedChanges")!();
+      selectedSession = owner;
+      const pending = vscode.registrations.get("pi.reviewStagedChanges")();
+      selectedSession = other;
+      await pending;
       assert.deepEqual(errors, []);
       const uri = [...diagnostics.keys()].find((uri) => diagnostics.get(uri)!.length);
       assert.ok(uri);
+      // Two independent owners can have the same session ID, generation and working directory.
+      await assert.rejects(askFinding(uri.query, 0), /Select the Pi session/);
+      await assert.rejects(fixFinding(uri.query, 0), /Select the Pi session/);
+      selectedSession = owner;
       const virtual = await vscode.workspace.openTextDocument(uri);
       const range = new vscode.Range(0, 0, 0, 3);
       const actions = await actionProvider.provideCodeActions(virtual, range);
@@ -146,11 +169,14 @@ test.each([
       assert.equal(proposals, 0);
       assert.equal(Boolean(proposal), false);
       changeDuringResponse = false;
-      await fixFinding(uri.query, 0);
+      const fixing = fixFinding(uri.query, 0);
+      selectedSession = other;
+      await fixing;
       assert.ok(proposal);
       document.version++;
       await assert.rejects(proposal.onPreview(), /document changed/);
       await assert.rejects(proposal.onApply(), /document changed/);
+      selectedSession = owner;
       await fixFinding(uri.query, 0);
       await proposal.onPreview();
       document.text = "new unsaved text\n";

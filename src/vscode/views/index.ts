@@ -7,6 +7,7 @@ export { WorkspaceChangeTracker } from "./changeTracker";
 export { ConcurrentSessions } from "./concurrentSessions";
 export type { PiConversationController, PiEditorConversationController } from "./conversationController";
 export { registerExtensionUiDialogs } from "./extensionUiDialogs";
+export { SessionWindow } from "./sessionWindow";
 export { PiChatViewProvider, registerPiSidebar } from "./sidebar";
 export { SidebarSessions } from "./sidebarSessions";
 export {

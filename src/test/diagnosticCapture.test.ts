@@ -103,13 +103,12 @@ async function setup(alias: boolean) {
   vscode.languages.getDiagnostics = (target?: any) => (target ? [diagnostic] : [[document.uri, [diagnostic]]]);
   const { registerWorkspaceDiagnostics } =
     require("../vscode/commands/workspaceDiagnosticsController") as typeof import("../vscode/commands/workspaceDiagnosticsController");
-  registerWorkspaceDiagnostics(
-    context,
-    {
+  registerWorkspaceDiagnostics(context, () => ({
+    runtime: {
       currentCwd: root,
       currentState: { connected: true, sessionId: "s", busy: false },
     } as any,
-    {
+    controller: {
       sendRequest: async (_request, captured, options) => {
         options?.validate?.();
         sent.push(captured[0]!.content);
@@ -117,7 +116,7 @@ async function setup(alias: boolean) {
       },
       addEditProposal: () => "unused",
     },
-  );
+  }));
   return {
     directory,
     root,

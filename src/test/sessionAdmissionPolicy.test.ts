@@ -72,7 +72,7 @@ test.each(["verified", "late-warning", "rejection"])("slot ownership through %s 
   assert.equal(shutdown.mock.calls.length, 1);
   assert.equal(cleanup.dispose.mock.calls.length, 1);
   const verified = result === "verified";
-  assert.equal(slots.count, verified ? 7 : 8);
+  assert.equal(slots.count, verified ? slots.capacity - 1 : slots.capacity);
   assert.equal(cleanup.forget.mock.calls.length, verified ? 1 : 0);
   assert.equal(cleanup.warn.mock.calls.length, verified ? 0 : 1);
   assert.equal(admission.cleanupUnverified, !verified);

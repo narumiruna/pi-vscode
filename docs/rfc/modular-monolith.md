@@ -43,7 +43,7 @@ A **transcript** is the subset of messages displayed in a `WebviewView` or `Webv
 Switching the displayed transcript does not transfer ownership of a running request.
 Do not create separate Sessions and Conversations modules for the same Pi state.
 
-Keep extension-specific names where Pi has no equivalent, such as **Primary**, **checkpoint**, and **edit proposal**.
+Keep extension-specific names where Pi has no equivalent, such as **checkpoint** and **edit proposal**.
 Keep `PiRpcClient` distinct from Pi's SDK `RpcClient` because the extension owns its transport limits and process cleanup.
 
 ### Pi + Workflows
@@ -61,7 +61,8 @@ Edit Proposals decides whether the user previewed the selected hunks.
 Workspace Operations controls exclusive access to the workspace, and the VS Code integration performs the document edit.
 
 The diagram shows calls for interactive sessions and review fixes, not TypeScript imports.
-**Send** targets the session bound to the view, while Git Review always targets Primary.
+**Send** targets the session bound to the view.
+Git Review captures the selected conversation when the command starts.
 
 ```mermaid
 flowchart TB
@@ -82,7 +83,7 @@ flowchart TB
     end
     Commands --> Review
     View -->|Send| Sessions
-    Review -->|Read-only prompt to Primary| Sessions
+    Review -->|Read-only prompt to selected session| Sessions
     Sessions -->|Checkpoint capture| Checkpoints
     Sessions -->|Shared access| Access
     Edits -->|Exclusive Apply| Access
@@ -147,7 +148,7 @@ A session ID alone does not prove that an old callback still belongs to the curr
 - **Per interactive runtime:** Keep the client, bridge credentials, pending requests, and proposal state separate.
   Reject stale view messages and recheck the client generation, session, workspace, and cancellation before dispatch.
   A late response must not update a replacement session.
-- **Per window:** Keep one Primary runtime and the existing [eight additional slots](../security.md#shared-runtime-limit-and-admission) shared by auxiliary Sidebar and editor sessions.
+- **Per window:** Share [nine session slots](../security.md#shared-runtime-limit-and-admission) across Sidebar and editor sessions.
   Retain one [writer registry](../../src/pi/sessions/sessionWriters.ts) for canonical session file paths and one [operation registry](../../src/workspace/operations/index.ts) for canonical workspace roots.
   If cleanup is uncertain, retain the writer and slot reservations and block exclusive work on the affected root until reload.
 - **Per request:** Keep [ordinary tool permissions](../security.md#tool-and-shell-permissions) distinct from [read-only proposal generation](../security.md#focused-edits).
@@ -168,7 +169,7 @@ These are internal contracts, not Pi SDK methods or new commands.
 
 | Operation | Contract |
 | --- | --- |
-| `bindPrimarySession` | Check the selected workspace and return a binding to Primary that can be revalidated after asynchronous work. |
+| `checkTarget` | Revalidate the captured conversation, client and workspace after asynchronous work. |
 | `promptReadOnly` | Use the bound session's existing request path, enforce read-only generation, and run the response handler under the existing request guard. |
 | `proposeFix` | Register a replacement with the captured document identity, version, and a review-specific validation callback, without applying it. |
 
@@ -181,7 +182,7 @@ Only the integration code needs access to those implementations.
 sequenceDiagram
     participant UI as VS Code
     participant Review as Git Review
-    participant Session as Primary session
+    participant Session as Selected session
     UI->>Review: Review staged changes
     Review->>Session: Bind the workspace and session
     Session-->>Review: Bound target
@@ -217,7 +218,7 @@ Keep one active implementation of each operation so a rollback never requires re
 2. **Move Git Review behind its public API.**
    Keep [finding validation](../../src/workflows/gitReview/findings.ts) and review decisions in `src/workflows/gitReview/`.
    Keep [command registration](../../src/vscode/commands/index.ts) in `src/vscode/commands/` and [finding presentation](../../src/vscode/views/index.ts) in `src/vscode/views/`.
-   Wire the workflow to Primary in `src/extension.ts`.
+   Wire the workflow to the current session in `src/extension.ts`.
    Keep the workflow independent of the runtime and VS Code.
 3. **Isolate Edit Proposals.**
    The [workflow](../../src/workflows/editProposals/index.ts) owns proposal state, hunk selection, and preview validity.
@@ -235,7 +236,7 @@ Keep one active implementation of each operation so a rollback never requires re
 | --- | --- |
 | Module boundary | Run the review workflow with fake inputs and operations, without loading `vscode`, creating a webview, or starting Pi. |
 | Finding validation | Accept a valid finding and reject an invented path or range against the same [captured snapshot](../../src/test/gitReviewScopes.test.ts). |
-| Review ownership | With an auxiliary session selected, review still targets Primary and excludes unstaged text from the staged snapshot. |
+| Review ownership | With a second session selected, review targets that session and excludes unstaged text from the staged snapshot. |
 | Before submission | Extend the [workflow tests](../../src/test/workflowControllers.test.ts) to verify zero submissions on cancellation, a stale index, or a replaced target. |
 | After submission | Simulate a late response and a failed history refresh separately; neither may publish invalid findings or replay the prompt. |
 | Safe edits | Verify [buffer identity and aliases](../../src/test/reviewActions.test.ts), [hunk preview invalidation](../../src/test/editHunks.test.ts), and [rejection of unpreviewed edits](../../src/test/editProposals.test.ts). |

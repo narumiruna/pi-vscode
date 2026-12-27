@@ -82,12 +82,12 @@ export async function nativeSidebarFixture({ page, directory, invoke, until, fra
     assert.equal(await optional("switches.jsonl"), switches, "Sidebar selection never sends switch_session");
     if (!cold) assert.equal(await optional("starts.jsonl"), starts, "Retained selection never launches another process");
   };
-  const closeSelected = async (primaryId = ids[0]) => {
+  const closeSelected = async (previousId = ids[0]) => {
     const id = await pi.locator("#session").inputValue();
     const pid = (await records("starts.jsonl")).filter((entry) => entry.sessionId === id).at(-1)?.pid;
     await pi.locator("#close-sidebar-session").click();
     await modal("Close Session");
-    await selected(primaryId);
+    await selected(previousId);
     if (pid) await until(() => {
       try { process.kill(pid, 0); return false; } catch (error) {
         if (error.code === "ESRCH") return true;
@@ -229,7 +229,7 @@ export async function assertNativeSessionSwitch(options) {
     assert.equal(await optional("starts.jsonl"), warmStarts, "Changed header rejected before cold process startup");
     assert.equal(await optional("switches.jsonl"), switchesBefore, "No navigation sends switch_session");
     assert.equal(await optional("prompts.jsonl"), promptsBefore, "Navigation never requests a model");
-    if (await pi.locator("#close-sidebar-session").isVisible()) await closeSelected();
+    if (await pi.locator("#session").inputValue() !== ids[0] && await pi.locator("#close-sidebar-session").isVisible()) await closeSelected();
     await choose(ids[0]);
     await invoke("command", { command: "notifications.clearAll" });
     console.log("PI_NATIVE_SESSION_SWITCH", JSON.stringify({

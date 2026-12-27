@@ -29,10 +29,7 @@ function sameSnapshot(a: PiSessionTransferSnapshot, b: PiSessionTransferSnapshot
 }
 
 /** Native dialogs only. Payload inspection is memory-only and cannot execute session content. */
-export function registerSessionTransfer(
-  context: vscode.ExtensionContext,
-  runtime: Pick<VscodeRuntime, "currentCwd" | "withSessionTransfer">,
-): void {
+export function registerSessionTransfer(context: vscode.ExtensionContext, currentRuntime: () => VscodeRuntime): void {
   const inspections = new Map<string, string>();
   const controllers = new Set<AbortController>();
   let disposed = false;
@@ -53,7 +50,7 @@ export function registerSessionTransfer(
   const command = (
     id: string,
     label: string,
-    action: (transfer: SessionTransferOperations, signal: AbortSignal) => Promise<void>,
+    action: (transfer: SessionTransferOperations, signal: AbortSignal, cwd: string) => Promise<void>,
   ): void => {
     context.subscriptions.push(
       vscode.commands.registerCommand(id, async () => {
@@ -61,7 +58,10 @@ export function registerSessionTransfer(
         const controller = new AbortController();
         controllers.add(controller);
         try {
-          await runtime.withSessionTransfer(label, (transfer) => action(transfer, controller.signal));
+          const runtime = currentRuntime();
+          await runtime.withSessionTransfer(label, (transfer) =>
+            action(transfer, controller.signal, runtime.currentCwd),
+          );
         } catch (error) {
           await vscode.window.showWarningMessage(
             error instanceof Error ? error.message : "The session transfer did not complete. No operation was retried.",
@@ -85,6 +85,7 @@ export function registerSessionTransfer(
   const prepareActiveBranchExport = async (
     transfer: SessionTransferOperations,
     signal: AbortSignal,
+    cwd: string,
     directory: string,
   ): Promise<{ payload: Buffer; revalidate: () => Promise<void> }> => {
     await transfer.assertCurrent(signal);
@@ -93,7 +94,7 @@ export function registerSessionTransfer(
     // The descriptor-bound reader checks the 32 MiB file bound before parsing or SDK handoff.
     const bytes = await readTransferFile(source);
     const session = validateSessionJsonl(bytes);
-    await assertSessionJsonlWorkspace(session, runtime.currentCwd);
+    await assertSessionJsonlWorkspace(session, cwd);
     if (
       session.header.id !== snapshot.sessionId ||
       hashSessionEntries(session.entries) !== snapshot.entriesHash ||
@@ -111,11 +112,11 @@ export function registerSessionTransfer(
       await transfer.assertCurrent(signal);
     };
     await runIsolatedPiHelper(
-      readPiInvocationOptions(vscode.Uri.file(runtime.currentCwd)),
+      readPiInvocationOptions(vscode.Uri.file(cwd)),
       helper,
       {
         operation: "export",
-        cwd: runtime.currentCwd,
+        cwd,
         input,
         output,
         leaf: snapshot.leafId,
@@ -124,11 +125,11 @@ export function registerSessionTransfer(
       signal,
     );
     const payload = await readTransferFile(output);
-    await assertSessionJsonlWorkspace(validateSessionJsonl(payload), runtime.currentCwd);
+    await assertSessionJsonlWorkspace(validateSessionJsonl(payload), cwd);
     await revalidate();
     return { payload, revalidate };
   };
-  command("pi.exportSession", "export Pi session", async (transfer, signal) => {
+  command("pi.exportSession", "export Pi session", async (transfer, signal, cwd) => {
     const format = await vscode.window.showQuickPick(
       [
         { label: "HTML — complete session tree", format: "html" },
@@ -140,7 +141,7 @@ export function registerSessionTransfer(
     await transfer.assertCurrent(signal);
     const target = await vscode.window.showSaveDialog({
       title: "Export Pi Session (New File Only)",
-      defaultUri: vscode.Uri.file(path.join(runtime.currentCwd, `pi-session.${format.format}`)),
+      defaultUri: vscode.Uri.file(path.join(cwd, `pi-session.${format.format}`)),
       filters: format.format === "html" ? { HTML: ["html"] } : { "Pi active branch": ["jsonl"] },
       saveLabel: "Export New File",
     });
@@ -150,7 +151,7 @@ export function registerSessionTransfer(
     await stage(async (directory) => {
       let payload: Buffer;
       if (format.format === "jsonl") {
-        const branch = await prepareActiveBranchExport(transfer, signal, directory);
+        const branch = await prepareActiveBranchExport(transfer, signal, cwd, directory);
         payload = branch.payload;
         await branch.revalidate();
       } else {
@@ -168,7 +169,7 @@ export function registerSessionTransfer(
       );
     });
   });
-  command("pi.importSession", "import Pi session", async (transfer, signal) => {
+  command("pi.importSession", "import Pi session", async (transfer, signal, cwd) => {
     const selected = await vscode.window.showOpenDialog({
       title: "Import a Copy of a Pi v3 Session",
       canSelectFiles: true,
@@ -183,7 +184,7 @@ export function registerSessionTransfer(
     await transfer.assertCurrent(signal);
     const bytes = await readTransferFile(source.fsPath);
     const session = validateSessionJsonl(bytes);
-    await assertSessionJsonlWorkspace(session, runtime.currentCwd);
+    await assertSessionJsonlWorkspace(session, cwd);
     const snapshot = await transfer.snapshot(undefined, signal);
     const approval = await vscode.window.showWarningMessage(
       `Import ${session.entries.length} entries as a new copy and activate it? Its working directory matches this workspace. The source and old session file stay unchanged.`,
@@ -199,11 +200,11 @@ export function registerSessionTransfer(
       const output = path.join(directory, "validated.jsonl");
       await writeFile(input, bytes, { flag: "wx", mode: 0o600 });
       await runIsolatedPiHelper(
-        readPiInvocationOptions(vscode.Uri.file(runtime.currentCwd)),
+        readPiInvocationOptions(vscode.Uri.file(cwd)),
         helper,
         {
           operation: "import",
-          cwd: runtime.currentCwd,
+          cwd,
           input,
           output,
         },
@@ -211,7 +212,7 @@ export function registerSessionTransfer(
         signal,
       );
       const imported = await readTransferFile(output);
-      await assertSessionJsonlWorkspace(validateSessionJsonl(imported), runtime.currentCwd);
+      await assertSessionJsonlWorkspace(validateSessionJsonl(imported), cwd);
       await transfer.assertCurrent(signal);
       if (!(await readTransferFile(source.fsPath)).equals(bytes))
         throw new Error("The import source changed. No copy was activated.");
@@ -235,7 +236,7 @@ export function registerSessionTransfer(
       );
     });
   });
-  command("pi.shareSession", "share Pi session", async (transfer, signal) => {
+  command("pi.shareSession", "share Pi session", async (transfer, signal, cwd) => {
     const destination = await vscode.window.showQuickPick(
       [
         {
@@ -256,13 +257,13 @@ export function registerSessionTransfer(
     if (destination.destination === "radius")
       throw new Error("Radius sharing is blocked pending a public upload contract. No private endpoint was used.");
     await stage(async (directory) => {
-      const branch = await prepareActiveBranchExport(transfer, signal, directory);
+      const branch = await prepareActiveBranchExport(transfer, signal, cwd, directory);
       let payload = branch.payload;
       if (payload.length > maxShareBytes)
         throw new Error("Sharing supports at most 2 MiB. Use local export for larger sessions.");
       let revision = 0;
       let inspected = false;
-      const uris: string[] = [];
+      let inspection: string | undefined;
       try {
         for (let steps = 0; steps < 100; steps++) {
           const action = await vscode.window.showQuickPick(
@@ -280,9 +281,9 @@ export function registerSessionTransfer(
               scheme: "pi-session-inspection",
               path: `/share-${randomUUID()}-${revision}.jsonl`,
             });
-            inspections.clear();
-            inspections.set(uri.toString(), payload.toString("utf8"));
-            uris.push(uri.toString());
+            if (inspection) inspections.delete(inspection);
+            inspection = uri.toString();
+            inspections.set(inspection, payload.toString("utf8"));
             const document = await vscode.workspace.openTextDocument(uri);
             await vscode.window.showTextDocument(document, { preview: true });
             inspected = true;
@@ -296,7 +297,8 @@ export function registerSessionTransfer(
             if (literal === undefined) continue;
             await branch.revalidate();
             payload = redactSessionPayload(payload, literal);
-            inspections.clear();
+            if (inspection) inspections.delete(inspection);
+            inspection = undefined;
             literal = undefined;
             revision++;
             inspected = false;
@@ -321,7 +323,7 @@ export function registerSessionTransfer(
                 const cancellation = token.onCancellationRequested(abort);
                 if (signal.aborted || token.isCancellationRequested) controller.abort();
                 try {
-                  return await uploadSessionGist(payload, runtime.currentCwd, controller.signal);
+                  return await uploadSessionGist(payload, cwd, controller.signal);
                 } finally {
                   cancellation.dispose();
                   signal.removeEventListener("abort", abort);
@@ -339,7 +341,7 @@ export function registerSessionTransfer(
         }
         throw new Error("Share preparation reached its 100-step limit. Nothing was uploaded.");
       } finally {
-        for (const uri of uris) inspections.delete(uri);
+        if (inspection) inspections.delete(inspection);
         payload = Buffer.alloc(0);
       }
     });

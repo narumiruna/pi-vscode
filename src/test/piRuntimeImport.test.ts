@@ -142,18 +142,22 @@ test("late transfer callbacks cannot borrow a later foreground operation on the 
 });
 
 for (const role of ["sidebarSession", "editorSession"] as const) {
-  test(`${role} cannot start a Primary session transfer`, async () => {
+  test(`${role} cannot start a transfer without workspace trust`, async () => {
     const { createVscodeRuntime } = require("../runtimeHost") as typeof import("../runtimeHost");
     const context = {
       extensionUri: mock.Uri.file(process.cwd()),
+      workspaceState: { get: () => undefined },
       environmentVariableCollection: { clear() {} },
     } as unknown as vscode.ExtensionContext;
     const runtime = createVscodeRuntime(context, undefined, { [role]: true });
+    const trusted = mock.workspace.isTrusted;
+    mock.workspace.isTrusted = false;
     try {
       const action = vi.fn(async () => {});
-      await assert.rejects(runtime.withSessionTransfer("import", action), /primary Pi sidebar/);
+      await assert.rejects(runtime.withSessionTransfer("import", action), /trusted workspace/);
       assert.equal(action.mock.calls.length, 0);
     } finally {
+      mock.workspace.isTrusted = trusted;
       runtime.dispose();
     }
   });

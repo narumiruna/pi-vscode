@@ -9,16 +9,16 @@ function entry(id: string, file?: string) {
 type Entry = ReturnType<typeof entry> & { closing?: Promise<void> };
 
 class Navigation extends SessionNavigation<Entry, { uri: string; root: string }> {
-  public readonly primary = entry("primary");
-  public selected: Entry = this.primary;
+  public readonly first = entry("first");
+  public selected: Entry = this.first;
   public displayed = this.selected;
   public launcher = undefined;
   public generation = 0;
   public disposed = false;
-  public readonly entries = new Map<string, Entry>([[this.primary.id, this.primary]]);
+  public readonly entries = new Map<string, Entry>([[this.first.id, this.first]]);
   public readonly workspace = vi.fn(async () => ({ uri: "original", root: __dirname }));
-  public readonly startPrimary = vi.fn(async () => {
-    this.primary.runtime.currentState.sessionFile = __filename;
+  public readonly startSelected = vi.fn(async () => {
+    this.selected.runtime.currentState.sessionFile = __filename;
   });
   public readonly connect = vi.fn(async (_entry: Entry) => {});
   public readonly focusSidebar = vi.fn(async () => {});
@@ -63,10 +63,10 @@ test("a cold open passes the expected identity, releases navigation before histo
   const retained = nav.displayed;
   assert.equal(nav.openSession.mock.calls[0]?.[0]?.sessionId, "expected-header-id");
   assert.equal(nav.connect.mock.calls[0]?.[0], retained);
-  await nav.select(nav.primary.id);
+  await nav.select(nav.first.id);
   complete();
   await opening;
-  assert.equal(nav.displayed, nav.primary);
+  assert.equal(nav.displayed, nav.first);
   await nav.select("saved");
   assert.equal(nav.displayed, retained);
   assert.equal(nav.openSession.mock.calls.length, 1);
@@ -80,23 +80,23 @@ test("an editor-owned file reveals the existing writer without selecting or focu
   nav.revealEditorSession.mockReturnValue(true);
   await nav.select("saved", { revealSidebar: true });
   assert.equal(nav.revealEditorSession.mock.calls[0]?.[0], await realpath(__filename));
-  assert.equal(nav.displayed, nav.primary);
+  assert.equal(nav.displayed, nav.first);
   assert.equal(nav.focusSidebar.mock.calls.length, 0);
   assert.equal(nav.openSession.mock.calls.length, 0);
 });
 
-test("a stale picker cannot activate a choice, and only Primary supplies a missing history location", async () => {
+test("a stale picker cannot activate a choice, and the selected peer supplies a missing history location", async () => {
   const nav = new Navigation();
   const cold = entry("cold");
   nav.entries.set(cold.id, cold);
   nav.display(cold);
   nav.pickSession.mockImplementation(async () => {
     nav.generation++;
-    return nav.primary.id;
+    return nav.first.id;
   });
   await nav.quickSwitch();
-  assert.equal(nav.startPrimary.mock.calls.length, 1);
-  assert.equal(nav.connect.mock.calls[0]?.[0], nav.primary);
+  assert.equal(nav.startSelected.mock.calls.length, 1);
+  assert.equal(nav.connect.mock.calls[0]?.[0], cold);
   assert.equal(nav.displayed, cold);
   assert.equal(nav.focusSidebar.mock.calls.length, 0);
 });

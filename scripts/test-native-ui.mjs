@@ -554,8 +554,32 @@ try {
     assert.equal(await pi.locator("#session").inputValue(), sessionId);
     assert.equal(await readFile(path.join(directory, "pids.jsonl"), "utf8"), pids);
     assert.deepEqual((await invoke("state")).texts, [source, "export const other = 4;\n"]);
+    // A fresh conversation must keep ownership when selecting source text moves editor focus.
+    const historyA = await optional("session.jsonl");
+    await pi.locator("#new-session").click();
+    await until(async () => await pi.locator("#session").inputValue() === "", "fresh conversation selected");
+    const draftB = "Explain this only in the new conversation.";
+    await input.fill(draftB);
+    await stage([0, 16, 0, 21]);
+    await assertStaged([firstLabel], draftB);
+    assert.equal(await pi.locator("#session").inputValue(), "");
+    assert.equal(await optional("pids.jsonl"), pids, "Ask alone must not launch a writer for B");
+    await respond("Answer for the new conversation.");
+    await pi.locator("#send").click();
+    await until(async () => (await pi.locator("#messages").innerText()).includes("Answer for the new conversation."),
+      "new conversation received the selected code");
+    const sessionB = await pi.locator("#session").inputValue();
+    assert.ok(sessionB && sessionB !== sessionId);
+    const promptB = (await records("prompts.jsonl")).at(-1);
+    assert.ok(promptB.message.includes(firstLabel) && promptB.message.includes(draftB));
+    await invoke("selection");
+    await invoke("command", { command: "pi.explainSelection" });
+    await until(async () => await pi.locator("#editor-request-label").textContent() === "Explain Selection",
+      "read-only editor action staged in B");
+    assert.equal(await pi.locator("#session").inputValue(), sessionB);
+    assert.equal(await optional("session.jsonl"), historyA, "B must not append to A's history");
     console.log(
-      "PI_NATIVE_SELECTION first-open unsent staging, no InputBox, composer focus/draft, keyboard, distinct same-line references, " +
+      "PI_NATIVE_SELECTION selected conversation Ask/Send and Explain, first-open unsent staging, no InputBox, composer focus/draft, keyboard, distinct same-line references, " +
       "individual removal, all menu presets, explicit read-only Preview/Apply/Undo, current session/history, busy policy guards " +
       "and ordinary queue acceptance passed; " +
       "fixture Pi only; queued execution is not simulated",
@@ -984,7 +1008,7 @@ try {
   const prompts = (await readFile(path.join(directory, "prompts.jsonl"), "utf8")).trim().split("\n").map(JSON.parse);
   assert.equal(prompts.length, 7);
   assert.ok(prompts.every((prompt) => /read.only/i.test(prompt.message)));
-  // Reload opens Sessions; this workflow continues the retained Primary, not a new launcher session.
+  // Reload opens Sessions; continue the restored conversation rather than starting a new one.
   if (await pi.locator("#sessions").isVisible()) await pi.locator("#recent-session-list .current").click();
   await assertNativeFileCompletion({ pi, page, invoke, pick, until, directory, workspace });
   // Ordinary composer requests, unlike callback-owned review requests, accept both queue actions.

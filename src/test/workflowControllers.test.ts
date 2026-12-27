@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gitEnvironment } from "../gitSnapshots";
+import type { PiConversationController } from "../vscode/views";
 import { installVscodeMock, MockUri } from "./vscodeMock";
 
 // Shared mock stays installed for this isolated Node test process so cached host modules use one API instance.
@@ -132,7 +133,7 @@ test("staged command confirmation, immutable finding navigation, stale rejection
     await writeFile(path.join(root, "a.ts"), "unstaged\nextra\n");
     const requests: any[] = [];
     const diffs: any[] = [];
-    registerGitReview(fixture.context, fixture.runtime, {
+    const controller: PiConversationController = {
       sendRequest: async (_request, contexts, options) => {
         requests.push({ contexts, options });
         const response = JSON.stringify({
@@ -145,7 +146,8 @@ test("staged command confirmation, immutable finding navigation, stale rejection
         return response;
       },
       addEditProposal: () => "unused",
-    });
+    };
+    registerGitReview(fixture.context, () => ({ runtime: fixture.runtime, controller }));
     const command = vscode.registrations.get("pi.reviewStagedChanges")!;
     vscode.window.showWarningMessage = async () => undefined;
     await command();
@@ -206,7 +208,7 @@ test.each(["cancel", "workspace", "client", "late client", "late index"])(
         if (change === "client") fixture.runtime.clientGeneration++;
         return "Send Staged Review";
       };
-      registerGitReview(fixture.context, fixture.runtime, {
+      const controller: PiConversationController = {
         sendRequest: async (_request, _contexts, options) => {
           options?.validate?.();
           sent++;
@@ -217,7 +219,8 @@ test.each(["cancel", "workspace", "client", "late client", "late index"])(
           return response;
         },
         addEditProposal: () => assert.fail("No edit expected"),
-      });
+      };
+      registerGitReview(fixture.context, () => ({ runtime: fixture.runtime, controller }));
       await vscode.registrations.get("pi.reviewStagedChanges")();
       assert.equal(sent, change.startsWith("late") ? 1 : 0);
       assert.equal(notifications.mock.calls.length, 0);
@@ -248,7 +251,7 @@ for (const workspaceKind of ["root", "subfolder"])
     };
     vscode.window.showWarningMessage = async () => "Send Staged Review";
     vscode.window.showQuickPick = async (items: any[]) => items[0];
-    registerGitReview(fixture.context, fixture.runtime, {
+    const controller: PiConversationController = {
       sendRequest: async (_request, _contexts, options) => {
         assert.equal(options?.resource, fixture.folder.uri);
         const response = JSON.stringify({
@@ -259,7 +262,8 @@ for (const workspaceKind of ["root", "subfolder"])
         return response;
       },
       addEditProposal: () => "unused",
-    });
+    };
+    registerGitReview(fixture.context, () => ({ runtime: fixture.runtime, controller }));
     try {
       git("init", "-q");
       await writeFile(path.join(root, "a.ts"), "old\r\nlast");
@@ -367,7 +371,7 @@ test.each([false, true])("failed-test repair previews and reruns (workspace alia
     let applications = 0;
     const { registerTestRepair } =
       require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
-    registerTestRepair(fixture.context, fixture.runtime, {
+    const controller: PiConversationController = {
       sendRequest: async (_request, contexts, options) => {
         requests++;
         assert.equal(options?.policy, "read-only");
@@ -389,8 +393,22 @@ test.each([false, true])("failed-test repair previews and reruns (workspace alia
         })();
         return "fixture-proposal";
       },
-    });
-    await vscode.registrations.get("pi.repairFailedTest")!();
+    };
+    const owner = { runtime: fixture.runtime, controller };
+    const other = {
+      runtime: { ...fixture.runtime, currentCwd: directory },
+      controller: {
+        sendRequest: async () => assert.fail("Do not redirect a test repair"),
+        addEditProposal: () => assert.fail("Do not redirect a test proposal"),
+      },
+    };
+    let selected: typeof owner = other;
+    registerTestRepair(fixture.context, () => selected);
+    selected = owner;
+    const pending = vscode.registrations.get("pi.repairFailedTest")();
+    selected = other;
+    await pending;
+    selected = owner;
     assert.deepEqual(fixture.errors, []);
     assert.ok(requests > 0, fixture.inspected.join("\n"));
     assert.equal(await readFile(path.join(root, "runs"), "utf8"), "2");
@@ -441,13 +459,14 @@ test("test repair rejects a retargeted workspace alias even when source bytes ma
   vscode.window.showWarningMessage = async () => "Send Snapshot";
   const { registerTestRepair } =
     require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
-  registerTestRepair(fixture.context, fixture.runtime, {
+  const controller: PiConversationController = {
     sendRequest: async () => {
       requests++;
       return `<<<PI_VSCODE_REPLACEMENT_START>>>\n${text}\n<<<PI_VSCODE_REPLACEMENT_END>>>`;
     },
     addEditProposal: () => assert.fail("A retargeted workspace must not propose edits"),
-  });
+  };
+  registerTestRepair(fixture.context, () => ({ runtime: fixture.runtime, controller }));
   try {
     await writeFile(source, text);
     await writeFile(path.join(outside, "source.cjs"), text);
@@ -511,13 +530,14 @@ test("test repair rejects dirty sources and buffer/disk changes around observed 
   let requests = 0;
   const { registerTestRepair } =
     require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
-  registerTestRepair(fixture.context, fixture.runtime, {
+  const controller: PiConversationController = {
     sendRequest: async () => {
       requests++;
       return "unused";
     },
     addEditProposal: () => "unused",
-  });
+  };
+  registerTestRepair(fixture.context, () => ({ runtime: fixture.runtime, controller }));
   try {
     for (scenario of ["dirty", "approval-edit", "buffer-edit", "disk-edit"]) {
       text = "module.exports = 0;\n";
@@ -563,7 +583,7 @@ test("supplied failure log files preserve multiline evidence and reject missing,
   vscode.window.showWarningMessage = async () => "Send Snapshot";
   const { registerTestRepair } =
     require("../vscode/commands/testRepairController") as typeof import("../vscode/commands/testRepairController");
-  registerTestRepair(fixture.context, fixture.runtime, {
+  const controller: PiConversationController = {
     sendRequest: async (_request, contexts) => {
       requests++;
       const snapshot = JSON.parse(contexts[0]!.content);
@@ -573,7 +593,8 @@ test("supplied failure log files preserve multiline evidence and reject missing,
       return `<<<PI_VSCODE_REPLACEMENT_START>>>\n${text}\n<<<PI_VSCODE_REPLACEMENT_END>>>`;
     },
     addEditProposal: () => assert.fail("unchanged response must not propose edits"),
-  });
+  };
+  registerTestRepair(fixture.context, () => ({ runtime: fixture.runtime, controller }));
   try {
     await writeFile(source, text);
     await writeFile(log, output);
@@ -600,7 +621,7 @@ test("supplied failure log files preserve multiline evidence and reject missing,
   }
 });
 
-test("debug capture cancellation, unsupported adapters and resume during inspection never submit to Pi", async () => {
+test("debug capture rejects stale pauses and sends approved snapshots to the initiating Pi session", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "pi-debug-controller-"));
   const fixture = ui(root);
   let factory: any;
@@ -620,7 +641,6 @@ test("debug capture cancellation, unsupported adapters and resume during inspect
     onDidChangeActiveStackItem: () => ({ dispose() {} }),
   };
   let dap = 0;
-  let provider = 0;
   const session: any = {
     id: "debug",
     type: "pwa-node",
@@ -638,13 +658,10 @@ test("debug capture cancellation, unsupported adapters and resume during inspect
   vscode.debug.activeStackItem = new vscode.DebugStackFrame(session);
   const { registerDebugContext } =
     require("../vscode/commands/debugContextController") as typeof import("../vscode/commands/debugContextController");
-  registerDebugContext(fixture.context, fixture.runtime, {
-    sendRequest: async () => {
-      provider++;
-      return "answer";
-    },
-    addEditProposal: () => "unused",
-  });
+  const first = vi.fn(async () => "answer");
+  const second = vi.fn(async () => "answer");
+  let selected = first;
+  registerDebugContext(fixture.context, () => ({ runtime: fixture.runtime, controller: { sendRequest: selected } }));
   const events = factory.createDebugAdapterTracker(session);
   const command = vscode.registrations.get("pi.askDebugContext")!;
   try {
@@ -652,7 +669,7 @@ test("debug capture cancellation, unsupported adapters and resume during inspect
     vscode.window.showWarningMessage = async () => undefined;
     await command();
     assert.equal(dap, 0);
-    assert.equal(provider, 0);
+    assert.equal(first.mock.calls.length, 0);
     session.type = "unsupported";
     await command();
     assert.equal(dap, 0);
@@ -690,8 +707,21 @@ test("debug capture cancellation, unsupported adapters and resume during inspect
     };
     await command();
     assert.ok(dap > 0);
-    assert.equal(provider, 0);
+    assert.equal(first.mock.calls.length, 0);
     assert.match(fixture.errors.pop() ?? "", /paused|changed/);
+
+    events.onDidSendMessage({ type: "event", event: "stopped" });
+    vscode.window.showWarningMessage = async (_message: string, ...args: unknown[]) =>
+      args.find((arg) => typeof arg === "string");
+    vscode.window.showInputBox = async () => "What is paused?";
+    const pending = command();
+    selected = second;
+    await pending;
+    assert.equal(first.mock.calls.length, 1, "Keep the inspected debug snapshot with the original session");
+    assert.equal(second.mock.calls.length, 0);
+    await command();
+    assert.equal(second.mock.calls.length, 1, "A new invocation uses the newly selected session");
+    assert.deepEqual(fixture.errors, []);
   } finally {
     fixture.dispose();
     await rm(root, { recursive: true, force: true });
