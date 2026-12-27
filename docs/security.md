@@ -206,6 +206,8 @@ Switching to a source file does not change the target.
 - Capture the controller and runtime together before asynchronous work.
   Never transfer approved context, pending callbacks or proposals to a replacement.
   Reject an editor action if the same tab replaced its session or client while waiting for input.
+  If a request quotes a full section boundary and includes context or instructions, Pi for VS Code records the request length in UTF-16 code units before those sections.
+  This field separates the request from attachments for display and does not grant permissions.
   If the last session's folder was removed, closing it creates an empty composer in a remaining trusted folder.
   If the folder is removed after you close the session, clear any unsent text and attachments before the composer can move.
 - A settings restart token must match the original runtime, even if two clients report the same session ID and generation.
