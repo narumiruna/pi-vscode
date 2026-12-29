@@ -26,6 +26,37 @@ export async function assertThinkingBrowser(browser, html, renderSafeMarkdown, p
   await send([{ ...live, thinking: [{ contentIndex: 0, text: "More thinking.\n".repeat(100) }] }]);
   assert.equal(await details.evaluate((element) => element.open), true);
   assert.equal(await summary.evaluate((element) => document.activeElement === element), true);
+  // Streaming must not detach the expanded block or briefly clamp the reader to a shorter transcript.
+  await page.evaluate(() => {
+    const body = document.querySelector(".thinking-transcript").children[1];
+    window.liveThinkingPre = body.querySelector("pre");
+    window.detachedThinkingBlocks = 0;
+    window.thinkingObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.removedNodes) {
+          if (node === window.liveThinkingPre) window.detachedThinkingBlocks += 1;
+        }
+      }
+    });
+    window.thinkingObserver.observe(body, { childList: true });
+  });
+  let previousTop = await page.locator("#conversation").evaluate((element) => element.scrollTop);
+  for (let index = 1; index <= 12; index += 1) {
+    await send([
+      { ...live, thinking: [{ contentIndex: 0, text: "More thinking.\n".repeat(100) + "delta ".repeat(index) }] },
+    ]);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    assert.equal(await details.locator("pre").evaluate((element) => element === window.liveThinkingPre), true);
+    const top = await page.locator("#conversation").evaluate((element) => element.scrollTop);
+    assert.ok(top >= previousTop - 1, "following expanded thinking must not move backward as text grows");
+    previousTop = top;
+  }
+  assert.equal(
+    await page.evaluate(() => window.detachedThinkingBlocks),
+    0,
+    "live blocks remain attached during deltas",
+  );
+  await page.evaluate(() => window.thinkingObserver.disconnect());
   await summary.press("Space");
   await send([{ ...live, thinking: [{ contentIndex: 0, text: "Still streaming." }] }]);
   assert.equal(
@@ -94,6 +125,8 @@ export async function assertThinkingBrowser(browser, html, renderSafeMarkdown, p
     themes: 4,
     narrowWidth: 200,
     liveFocus: "retained",
+    liveBlocks: "retained across 12 deltas",
+    followingLatest: "no backward scroll",
     offBottom: "retained",
     history: "replaced",
   };
