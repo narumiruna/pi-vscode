@@ -103,11 +103,15 @@ export function limitSidebarMessages(
   messages: readonly SidebarMessage[],
   maxMessages: number,
   maxCharacters: number,
+  deferCharacterBudget = false,
 ): SidebarMessage[] {
   if (maxMessages <= 0 || maxCharacters <= 0) return [];
 
   const limited: SidebarMessage[] = [];
-  let remainingCharacters = maxCharacters;
+  // During a turn the character budget is not enforced: head messages are kept until the
+  // turn boundary so streaming does not drop transcript rows mid-answer. The count window
+  // and tool cap still apply.
+  let remainingCharacters = deferCharacterBudget ? Number.POSITIVE_INFINITY : maxCharacters;
   let toolCount = 0;
   for (const message of messages.slice(-maxMessages).reverse()) {
     if (remainingCharacters <= 0) break;
