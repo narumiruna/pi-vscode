@@ -15,6 +15,7 @@ interface StreamBlock {
 /** One assistant message. Only allowlisted visible fields enter retained stream state. */
 export class SidebarAssistantStream {
   private readonly blocks = new Map<number, StreamBlock>();
+  private usedCharacters = 0;
   private omitted = false;
 
   public constructor(
@@ -42,8 +43,7 @@ export class SidebarAssistantStream {
     // Duplicate starts must not erase accumulated deltas.
     if (!end && !delta && previous) return this.snapshot();
     const oldText = delta ? (previous?.text ?? "") : "";
-    const used = [...this.blocks.values()].reduce((sum, block) => sum + block.text.length, 0);
-    const room = Math.max(0, this.maxCharacters - used + (previous?.text.length ?? 0) - oldText.length);
+    const room = Math.max(0, this.maxCharacters - this.usedCharacters + (previous?.text.length ?? 0) - oldText.length);
     const incoming = input.slice(0, room);
     const text = oldText + (type === "thinking" ? visibleThinkingText(incoming) : incoming);
     this.blocks.set(index, {
@@ -51,11 +51,13 @@ export class SidebarAssistantStream {
       text,
       truncated: (delta && previous?.truncated === true) || input.length > room,
     });
+    this.usedCharacters += text.length - (previous?.text.length ?? 0);
     return this.snapshot();
   }
 
   public complete(content: unknown): SidebarMessage {
     this.blocks.clear();
+    this.usedCharacters = 0;
     const thinking = piMessageThinking(content);
     return limitSidebarMessages(
       [

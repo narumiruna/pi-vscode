@@ -883,7 +883,7 @@ test("sidebar places model and thinking controls before submission and exposes r
   assert.match(html, /Starting background agent/);
   assert.match(
     html,
-    /messages\.filter\(message => message\.role !== 'assistant' \|\| Boolean\(message\.html\) \|\| message\.thinking\?\.length\)/,
+    /messages\.forEach\(\(message, index\) => \{\s+if \(message\.role !== 'assistant' \|\| Boolean\(message\.html\) \|\| message\.thinking\?\.length\) \{\s+visibleMessages\.push\(message\);\s+visibleThinkingKeys\.push\(thinkingKeys\[index\]\);/,
   );
   assert.match(html, /for \(let index = 0; index < visibleMessages\.length; index \+= 1\)/);
   assert.match(html, /structure === renderedMessageStructure/);
@@ -1576,6 +1576,76 @@ test("thinking-only messages use collapsed inert disclosures and retain user sta
   assert.equal(details.open, false);
   assert.equal(details.children[0]?.focusCount, 0);
   assert.doesNotMatch(getSidebarHtml(100, 100), /thinkingSignature|thoughtSignature/);
+});
+
+test("shared thinking signature keeps thinking-only changes detectable as new output", () => {
+  const sidebar = createSidebarScriptHarness();
+  sidebar.receive({ type: "showSessionDetail" });
+  const state = (thinking: { contentIndex: number; text: string }[]) => ({
+    type: "state",
+    runtime: { connected: true },
+    messages: [{ id: "reply", role: "assistant", html: "", thinking }],
+  });
+  sidebar.receive(state([{ contentIndex: 0, text: "First block" }]));
+  sidebar.run("conversationPinnedToBottom = false; hasNewTranscriptOutput = false");
+  sidebar.receive(state([{ contentIndex: 0, text: "First block grows" }]));
+  assert.equal(sidebar.run("hasNewTranscriptOutput"), true, "a thinking-only change marks new output");
+  sidebar.run("hasNewTranscriptOutput = false");
+  sidebar.receive(state([{ contentIndex: 0, text: "First block grows" }]));
+  assert.equal(sidebar.run("hasNewTranscriptOutput"), false, "an unchanged transcript does not re-mark");
+});
+
+test("thinking updates retain attached blocks and reconcile authoritative replacements", () => {
+  const sidebar = createSidebarScriptHarness();
+  const send = (thinking: Record<string, unknown>[]) =>
+    sidebar.receive({
+      type: "state",
+      runtime: { connected: true, busy: true },
+      messages: [{ id: "assistant", role: "assistant", html: "<p>Answer</p>", thinking }],
+    });
+  send([
+    { contentIndex: 0, text: "First block" },
+    { contentIndex: 2, text: "Second block" },
+  ]);
+  const details = sidebar.element("messages").children[0]!.children[2]!;
+  const body = details.children[1]!;
+  const first = body.children[0]!;
+  const second = body.children[1]!;
+  details.open = true;
+  body.replaceChildren = () => assert.fail("streaming must not empty the disclosure");
+  const removeChild = body.removeChild.bind(body);
+  body.removeChild = (node) => {
+    assert.notEqual(node, first, "the growing live block must stay attached");
+    removeChild(node);
+  };
+  send([
+    { contentIndex: 0, text: "First block grows", truncated: true },
+    { contentIndex: 2, text: "Second block" },
+  ]);
+  const notice = body.children[1]!;
+  assert.equal(body.children[0], first);
+  assert.equal(body.children[2], second);
+  assert.equal(first.textContent, "First block grows");
+  assert.match(notice.textContent, /Thinking truncated/);
+  send([
+    { contentIndex: 0, text: "First block grows again" },
+    { contentIndex: 2, text: "hidden", redacted: true },
+  ]);
+  assert.deepEqual(body.children, [first, second]);
+  assert.match(second.textContent, /Provider redacted/);
+  assert.doesNotMatch(second.textContent, /hidden/);
+  send([{ contentIndex: 0, text: "Authoritative replacement", truncated: true }]);
+  assert.deepEqual(body.children, [first, notice]);
+  assert.equal(first.textContent, "Authoritative replacement");
+  assert.equal(details.open, true);
+  body.removeChild = removeChild;
+  send([{ contentIndex: 4, text: "Different block" }]);
+  assert.equal(body.children.length, 1);
+  assert.notEqual(body.children[0], first);
+  assert.equal(body.children[0]?.textContent, "Different block");
+  send([]);
+  assert.equal(details.hidden, true);
+  assert.equal(body.children.length, 0);
 });
 
 class SidebarTestElement {

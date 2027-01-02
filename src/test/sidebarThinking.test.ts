@@ -97,6 +97,19 @@ test("stream validation bounds malformed, oversized, control and repeated block 
   assert.equal(message?.truncated, true);
 });
 
+test("shared character budget bounds cumulative thinking across blocks", () => {
+  const stream = new SidebarAssistantStream("budget", 50);
+  let message = stream.update({ type: "thinking_delta", contentIndex: 0, delta: "a".repeat(30) });
+  message = stream.update({ type: "thinking_delta", contentIndex: 1, delta: "b".repeat(30) });
+  assert.equal(message?.thinking?.length, 2);
+  assert.equal(message?.thinking?.[0]?.text.length, 30);
+  assert.equal(message?.thinking?.[1]?.text.length, 20, "the second block receives the remaining shared budget");
+  assert.equal(message?.thinking?.[1]?.truncated, true);
+  message = stream.update({ type: "thinking_end", contentIndex: 0, content: "z".repeat(45) });
+  assert.equal(message?.thinking?.[0]?.text.length, 30, "replacing a block keeps the shared budget bounded");
+  assert.equal(message?.thinking?.[1]?.text.length, 20);
+});
+
 test("sidebar binds thinking to one assistant across tools, retries, abort, history and session changes", async () => {
   const vscode = installVscodeMock();
   vscode.window.registerWebviewViewProvider = () => ({ dispose() {} });

@@ -826,7 +826,7 @@ export function getSidebarHtml(
       window.dispatchEvent(new Event('pi-transcript-layout'));
     }
 
-    function renderThinking(wrapper, blocks) {
+    function renderThinking(wrapper, blocks, thinkingKey) {
       const thinking = Array.isArray(blocks) ? blocks : [];
       let details = wrapper.thinkingDisclosure;
       if (!thinking.length && !details) return;
@@ -841,37 +841,65 @@ export function getSidebarHtml(
         wrapper.thinkingDisclosure = details;
       }
       details.hidden = !thinking.length;
-      const signature = JSON.stringify(thinking);
-      if (details.thinkingKey === signature) return;
-      details.thinkingKey = signature;
+      if (details.thinkingKey === thinkingKey) return;
+      details.thinkingKey = thinkingKey;
       const body = details.children[1];
-      body.replaceChildren();
-      for (const block of thinking) {
-        const text = document.createElement('pre');
-        text.textContent = block.redacted ? 'Provider redacted this thinking block. Hidden content is unavailable.' : block.text;
-        body.appendChild(text);
+      const retained = details.thinkingBlocks || new Map();
+      const next = new Map();
+      const nodes = [];
+      for (const [index, block] of thinking.entries()) {
+        const key = block.contentIndex ?? index;
+        const row = retained.get(key) || { text: document.createElement('pre') };
+        const value = block.redacted ? 'Provider redacted this thinking block. Hidden content is unavailable.' : block.text;
+        if (row.text.textContent !== value) row.text.textContent = value;
+        nodes.push(row.text);
         if (block.truncated) {
-          const notice = document.createElement('div');
-          notice.className = 'thinking-truncated';
-          notice.textContent = 'Thinking truncated; only retained content is shown.';
-          body.appendChild(notice);
+          if (!row.notice) {
+            row.notice = document.createElement('div');
+            row.notice.className = 'thinking-truncated';
+            row.notice.textContent = 'Thinking truncated; only retained content is shown.';
+          }
+          nodes.push(row.notice);
         }
+        next.set(key, row);
       }
+      // Keep live blocks attached so the viewport never clamps to an empty disclosure.
+      for (let index = 0; index < nodes.length; index += 1) {
+        if (body.children[index] !== nodes[index]) body.insertBefore(nodes[index], body.children[index] || null);
+      }
+      while (body.children.length > nodes.length) body.removeChild(body.children[nodes.length]);
+      details.thinkingBlocks = next;
     }
 
-    function transcriptSignature(message) {
-      return JSON.stringify([message.id, message.html, message.thinking, message.tool, message.attachments]);
+    function signaturePart(value) {
+      if (value === undefined) return 'u';
+      const text = typeof value === 'string' ? value : JSON.stringify(value);
+      return text.length + ':' + text;
+    }
+
+    function transcriptSignature(message, thinkingKey) {
+      // Length-prefixed parts stay O(1) per append; the thinking key is shared with renderThinking.
+      return signaturePart(message.id) + signaturePart(message.html) + signaturePart(thinkingKey)
+        + signaturePart(message.tool) + signaturePart(message.attachments);
     }
 
     function renderMessages(messages) {
-      const signatures = messages.map(transcriptSignature);
+      const thinkingKeys = messages.map(message => JSON.stringify(message.thinking));
+      const signatures = messages.map((message, index) => transcriptSignature(message, thinkingKeys[index]));
       if (!conversationPinnedToBottom && transcriptSignatures && (signatures.length !== transcriptSignatures.length
           || signatures.some((signature, index) => signature !== transcriptSignatures[index]))) hasNewTranscriptOutput = true;
       transcriptSignatures = signatures;
       transcriptTail = messages.at(-1);
       const followConversation = conversationPinnedToBottom;
       const readingTop = conversationElement.scrollTop;
-      const visibleMessages = messages.filter(message => message.role !== 'assistant' || Boolean(message.html) || message.thinking?.length);
+      const visibleMessages = [];
+      const visibleThinkingKeys = [];
+      messages.forEach((message, index) => {
+        if (message.role !== 'assistant' || Boolean(message.html) || message.thinking?.length) {
+          visibleMessages.push(message);
+          visibleThinkingKeys.push(thinkingKeys[index]);
+        }
+      });
       const structureKeys = visibleMessages.map((message, index) => JSON.stringify([message.id || index, message.role, message.attachments || [], Boolean(message.truncated)]));
       const structure = JSON.stringify(structureKeys);
       const html = visibleMessages.map(message => message.html || '');
@@ -885,7 +913,7 @@ export function getSidebarHtml(
           if (content && visibleMessages[index].role !== 'tool' && html[index] !== renderedMessageHtml[index]) setMessageContent(content, html[index]);
           if (wrapper) {
             wrapper.renderedHtml = html[index];
-            renderThinking(wrapper, visibleMessages[index].thinking);
+            renderThinking(wrapper, visibleMessages[index].thinking, visibleThinkingKeys[index]);
           }
         }
         renderedMessageHtml = html;
@@ -942,7 +970,7 @@ export function getSidebarHtml(
             if (message.role !== 'tool' && wrapper.renderedHtml !== html[index]) contentUpdates.push([wrapper.children[1], html[index]]);
             wrapper.renderedHtml = html[index];
             wrapper.children[0].setAttribute('aria-label', (message.role === 'user' ? 'You' : message.role === 'shell' ? 'Shell' : message.role === 'tool' ? 'Tool' : 'Pi') + ' message ' + (index + 1));
-            renderThinking(wrapper, message.thinking);
+            renderThinking(wrapper, message.thinking, visibleThinkingKeys[index]);
             nextWrappers.push(wrapper);
             continue;
           }
@@ -973,7 +1001,7 @@ export function getSidebarHtml(
             contentUpdates.push([content, html[index]]);
           }
           wrapper.append(role, content);
-          renderThinking(wrapper, message.thinking);
+          renderThinking(wrapper, message.thinking, visibleThinkingKeys[index]);
           if (wrapper.thinkingDisclosure && previous) wrapper.thinkingDisclosure.open = Boolean(previous.open);
           nextWrappers.push(wrapper);
           if (previous?.headingFocused) focusToRestore = role;
@@ -1884,7 +1912,7 @@ export function getSidebarHtml(
       const previousHtml = transcriptTail.html;
       transcriptTail = { ...transcriptTail, content: message.content, html: message.html };
       if (message.html === previousHtml) return;
-      transcriptSignatures[transcriptSignatures.length - 1] = transcriptSignature(transcriptTail);
+      transcriptSignatures[transcriptSignatures.length - 1] = transcriptSignature(transcriptTail, JSON.stringify(transcriptTail.thinking));
       renderedMessageHtml[renderedMessageHtml.length - 1] = message.html;
       wrapper.renderedHtml = message.html;
       const readingTop = conversationElement.scrollTop;

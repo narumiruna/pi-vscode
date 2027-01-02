@@ -238,6 +238,7 @@ export class PiChatViewProvider
   private historyWindow: ConversationHistoryWindow = emptyConversationHistory();
   private historyAvailable = false;
   private historyLoading = false;
+  private characterBudgetDeferred = false;
   private readonly queuedTranscriptPresentations = new Map<string, QueuedTranscriptPresentation>();
   private renderTimer: NodeJS.Timeout | undefined;
   private fullStatePending = false;
@@ -337,6 +338,13 @@ export class PiChatViewProvider
           this.historyLoading = false;
           this.streamSessionIdentity = identity;
           this.firstMessageTitle = undefined;
+          // Deferral belongs to the old session's turn, not the new one.
+          this.characterBudgetDeferred = false;
+        }
+        if (!this.runtime.currentState.connected) {
+          // A timeout-driven disconnect does not forward process_exit.
+          this.characterBudgetDeferred = false;
+          this.messages = limitSidebarMessages(this.messages, maxMessages, maxStoredCharacters);
         }
         this.scheduleState();
       }),
@@ -2035,6 +2043,7 @@ export class PiChatViewProvider
     this.checkpointOwner = undefined;
     this.queuedTranscriptPresentations.clear();
     this.assistantStream = undefined;
+    this.characterBudgetDeferred = false;
     this.messages = [];
     this.tools = [];
     this.changes = [];
@@ -2472,6 +2481,7 @@ export class PiChatViewProvider
       this.clearToolMessages();
       this.retryRequest = undefined;
       this.assistantStream = undefined;
+      this.characterBudgetDeferred = false;
       this.invalidateHistory();
       this.historyLoading = false;
       this.historyAvailable = false;
@@ -2491,7 +2501,12 @@ export class PiChatViewProvider
       const existing = this.messages.findIndex((candidate) => candidate.id === message.id);
       if (existing >= 0) this.messages[existing] = message;
       else this.messages.push(message);
-      this.messages = limitSidebarMessages(this.messages, maxMessages, maxStoredCharacters);
+      this.messages = limitSidebarMessages(
+        this.messages,
+        maxMessages,
+        maxStoredCharacters,
+        this.characterBudgetDeferred,
+      );
       this.status =
         event.state === "running"
           ? "Running shell…"
@@ -2507,11 +2522,17 @@ export class PiChatViewProvider
         const message = presentation?.message ?? { id: `pi-queued-${id}`, role: "user" as const, content: text };
         this.queuedTranscriptPresentations.delete(id);
         if (!this.messages.some((candidate) => candidate.id === message.id)) {
-          this.messages = limitSidebarMessages([...this.messages, message], maxMessages, maxStoredCharacters);
+          this.messages = limitSidebarMessages(
+            [...this.messages, message],
+            maxMessages,
+            maxStoredCharacters,
+            this.characterBudgetDeferred,
+          );
           void this.persistMessages();
         }
       }
     } else if (event.type === "agent_start") {
+      this.characterBudgetDeferred = true;
       this.invalidateHistory();
       this.historyLoading = false;
       this.historyAvailable = false;
@@ -2574,6 +2595,9 @@ export class PiChatViewProvider
       this.assistantStream = undefined;
       this.status = "Retrying Pi request…";
     } else if (event.type === "agent_settled") {
+      // Turn boundary: apply the character budget once instead of per post mid-turn.
+      this.characterBudgetDeferred = false;
+      this.messages = limitSidebarMessages(this.messages, maxMessages, maxStoredCharacters);
       this.status = this.requestLifecycle.wasCancelled ? "Cancelling Pi request…" : "Finishing Pi response…";
       this.foregroundCancellable = false;
       this.assistantStream = undefined;
@@ -2591,6 +2615,9 @@ export class PiChatViewProvider
       this.historyAvailable = false;
       this.assistantStream = undefined;
       this.queuedTranscriptPresentations.clear();
+      // An abnormal exit skips agent_settled, so apply the budget here.
+      this.characterBudgetDeferred = false;
+      this.messages = limitSidebarMessages(this.messages, maxMessages, maxStoredCharacters);
       void this.finishCheckpoint("process-exit");
       this.status = "Disconnected · Reconnect available";
     } else if (event.type === "runtime_warning" || event.type === "protocol_error") {
@@ -2656,7 +2683,7 @@ export class PiChatViewProvider
       : message.content || message.thinking?.length
         ? [...this.messages, message]
         : this.messages;
-    this.messages = limitSidebarMessages(messages, maxMessages, maxStoredCharacters);
+    this.messages = limitSidebarMessages(messages, maxMessages, maxStoredCharacters, this.characterBudgetDeferred);
   }
 
   private upsertTool(activity: ToolActivity): void {
@@ -2664,7 +2691,7 @@ export class PiChatViewProvider
     const existing = this.messages.findIndex((candidate) => candidate.id === message.id);
     if (existing >= 0) this.messages[existing] = message;
     else this.messages.push(message);
-    this.messages = limitSidebarMessages(this.messages, maxMessages, maxStoredCharacters);
+    this.messages = limitSidebarMessages(this.messages, maxMessages, maxStoredCharacters, this.characterBudgetDeferred);
     this.refreshTools();
   }
 
@@ -2920,7 +2947,11 @@ export class PiChatViewProvider
         this.historyWindow.mode === "latest"
           ? this.messages
           : (this.historyPages.get(undefined, (id) => this.imageAssets.has(id))?.messages ?? []);
-      await this.context.workspaceState.update(storageKey, persistableSidebarMessages(latest));
+      // The persisted copy obeys the character budget even while deferral is on.
+      await this.context.workspaceState.update(
+        storageKey,
+        persistableSidebarMessages(limitSidebarMessages(latest, maxMessages, maxStoredCharacters)),
+      );
     } catch (error) {
       this.logFailure("cache-save", error, undefined, correlation);
       this.postNotice("The conversation could not be saved in workspace storage.", "warning", true);
